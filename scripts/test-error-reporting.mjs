@@ -65,7 +65,7 @@ function makeReq({ method = 'POST', body, raw, ip = '198.51.100.7', headers = {}
   const req = {
     method,
     headers: {
-      'x-real-ip': ip,
+      'cf-connecting-ip': ip,
       'content-type': 'application/json',
       origin: 'https://za-shm.vercel.app',
       ...headers,

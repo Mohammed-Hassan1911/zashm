@@ -156,11 +156,11 @@ function makeReq(query = {}) {
     method: 'GET',
     headers: {
       origin: 'https://za-shm.vercel.app',
-      'x-real-ip': '203.0.113.88',
+      'cf-connecting-ip': '203.0.113.88',
       authorization: `Bearer ${token}`,
     },
     query,
-    socket: { remoteAddress: '203.0.113.1' },
+    socket: { remoteAddress: '203.0.113.88' },
     on() { return this; },
     destroy() {},
   };

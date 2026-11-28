@@ -12,6 +12,7 @@ const {
   requirePerm,
   supabaseAdmin,
   hashPassword,
+  updateUserRow,
   validateUserPayload,
 } = require('../_lib');
 
@@ -181,22 +182,14 @@ async function updateUser(req, res) {
     if (Object.keys(write).length === 0) return json(res, 200, { success: true, user: toPublicUser(existing) });
 
     const invalidatesSessions = Boolean(write.role || write.passwordhash);
-    const hasSessionVersion = Object.prototype.hasOwnProperty.call(existing, 'session_version')
-      || Object.prototype.hasOwnProperty.call(existing, 'sessionVersion');
-    const currentSv = Number(
-      existing.session_version != null
-        ? existing.session_version
-        : (existing.sessionVersion != null ? existing.sessionVersion : 0)
-    ) || 0;
-    const update = { ...write };
-    if (invalidatesSessions && hasSessionVersion) {
-      update.session_version = currentSv + 1;
+    const result = await updateUserRow(sb, id, write, { invalidateSessions: invalidatesSessions });
+    if (!result.ok) {
+      if (result.reason === 'conflict') {
+        return json(res, 409, { error: 'User changed concurrently. Please retry.' });
+      }
+      return json(res, 404, { error: 'User not found' });
     }
-
-    const { error: updErr } = await sb.from('users').update(update).eq('id', id);
-    if (updErr) throw updErr;
-
-    if (invalidatesSessions && !hasSessionVersion) {
+    if (invalidatesSessions && !result.versioned) {
       console.warn('Session revocation skipped: session_version migration is not applied');
     }
 

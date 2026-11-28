@@ -54,11 +54,27 @@ console.log('\n[1] build wiring marks the CI artifact');
   ok(pkg.scripts.build.includes('ZASHM_BUILD_DIR=build node scripts/assert-deployable-artifact.mjs'),
     'the standard deployable build gates itself before it can be published');
   ok(pkg.scripts.test.includes('scripts/test-ci-artifact-gate.mjs'), 'this suite runs in npm test');
+  const gate = pkg.scripts['gate:production'];
+  ok(gate && gate.includes('verify:production:config'),
+    'the production gate verifies configuration before any deploy');
+  ok(gate && gate.includes('ZASHM_BUILD_DIR=build-production npm run artifact:assert-deployable'),
+    'the production gate checks the real release artifact');
+  const deploy = pkg.scripts['deploy:production'];
+  ok(deploy && deploy.startsWith('npm run gate:production &&'),
+    'the deploy command cannot bypass the gate');
+  ok(deploy && deploy.includes('wrangler deploy --config wrangler.production.toml'),
+    'the deploy command targets the production Worker');
   const workflow = read('.github/workflows/ci.yml');
   ok(workflow.includes('npm run build:production:ci'),
     'CI still generates the isolated artifact');
   ok(workflow.includes('npm run build'),
     'CI runs the self-gating standard build as well');
+  const checkout = workflow.match(/uses: actions\/checkout@([0-9a-f]{40})/);
+  const setupNode = workflow.match(/uses: actions\/setup-node@([0-9a-f]{40})/);
+  ok(Boolean(checkout), 'checkout is pinned to an immutable SHA, not a mutable tag');
+  ok(Boolean(setupNode), 'setup-node is pinned to an immutable SHA, not a mutable tag');
+  ok(workflow.includes('npm audit --omit=dev --audit-level=high'),
+    'CI fails on high-severity production dependency advisories');
 }
 
 console.log('\n[2] marker and gate behaviour');

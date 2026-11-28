@@ -316,7 +316,7 @@ function makeReq({ method, body, query } = {}) {
   let started = false;
   const req = {
     method,
-    headers: { authorization: `Bearer ${token}`, 'x-real-ip': '203.0.113.7', origin: 'https://za-shm.vercel.app' },
+    headers: { authorization: `Bearer ${token}`, 'cf-connecting-ip': '203.0.113.7', origin: 'https://za-shm.vercel.app' },
     query: query || {},
     socket: { remoteAddress: '203.0.113.7' },
     on(event, cb) {

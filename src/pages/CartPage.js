@@ -13,6 +13,7 @@ import { buildCheckoutErrorNotice, focusCheckoutField } from '../lib/checkoutErr
 import { effectivePrice } from '../lib/pricing';
 import { clearOrderConfirmation, readOrderConfirmation, saveOrderConfirmation } from '../lib/orderConfirmation.mjs';
 import { itemVariationLabel } from '../lib/cart-variant';
+import { safeSameOriginPath } from '../lib/safe-url.mjs';
 
 // يطابق المحافظة المكتوبة (عربي/إنجليزي، بأي حالة أحرف) مع القائمة الرسمية،
 // ويعيد '' لو مفيش تطابق — يمنع إرسال مدينة حرة يرفضها السيرفر.
@@ -1052,7 +1053,12 @@ export function CheckoutPage() {
                 type="button"
                 className="order-confirmation-primary"
                 onClick={() => {
-                  const url = success.tracking_url || '/track';
+                  // Never navigate to an absolute URL from another origin, even
+                  // though this value normally comes from our own API.
+                  const url = safeSameOriginPath(
+                    success.tracking_url,
+                    window.location.origin
+                  );
 
                   clearOrderConfirmation();
                   window.location.assign(url);

@@ -173,17 +173,20 @@ const { SESSION_COOKIE, CSRF_COOKIE, SESSION_TTL_MS } = lib;
 
 // ─── HTTP fakes ──────────────────────────────────────────────────────────────
 let ipCounter = 1;
-function makeReq({ method = 'GET', body, headers = {}, ip } = {}) {
+function makeReq({ method = 'GET', body, headers = {}, ip, socketIp } = {}) {
   const text = body === undefined ? '' : JSON.stringify(body);
   const listeners = {};
+  const resolvedIp = ip || headers['cf-connecting-ip'] || `203.0.113.${(ipCounter++ % 250) + 1}`;
   const req = {
     method,
     headers: {
-      'x-real-ip': ip || `203.0.113.${(ipCounter++ % 250) + 1}`,
+      'cf-connecting-ip': resolvedIp,
       ...headers,
     },
     query: {},
-    socket: { remoteAddress: '203.0.113.1' },
+    // The runtime adapter sets this from Cloudflare's connecting IP. A direct
+    // HTTP caller cannot set it, so spoofed headers cannot select a limiter key.
+    socket: { remoteAddress: socketIp || resolvedIp },
     on(event, cb) {
       (listeners[event] = listeners[event] || []).push(cb);
       // Replay the body as soon as the handler subscribes. Listening late is
@@ -241,11 +244,12 @@ function cookiePair(token, csrf) {
   return parts.join('; ');
 }
 
-const login = (email, password, headers = {}) =>
+const login = (email, password, headers = {}, socketIp) =>
   call(authHandler, {
     method: 'POST',
     body: { action: 'login', email, password },
     headers: { origin: ALLOWED_ORIGIN, 'content-type': 'application/json', ...headers },
+    socketIp,
   });
 
 const admin = (method, { token, csrf, csrfHeader, headers = {}, body } = {}) =>
@@ -284,10 +288,13 @@ console.log('\n[1] static checks');
   const apiSrc = readFileSync(new URL('../src/lib/api.js', import.meta.url), 'utf8');
   ok(/credentials: 'same-origin'/.test(apiSrc), 'client sends cookies same-origin only');
   ok(/X-CSRF-Token/.test(apiSrc), 'client echoes the CSRF header');
+  ok(!/Authorization: `Bearer/.test(apiSrc), 'the browser client never sends a Bearer session token');
+  ok(!/getSessionToken/.test(apiSrc), 'no legacy Bearer token is read from browser storage');
 
   const securitySrc = readFileSync(new URL('../src/lib/security.js', import.meta.url), 'utf8');
   ok(/SESSION_DURATION = 4 \* 60 \* 60 \* 1000/.test(securitySrc), 'client session TTL matches 4h');
   ok(!/token: serverToken \|\| generateToken\(\)/.test(securitySrc), 'client never fabricates a token');
+  ok(!/session\.token/.test(securitySrc), 'client session state never stores a token in sessionStorage');
 
   const panelSrc = readFileSync(new URL('../src/components/admin/UsersPanel.js', import.meta.url), 'utf8');
   ok(/form\.password\.length < 12/.test(panelSrc), 'UsersPanel enforces 12+ for changed passwords');
@@ -627,40 +634,70 @@ console.log('\n[12] no-store');
   eq(unauthorized.headers['cache-control'], 'no-store', 'error responses are not cacheable');
 }
 
-console.log('\n[13] per-account login budget');
+console.log('\n[13] distributed login attempts alert without locking the account');
 {
   // Per-IP keys are weak against an attacker who rotates addresses (mobile
-  // carriers and CGNAT make that trivial), so the account itself has a budget
-  // shared across every IP.
+  // carriers and CGNAT make that trivial), so the account also has a budget
+  // shared across every IP. That budget raises an owner alert; it must never
+  // become a remote 15-minute lock on a known admin email.
   resetUsers([{ id: 1, name: 'Owner', email: 'owner@example.com', role: 'admin', passwordhash: adminHash }]);
   const target = 'bruteforce-target@example.com';
   const codes = [];
   for (let i = 0; i < 12; i += 1) {
-    const res = await login(target, 'WrongPassword12', { 'x-real-ip': `198.18.1.${i + 1}` });
+    const res = await login(target, 'WrongPassword12', { 'cf-connecting-ip': `198.18.1.${i + 1}` });
     codes.push(res.status);
   }
   ok(codes.every((code) => code === 401), '12 failures from 12 different IPs all stay 401');
 
-  const blocked = await login(target, 'WrongPassword12', { 'x-real-ip': '198.18.1.99' });
-  eq(blocked.status, 429, 'the 13th attempt on that account → 429');
-  ok(Number(blocked.headers['retry-after']) > 0, 'the account 429 carries Retry-After');
-  eq(blocked.body.rateLimited, true, 'the account 429 is flagged as rate limiting');
+  const afterBudget = await login(target, 'WrongPassword12', { 'cf-connecting-ip': '198.18.1.99' });
+  eq(afterBudget.status, 401, 'exhausting the shared budget does not hard-lock the account');
+  const alertKey = crypto.createHash('sha256').update(`login:alert:${target}`).digest('hex');
+  ok(rateCounters.has(alertKey), 'one owner alert is armed for the account');
+  const repeated = await login(target, 'WrongPassword12', { 'cf-connecting-ip': '198.18.1.98' });
+  eq(repeated.status, 401, 'further attempts still reach the normal credential check');
 
-  const other = await login('another-target@example.com', 'WrongPassword12', { 'x-real-ip': '198.18.1.100' });
+  // A single IP is still hard-limited, so brute force from one source is stopped.
+  const singleIp = '198.18.1.200';
+  const sameIp = [];
+  for (let i = 0; i < 20; i += 1) {
+    const res = await login(`ip-target-${i}@example.com`, 'WrongPassword12', { 'cf-connecting-ip': singleIp });
+    sameIp.push(res.status);
+  }
+  ok(sameIp.every((code) => code === 401), 'one IP can fail 20 times without the account budget interfering');
+  const perIpBlocked = await login('ip-target-last@example.com', 'WrongPassword12', { 'cf-connecting-ip': singleIp });
+  eq(perIpBlocked.status, 429, 'the 21st attempt from one IP is still blocked');
+  ok(Number(perIpBlocked.headers['retry-after']) > 0, 'the per-IP 429 carries Retry-After');
+  eq(perIpBlocked.body.rateLimited, true, 'the per-IP 429 is flagged as rate limiting');
+
+  // Even if a direct caller supplies a fresh cf-connecting-ip on every request,
+  // the runtime-set socket address must keep those attempts in one bucket.
+  const realSocket = '198.18.4.99';
+  const spoofed = [];
+  for (let i = 0; i < 20; i += 1) {
+    const res = await login(`spoof-${i}@example.com`, 'WrongPassword12',
+      { 'cf-connecting-ip': `198.18.4.${i + 1}` }, realSocket);
+    spoofed.push(res.status);
+  }
+  ok(spoofed.every((code) => code === 401), '20 spoofed-header attempts stay within one real socket');
+  const spoofBlocked = await login('spoof-last@example.com', 'WrongPassword12',
+    { 'cf-connecting-ip': '198.18.4.200' }, realSocket);
+  eq(spoofBlocked.status, 429, 'the 21st attempt from the same socket is blocked despite header rotation');
+
+  const other = await login('another-target@example.com', 'WrongPassword12', { 'cf-connecting-ip': '198.18.1.100' });
   eq(other.status, 401, 'a different account keeps its own budget');
 
   // The person who proves they own the account must not inherit a budget that
   // an attacker burnt, so a successful login clears it.
   const ipA = '198.18.2.1';
   for (let i = 0; i < 3; i += 1) {
-    await login('owner@example.com', 'WrongPassword12', { 'x-real-ip': ipA });
+    await login('owner@example.com', 'WrongPassword12', { 'cf-connecting-ip': ipA });
   }
-  const success = await login('owner@example.com', ADMIN_PASSWORD, { 'x-real-ip': ipA });
+  const success = await login('owner@example.com', ADMIN_PASSWORD, { 'cf-connecting-ip': ipA });
   eq(success.status, 200, 'the owner can still sign in after a few typos');
 
   const afterReset = [];
   for (let i = 0; i < 12; i += 1) {
-    const res = await login('owner@example.com', 'WrongPassword12', { 'x-real-ip': `198.18.2.${i + 10}` });
+    const res = await login('owner@example.com', 'WrongPassword12', { 'cf-connecting-ip': `198.18.2.${i + 10}` });
     afterReset.push(res.status);
   }
   ok(afterReset.every((code) => code === 401), 'a successful login cleared the account budget');
@@ -669,6 +706,50 @@ console.log('\n[13] per-account login budget');
   ok(/login:acct:\$\{email\}/.test(src), 'the account key is the normalised email, not the IP');
   ok(/rateLimitShared(?:Strict)?\(accountKey, 12, LOGIN_WINDOW_MS\)/.test(src), 'the account budget is 12 per window');
   ok(/resetRateLimitShared\(accountKey\)/.test(src), 'a successful login resets the account budget');
+  ok(/login:alert:\$\{email\}/.test(src) && /sendTelegramNotification\(/.test(src),
+    'an exhausted account budget sends one owner alert instead of a hard lock');
+}
+
+// ─── Atomic session revocation ───────────────────────────────────────────────
+console.log('\n[14] atomic session_version bump');
+{
+  resetUsers([
+    { id: 1, name: 'Owner', email: 'owner@example.com', role: 'admin', passwordhash: adminHash, session_version: 0 },
+  ]);
+  const base = lib.supabaseAdmin();
+  eq(await lib.bumpSessionVersion(base, 1), true, 'a normal bump succeeds');
+  eq(state.users[0].session_version, 1, 'the version is incremented once');
+
+  // A second writer bumps the row between our SELECT and conditional UPDATE.
+  // The stale predicate matches no row, so the helper retries with the new
+  // value instead of silently overwriting the concurrent revocation.
+  resetUsers([
+    { id: 1, name: 'Owner', email: 'owner@example.com', role: 'admin', passwordhash: adminHash, session_version: 0 },
+  ]);
+  let interfered = false;
+  const racing = {
+    from(table) {
+      const q = base.from(table);
+      if (table !== 'users' || interfered) return q;
+      const originalMaybeSingle = q.maybeSingle;
+      q.maybeSingle = async () => {
+        const result = await originalMaybeSingle.call(q);
+        interfered = true;
+        await base.from('users').update({ session_version: 1 }).eq('id', 1);
+        return result;
+      };
+      return q;
+    },
+  };
+  eq(await lib.bumpSessionVersion(racing, 1), true, 'a racing bump is retried instead of lost');
+  eq(state.users[0].session_version, 2, 'both revocations survive the race');
+
+  resetUsers([
+    { id: 1, name: 'Owner', email: 'owner@example.com', role: 'admin', passwordhash: adminHash, session_version: 0 },
+  ]);
+  const result = await lib.updateUserRow(base, 1, { role: 'manager' }, { invalidateSessions: true });
+  eq(result, { ok: true, versioned: true }, 'a role change reports that sessions were invalidated');
+  eq(state.users[0].session_version, 1, 'the role change bumps the version atomically');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

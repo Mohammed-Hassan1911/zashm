@@ -102,11 +102,11 @@ function makeReq() {
   return {
     method: 'GET',
     headers: {
-      'x-real-ip': '203.0.113.77',
+      'cf-connecting-ip': '203.0.113.77',
       authorization: `Bearer ${token}`,
     },
     query: {},
-    socket: { remoteAddress: '203.0.113.1' },
+    socket: { remoteAddress: '203.0.113.77' },
     on() { return this; },
     destroy() {},
   };

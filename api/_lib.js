@@ -380,7 +380,7 @@ const MAX_IP_HEADER_CHARS = 64; // longer than any IPv6 literal; blocks header f
 
 /** Only a single, syntactically valid IP literal may influence rate-limit keys.
  * Lists, hostnames, control characters and oversized values are ignored so a
- * direct caller cannot mint unlimited buckets by spoofing proxy headers. */
+ * malformed address cannot mint an unbounded bucket. */
 function validIpLiteral(value) {
   if (typeof value !== 'string' || !value || value.length > MAX_IP_HEADER_CHARS) return null;
   if (/[\s,\x00-\u001f\u007f]/.test(value)) return null;
@@ -388,18 +388,18 @@ function validIpLiteral(value) {
 }
 
 function clientIp(req) {
-  const headers = (req && req.headers) || {};
-  const realIp = validIpLiteral(headers['x-real-ip']);
-  if (realIp) return realIp;
-  const forwarded = validIpLiteral(headers['x-forwarded-for']);
-  if (forwarded) return forwarded;
+  // The socket address is set by the runtime, not by the caller. The Worker
+  // adapter copies Cloudflare's trusted connecting IP onto it; on every other
+  // path it is the server's peer address. All forwarded/proxy headers —
+  // including cf-connecting-ip — are client-controlled outside the Worker and
+  // are deliberately ignored so they cannot mint unlimited rate-limit buckets.
   const socketIp = validIpLiteral(req && req.socket && req.socket.remoteAddress);
   return socketIp || 'unknown';
 }
 
 // ─── SERVER-SIDE RATE LIMITING (per warm instance) ──────────────────────────
 
-// Bounded so a burst of unique keys (for example spoofed X-Real-IP values that
+// Bounded so a burst of unique keys (for example spoofed proxy IP headers that
 // reach a function directly) cannot grow the map without limit in a warm
 // instance. Entries are swept on a timer and, under pressure, evicted oldest
 // first. This limiter is a best-effort guard only; durable limits use Upstash.
@@ -934,6 +934,57 @@ async function verifyPassword(password, stored) {
   return { valid, needsRehash: true };
 }
 
+// ─── ATOMIC SESSION REVOCATION ──────────────────────────────────────────────
+// A read-then-write of session_version can lose a concurrent revocation. Every
+// bump therefore carries the value it read in the UPDATE predicate and retries
+// on a conflict, so two simultaneous callers cannot both write the same +1.
+function sessionVersionColumn(row) {
+  if (!row) return null;
+  if (Object.prototype.hasOwnProperty.call(row, 'session_version')) return 'session_version';
+  if (Object.prototype.hasOwnProperty.call(row, 'sessionVersion')) return 'sessionVersion';
+  return null;
+}
+
+async function bumpSessionVersion(sb, userId) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { data: row, error } = await sb.from('users').select('*').eq('id', userId).maybeSingle();
+    if (error) throw error;
+    if (!row) return false;
+    const column = sessionVersionColumn(row);
+    if (!column) return false;
+    const current = Number(row[column]) || 0;
+    const { data: updated, error: updateError } = await sb
+      .from('users')
+      .update({ [column]: current + 1 })
+      .eq('id', userId)
+      .eq(column, current)
+      .select(column);
+    if (updateError) throw updateError;
+    if (Array.isArray(updated) && updated.length) return true;
+  }
+  return false;
+}
+
+async function updateUserRow(sb, id, write, { invalidateSessions = false } = {}) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { data: row, error } = await sb.from('users').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!row) return { ok: false, reason: 'missing' };
+    const column = sessionVersionColumn(row);
+    const current = column ? (Number(row[column]) || 0) : 0;
+    const update = { ...write };
+    if (invalidateSessions && column) update[column] = current + 1;
+    let query = sb.from('users').update(update).eq('id', id);
+    if (invalidateSessions && column) query = query.eq(column, current);
+    const { data: updated, error: updateError } = await query.select('id');
+    if (updateError) throw updateError;
+    if (Array.isArray(updated) && updated.length) {
+      return { ok: true, versioned: Boolean(invalidateSessions && column) };
+    }
+  }
+  return { ok: false, reason: 'conflict' };
+}
+
 // ─── TRACKING TOKENS (stateless, no schema change) ──────────────────────────
 //
 // Legacy links are 32 hex chars: HMAC(`track:<id>`) truncated. They carry no
@@ -1426,7 +1477,7 @@ function validateProductPayload(p) {
     variantStock,
     sku: str(p.sku).replace(/[<>]/g, '').slice(0, 60),
     label: str(p.label).replace(/[<>]/g, '').slice(0, 40),
-    description: str(p.description).slice(0, 5000),
+    description: str(p.description).replace(/[<>]/g, '').slice(0, 5000),
     sizeGuide: p.sizeGuide && isHttpsUrl(p.sizeGuide) ? str(p.sizeGuide).slice(0, 2000) : null,
     sizeRanges: sanitizeSizeRangesInput(p.sizeRanges, sizes),
     active: p.active === undefined ? true : Boolean(p.active),
@@ -2766,6 +2817,8 @@ module.exports = {
   requirePerm,
   hashPassword,
   verifyPassword,
+  bumpSessionVersion,
+  updateUserRow,
   trackToken,
   verifyTrackToken,
   trackingOrderIssuedAt,

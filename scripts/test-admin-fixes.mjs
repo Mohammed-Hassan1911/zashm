@@ -155,17 +155,18 @@ function tokenFor(role) {
 
 let ipCounter = 1;
 function makeReq({ method = 'GET', query = {}, role = 'admin', headers = {} } = {}) {
+  const resolvedIp = headers['cf-connecting-ip'] || `203.0.113.${(ipCounter++ % 200) + 1}`;
   return {
     method,
     query,
     headers: {
       origin: 'https://za-shm.vercel.app',
       'content-type': 'application/json',
-      'x-real-ip': `203.0.113.${(ipCounter++ % 200) + 1}`,
+      'cf-connecting-ip': resolvedIp,
       ...(role ? { authorization: `Bearer ${tokenFor(role)}` } : {}),
       ...headers,
     },
-    socket: { remoteAddress: '203.0.113.1' },
+    socket: { remoteAddress: resolvedIp },
     on() { return this; },
     destroy() {},
   };
@@ -286,13 +287,13 @@ console.log('\n[2] GET /api/admin/orders?summary=1');
   let allowed = 0;
   for (let i = 0; i < 120; i += 1) {
     const r = await call(adminOrdersHandler, {
-      query: { summary: '1' }, role: 'admin', headers: { 'x-real-ip': ip },
+      query: { summary: '1' }, role: 'admin', headers: { 'cf-connecting-ip': ip },
     });
     if (r.statusCode === 200) allowed += 1;
   }
   eq(allowed, 120, 'summary shares the 120/min read budget');
   const blocked = await call(adminOrdersHandler, {
-    query: { summary: '1' }, role: 'admin', headers: { 'x-real-ip': ip },
+    query: { summary: '1' }, role: 'admin', headers: { 'cf-connecting-ip': ip },
   });
   eq(blocked.statusCode, 429, 'the 121st summary poll is throttled');
   ok(Number(blocked.getHeader('Retry-After')) >= 1, '429 advertises Retry-After');
@@ -348,7 +349,7 @@ console.log('\n[4] legacy tracking token age');
     .update(`track:${orderId}`).digest('hex').slice(0, 32);
   const track = async (tk, ip) => {
     const res = await call(ordersHandler, {
-      query: { track: orderId, tk }, headers: { 'x-real-ip': ip || '198.51.100.77' },
+      query: { track: orderId, tk }, headers: { 'cf-connecting-ip': ip || '198.51.100.77' },
     });
     return res;
   };

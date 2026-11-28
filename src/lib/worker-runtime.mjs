@@ -220,8 +220,10 @@ export async function createVercelReqRes(request, overrides = {}) {
   const headers = {};
   for (const [key, value] of request.headers) headers[key] = value;
 
-  // Cloudflare's connecting IP is trusted; overwrite the forwarded headers so
-  // clientIp() in api/_lib.js never sees a comma-separated chain it rejects.
+  // Cloudflare's connecting IP is the only trusted address. clientIp() reads
+  // only socket.remoteAddress, so the adapter copies the edge IP there; the
+  // forwarded headers are also overwritten for any legacy handler that reads
+  // them. Client-supplied proxy headers never reach a rate-limit key.
   const cfIp = headers['cf-connecting-ip'];
   if (cfIp) {
     headers['x-real-ip'] = cfIp;

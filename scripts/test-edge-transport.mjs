@@ -130,18 +130,21 @@ Module._load = originalLoad;
 
 // ─── HTTP fakes ─────────────────────────────────────────────────────────────
 let ipCounter = 1;
-function makeReq({ method = 'POST', body, headers = {}, ip } = {}) {
+function makeReq({ method = 'POST', body, headers = {}, ip, socketIp } = {}) {
   const text = body === undefined ? '' : JSON.stringify(body);
+  const resolvedIp = ip || headers['cf-connecting-ip'] || `198.51.100.${(ipCounter++ % 250) + 1}`;
   const req = {
     method,
     headers: {
       'content-type': 'application/json',
       origin: 'https://za-shm.vercel.app',
-      'x-real-ip': ip || `198.51.100.${(ipCounter++ % 250) + 1}`,
+      'cf-connecting-ip': resolvedIp,
       ...headers,
     },
     query: {},
-    socket: { remoteAddress: '198.51.100.1' },
+    // The runtime adapter sets the socket address from Cloudflare's trusted
+    // connecting IP; a direct caller cannot set this property over HTTP.
+    socket: { remoteAddress: socketIp || resolvedIp },
     on(event, cb) {
       if (event === 'data' && text) setImmediate(() => cb(Buffer.from(text)));
       if (event === 'end') setImmediate(() => cb());
@@ -170,29 +173,35 @@ async function validate(body, ip = '198.51.100.200') {
 // ─── [1] vercel.json ────────────────────────────────────────────────────────
 console.log('\n[1] transport headers + rewrites');
 {
-  // Proxy headers are untrusted: only one valid IP literal may key a limiter.
+  // Only the runtime-set socket address may key a limiter. The Worker adapter
+  // copies Cloudflare's connecting IP there; every forwarded/proxy header is
+  // client-controlled on a direct path and is ignored.
   const socketIp = '198.51.100.1';
-  const ipReq = (headers, socket = { remoteAddress: socketIp }) => ({ headers, socket });
-  eq(lib.clientIp(ipReq({ 'x-real-ip': '198.51.100.10' })), '198.51.100.10',
-    'a single IPv4 x-real-ip is accepted');
-  eq(lib.clientIp(ipReq({ 'x-forwarded-for': '203.0.113.9' })), '203.0.113.9',
-    'a single IPv4 x-forwarded-for is accepted');
-  eq(lib.clientIp(ipReq({ 'x-real-ip': '::1' })), '::1',
-    'a single IPv6 literal is accepted');
-  const badIps = [
+  const ipReq = (headers, peer = socketIp) => ({ headers, socket: { remoteAddress: peer } });
+  eq(lib.clientIp(ipReq({}, '198.51.100.10')), '198.51.100.10',
+    'a single IPv4 socket IP is accepted');
+  eq(lib.clientIp(ipReq({}, '::1')), '::1',
+    'a single IPv6 socket literal is accepted');
+  eq(lib.clientIp(ipReq({ 'cf-connecting-ip': '203.0.113.9' })), socketIp,
+    'a spoofed cf-connecting-ip header is ignored outside the Worker');
+  eq(lib.clientIp(ipReq({ 'x-real-ip': '198.51.100.10' })), socketIp,
+    'client x-real-ip is ignored even when it is a valid literal');
+  eq(lib.clientIp(ipReq({ 'x-forwarded-for': '203.0.113.9' })), socketIp,
+    'client x-forwarded-for is ignored even when it is a valid literal');
+  const badHeaders = [
     ['comma list', '198.51.100.10, 198.51.100.11'],
     ['hostname', 'example.com'],
     ['control characters', '198.51.100.10\r\nX-Evil: 1'],
     ['overlong value', '1'.repeat(65)],
     ['padded value', ' 198.51.100.10 '],
   ];
-  for (const [label, value] of badIps) {
-    eq(lib.clientIp(ipReq({ 'x-real-ip': value })), socketIp,
-      `spoofed x-real-ip (${label}) falls back to the socket IP`);
-    eq(lib.clientIp(ipReq({ 'x-forwarded-for': value })), socketIp,
-      `spoofed x-forwarded-for (${label}) falls back to the socket IP`);
+  for (const [label, value] of badHeaders) {
+    eq(lib.clientIp(ipReq({ 'cf-connecting-ip': value })), socketIp,
+      `malformed proxy header (${label}) cannot change the rate-limit key`);
   }
-  eq(lib.clientIp(ipReq({}, {})), 'unknown', 'a missing socket address is bounded');
+  eq(lib.clientIp(ipReq({}, '198.51.100.10, 198.51.100.11')), 'unknown',
+    'a malformed socket address fails closed');
+  eq(lib.clientIp({ headers: {} }), 'unknown', 'a missing socket address is bounded');
 
   const cfg = JSON.parse(read('vercel.json'));
   const all = cfg.headers || [];

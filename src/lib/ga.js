@@ -7,6 +7,36 @@
 
 const GA_ID = import.meta.env.VITE_GA_ID || import.meta.env.REACT_APP_GA_ID;
 
+// Private routes and order-tracking deep links must never leave the browser;
+// `tk` is a full-access HMAC credential, not an analytics dimension. An
+// allow-list is used for query data so an arbitrary URL cannot turn a page_view
+// into a vehicle for customer PII (email, phone, address, and so on).
+const PRIVATE_PATHS = ['/admin', '/cart', '/checkout', '/wishlist', '/track'];
+const SAFE_QUERY_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
+const SAFE_QUERY_VALUE = /^[A-Za-z0-9._~ -]{1,100}$/;
+
+/** Returns a safe path for analytics, or null when the view must be dropped. */
+export function sanitizeAnalyticsPath(path, origin) {
+  if (typeof path !== 'string' || !path.startsWith('/')) return null;
+  try {
+    const base = origin || 'https://zashm.invalid';
+    const url = new URL(path, base);
+    if (url.origin !== new URL(base).origin) return null;
+    const cleanPath = url.pathname.replace(/\/+$/, '') || '/';
+    if (PRIVATE_PATHS.some((p) => cleanPath === p || cleanPath.startsWith(`${p}/`))) return null;
+
+    const cleanParams = new URLSearchParams();
+    for (const key of SAFE_QUERY_KEYS) {
+      const value = url.searchParams.get(key);
+      if (value && SAFE_QUERY_VALUE.test(value)) cleanParams.set(key, value);
+    }
+    const query = cleanParams.toString();
+    return `${cleanPath}${query ? `?${query}` : ''}`;
+  } catch {
+    return null;
+  }
+}
+
 export function initGA() {
   if (!GA_ID || typeof window === 'undefined' || typeof document === 'undefined') return;
   if (window.__zashmGaInit) return;
@@ -15,7 +45,10 @@ export function initGA() {
   window.dataLayer = window.dataLayer || [];
   window.gtag = function gtag() { window.dataLayer.push(arguments); };
   window.gtag('js', new Date());
-  window.gtag('config', GA_ID, { send_page_view: true });
+  // Never let gtag send its own page_view with the raw URL: on a /track deep
+  // link that URL carries `tk`, a full-access order token. App.js sends an
+  // explicit, sanitized view instead.
+  window.gtag('config', GA_ID, { send_page_view: false });
 
   const script = document.createElement('script');
   script.async = true;
@@ -23,12 +56,15 @@ export function initGA() {
   document.head.appendChild(script);
 }
 
-// Sends a virtual page_view for the state-based router.
+// Sends a virtual page_view for the state-based router. Every payload is
+// sanitized first so no token, PII or private route reaches a third party.
 export function trackPageView(path, title) {
   if (!GA_ID || typeof window === 'undefined' || typeof window.gtag !== 'function') return;
+  const safePath = sanitizeAnalyticsPath(path, window.location.origin);
+  if (!safePath) return;
   window.gtag('event', 'page_view', {
-    page_path: path,
+    page_path: safePath,
     page_title: title,
-    page_location: window.location.origin + path,
+    page_location: window.location.origin + safePath,
   });
 }

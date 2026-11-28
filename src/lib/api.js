@@ -1,8 +1,8 @@
 // ─── ZASHM SERVER API CLIENT ──────────────────────────────────────────────────
-// Thin fetch wrapper for the secure serverless API (see /api). All admin and
-// order endpoints authenticate with the server-signed session token (Bearer).
+// Thin fetch wrapper for the secure serverless API (see /api). Authentication
+// uses the HttpOnly session cookie plus a double-submit CSRF header; no token
+// is ever mirrored into JS-readable storage.
 
-const SESSION_KEY = 'zashm_session';
 const CSRF_COOKIE = 'zashm_csrf';
 
 export class ApiError extends Error {
@@ -18,19 +18,6 @@ let unauthorizedHandler = null;
 
 export function setUnauthorizedHandler(fn) {
   unauthorizedHandler = typeof fn === 'function' ? fn : null;
-}
-
-// Legacy sessions (created before the HttpOnly-cookie migration) still carry a
-// Bearer token. New sessions do not: the server reads the HttpOnly cookie.
-export function getSessionToken() {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const session = JSON.parse(raw);
-    return session && session.token ? String(session.token) : null;
-  } catch {
-    return null;
-  }
 }
 
 // Double-submit CSRF token. The cookie is intentionally not HttpOnly so the
@@ -65,8 +52,6 @@ function extractError(status, payload) {
 
 export async function apiFetch(path, { method = 'GET', body, signal, timeoutMs = 45000 } = {}) {
   const headers = {};
-  const token = getSessionToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // The server rejects unsafe cookie-authenticated requests without a matching
   // double-submit token.

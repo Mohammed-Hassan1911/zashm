@@ -97,7 +97,6 @@ function AppInner() {
   // real content replaced the loader (CLS 0.103 / 0.146 at 1440px).
   const [firstPageReady, setFirstPageReady] = useState(false);
   const markPageReady = useCallback(() => setFirstPageReady(true), []);
-  const trackedFirstView = useRef(false);
 
   // The owner removed the scroll-to-top action: it kept covering content and
   // was not useful enough to justify the obstruction. WhatsApp stays as the
@@ -166,25 +165,22 @@ function AppInner() {
     // must never keep a previous product's structured data in <head>.
     if (currentPage !== 'product') clearProductJsonLd();
 
-    // The initial page_view is sent by gtag 'config'; track later navigations.
-    if (trackedFirstView.current) {
-      // Home and product do not have generic META titles. Use the loaded
-      // product name when available, and never send an undefined page_title.
-      let pageTitle = meta.title ? `${meta.title} — ZASHM` : document.title;
-      if (currentPage === 'product') {
-        const productId = window.location.pathname.split('/').filter(Boolean)[1];
-        const product = useStore.getState().products.find(
-          (item) => String(item?.id) === String(productId)
-        );
-        if (product?.name) pageTitle = `${product.name} — ZASHM`;
-      }
-      trackPageView(
-        `${window.location.pathname}${window.location.search}`,
-        pageTitle || undefined
+    // gtag's automatic page_view is disabled in lib/ga.js: every view (including
+    // the first one) goes through the sanitizer before it can leave the browser.
+    // Home and product do not have generic META titles. Use the loaded product
+    // name when available, and never send an undefined page_title.
+    let pageTitle = meta.title ? `${meta.title} — ZASHM` : document.title;
+    if (currentPage === 'product') {
+      const productId = window.location.pathname.split('/').filter(Boolean)[1];
+      const product = useStore.getState().products.find(
+        (item) => String(item?.id) === String(productId)
       );
-    } else {
-      trackedFirstView.current = true;
+      if (product?.name) pageTitle = `${product.name} — ZASHM`;
     }
+    trackPageView(
+      `${window.location.pathname}${window.location.search}`,
+      pageTitle || undefined
+    );
   }, [currentPage]);
 
   useEffect(() => {

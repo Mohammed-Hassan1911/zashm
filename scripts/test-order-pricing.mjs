@@ -276,15 +276,16 @@ function makeReq(body) {
   const text = JSON.stringify(body);
   const listeners = {};
   let started = false;
+  const resolvedIp = `198.51.100.${(ipCounter++ % 250) + 1}`;
   const req = {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-real-ip': `198.51.100.${(ipCounter++ % 250) + 1}`,
+      'cf-connecting-ip': resolvedIp,
       origin: 'https://za-shm.vercel.app',
     },
     query: {},
-    socket: { remoteAddress: '198.51.100.1' },
+    socket: { remoteAddress: resolvedIp },
     on(event, cb) {
       (listeners[event] = listeners[event] || []).push(cb);
       if (started) {

@@ -74,7 +74,7 @@ function makeReq(payload, { ip = '203.0.113.7' } = {}) {
   stream.headers = {
     origin: 'https://za-shm.vercel.app',
     'content-type': 'application/json',
-    'x-real-ip': ip,
+    'cf-connecting-ip': ip,
   };
   stream.query = {};
   stream.socket = { remoteAddress: ip };

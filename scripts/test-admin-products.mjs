@@ -170,15 +170,16 @@ let ipCounter = 1;
 function makeReq({ method = 'GET', body, headers = {}, query = {} } = {}) {
   const text = body === undefined ? '' : JSON.stringify(body);
   const listeners = {};
+  const resolvedIp = headers['cf-connecting-ip'] || `203.0.113.${(ipCounter++ % 250) + 1}`;
   const req = {
     method,
     headers: {
       origin: 'https://za-shm.vercel.app',
-      'x-real-ip': `203.0.113.${(ipCounter++ % 250) + 1}`,
+      'cf-connecting-ip': resolvedIp,
       ...headers,
     },
     query,
-    socket: { remoteAddress: '203.0.113.1' },
+    socket: { remoteAddress: resolvedIp },
     on(event, cb) {
       (listeners[event] = listeners[event] || []).push(cb);
       if (event === 'data' && text) setImmediate(() => cb(Buffer.from(text)));
@@ -564,6 +565,23 @@ console.log('\n[10] public image URLs must be HTTPS');
   });
   eq(okPatch.statusCode, 200, 'PATCH accepts an HTTPS image');
   eq(okPatch.body.product.image, 'https://example.test/new.jpg', 'the new image is persisted');
+}
+
+console.log('\n[11] description receives the same text sanitising as other product fields');
+{
+  const payload = lib.validateProductPayload({
+    name: 'Clean Tee', category: 'Tees', price: 100, stock: 1,
+    sizes: ['M'], colors: ['Black'], variantStock: { 'M-Black': 1 },
+    description: '<script>alert(1)</script>Soft <b>cotton</b>',
+  });
+  eq(payload.description, 'scriptalert(1)/scriptSoft bcotton/b',
+    'angle brackets are stripped from the description like every other text field');
+  const plain = lib.validateProductPayload({
+    name: 'Clean Tee', category: 'Tees', price: 100, stock: 1,
+    sizes: ['M'], colors: ['Black'], variantStock: { 'M-Black': 1 },
+    description: 'Soft cotton, everyday fit.',
+  });
+  eq(plain.description, 'Soft cotton, everyday fit.', 'a normal description is unchanged');
 }
 
 console.log(`\nadmin-products: ${pass} passed, ${fail} failed`);

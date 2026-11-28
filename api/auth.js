@@ -15,6 +15,8 @@ const {
   signSession,
   hashPassword,
   verifyPassword,
+  bumpSessionVersion,
+  sendTelegramNotification,
   EMAIL_RE,
   setSessionCookie,
   setCsrfCookie,
@@ -83,22 +85,10 @@ module.exports = async function handler(req, res) {
     const userId = auth && auth.session ? auth.session.sub : null;
     if (userId !== null && userId !== undefined) {
       try {
-        const sb = supabaseAdmin();
-        const { data: row, error } = await sb
-          .from('users')
-          .select('*')
-          .eq('id', userId)
-          .maybeSingle();
-        if (!error && row && Object.prototype.hasOwnProperty.call(row, 'session_version')) {
-          const current = Number(row.session_version) || 0;
-          const { error: updateError } = await sb
-            .from('users')
-            .update({ session_version: current + 1 })
-            .eq('id', userId);
-          if (updateError) {
-            console.warn('Logout revocation skipped: could not bump session_version');
-          }
-        }
+        // Conditional UPDATE + retry: a logout racing a role/password change can
+        // no longer lose an increment and leave an older cookie valid.
+        const revoked = await bumpSessionVersion(supabaseAdmin(), userId);
+        if (!revoked) console.warn('Logout revocation skipped: session_version unavailable or conflicted');
       } catch (e) {
         // The local cookies are still cleared; never fail logout on DB errors.
         safeLogError('Logout revocation skipped', e);
@@ -122,9 +112,9 @@ module.exports = async function handler(req, res) {
   // Server-side rate limiting (per IP+email and per IP) — cannot be reset by reloading the page.
   // The per-IP keys alone are weak against an attacker who rotates addresses
   // (mobile carriers and CGNAT make that trivial), so the account itself gets
-  // a budget shared across every IP. It is looser than the per-IP+email budget
-  // so a shared NAT cannot lock a real owner out, and a successful login
-  // clears it. The three checks run together so login latency is unchanged.
+  // a budget shared across every IP. That budget is an OWNER ALERT, not a hard
+  // lock: a known email must never let a remote caller deny the real admin a
+  // 15-minute login window. Per-IP brute force still returns 429 as before.
   const emailKey = `login:${ip}:${email}`;
   const ipKey = `login:${ip}`;
   const accountKey = `login:acct:${email}`;
@@ -135,7 +125,22 @@ module.exports = async function handler(req, res) {
   ]);
   if (!emailCheck.allowed) return tooMany(res, emailCheck.resetIn);
   if (!ipCheck.allowed) return tooMany(res, ipCheck.resetIn);
-  if (!accountCheck.allowed) return tooMany(res, accountCheck.resetIn);
+  if (!accountCheck.allowed) {
+    // One alert per account per window, fire-and-forget: notification failure
+    // never changes the login response or adds meaningful latency.
+    const alertKey = `login:alert:${email}`;
+    const alert = await rateLimitShared(alertKey, 1, LOGIN_WINDOW_MS);
+    if (alert.allowed) {
+      // The email is already format-validated; bound it anyway so the alert
+      // stays on one line if the validator is ever relaxed.
+      const alertEmail = String(email).replace(/[\r\n]+/g, ' ').slice(0, 120);
+      console.warn('Distributed login attempts detected for an admin account; owner alerted');
+      void sendTelegramNotification(
+        `ZASHM security alert: distributed login attempts for ${alertEmail} from ${ip}. Per-IP limits are still enforced.`,
+        { timeoutMs: 3000 }
+      ).catch(() => {});
+    }
+  }
 
   try {
     const sb = supabaseAdmin();

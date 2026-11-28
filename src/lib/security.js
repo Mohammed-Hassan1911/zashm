@@ -69,9 +69,10 @@ export async function verifyPassword(password, stored) {
 const SESSION_KEY = 'zashm_session';
 const SESSION_DURATION = 4 * 60 * 60 * 1000; // 4 hours (matches server TTL)
 
-export function createSession(user, serverToken) {
+export function createSession(user) {
   // The real credential is the HttpOnly cookie set by /api/auth. This record is
-  // only UI state (who is signed in, when it expires) and contains no secret.
+  // only UI state (who is signed in, when it expires) and contains no secret —
+  // never mirror a session token into sessionStorage where page JS can read it.
   const session = {
     userId: user.id,
     role: user.role,
@@ -81,8 +82,6 @@ export function createSession(user, serverToken) {
     expiresAt: Date.now() + SESSION_DURATION,
     lastActive: Date.now(),
   };
-  // Backward compatibility for a token issued by an older deployment.
-  if (serverToken) session.token = serverToken;
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
   return session;
 }

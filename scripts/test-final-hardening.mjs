@@ -77,15 +77,16 @@ Module._load = originalLoad;
 // ─── HTTP fakes ─────────────────────────────────────────────────────────────
 let ipCounter = 1;
 function makeReq({ method = 'GET', query = {}, headers = {} } = {}) {
+  const resolvedIp = headers['cf-connecting-ip'] || `192.0.2.${(ipCounter++ % 250) + 1}`;
   return {
     method,
     query,
     headers: {
       'content-type': 'application/json',
-      'x-real-ip': `192.0.2.${(ipCounter++ % 250) + 1}`,
+      'cf-connecting-ip': resolvedIp,
       ...headers,
     },
-    socket: { remoteAddress: '192.0.2.1' },
+    socket: { remoteAddress: resolvedIp },
     on() { return this; },
     destroy() {},
   };
