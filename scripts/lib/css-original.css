@@ -6259,7 +6259,10 @@ main, [role="main"] {
   -webkit-user-drag: none;
 }
 .product-zoom-img.is-visible { opacity: 1; }
-.product-zoom-img[data-interacting='true'] { transition: none; }
+.product-zoom-img[data-interacting='true'] {
+  transition: none;
+  will-change: transform;
+}
 .product-zoom-toolbar {
   display: flex;
   align-items: center;

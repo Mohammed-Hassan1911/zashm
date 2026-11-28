@@ -565,6 +565,40 @@ try {
   ok(Math.abs(gallery.dragged) > 4, 'the first finger still drifts the plate');
   eq(gallery.rested, 0, 'an extra finger lifting first cannot strand the plate off-centre');
 
+  console.log('\n[4c] the zoom viewer steps smoothly and pans from the real photo size');
+  await evaluate(cdp, clickSelector('.product-zoom-trigger'));
+  await waitFor(cdp, '!!document.querySelector(".product-zoom-stage")', 'the zoom stage');
+  eq(await evaluate(cdp, 'document.querySelector(".product-zoom-level").textContent'), '100%',
+    'the viewer opens at 100%');
+  await evaluate(cdp, clickSelector('button[aria-label="Zoom in"]'));
+  await waitFor(cdp, 'document.querySelector(".product-zoom-level").textContent === "125%"',
+    'the first fine zoom step');
+  await evaluate(cdp, clickSelector('button[aria-label="Zoom in"]'));
+  await waitFor(cdp, 'document.querySelector(".product-zoom-level").textContent === "150%"',
+    'the second fine zoom step');
+  await waitFor(cdp, `
+    Math.abs(new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.product-zoom-img')).transform).a - 1.5) < 0.01
+  `, 'the 150% transform to settle');
+  const zoomView = await evaluate(cdp, `
+    (() => {
+      const img = document.querySelector('.product-zoom-img');
+      const cs = getComputedStyle(img);
+      return {
+        duration: cs.transitionDuration,
+        imageWidth: img.offsetWidth,
+        stageWidth: document.querySelector('.product-zoom-stage').clientWidth,
+      };
+    })()
+  `);
+  ok(/0\.32s/.test(zoomView.duration),
+    `zoom eases over 320ms, got ${zoomView.duration}`);
+  ok(zoomView.imageWidth > 0 && zoomView.stageWidth > 0,
+    `the viewer measured both the photo and the stage, got ${JSON.stringify(zoomView)}`);
+  await evaluate(cdp, `
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  `);
+  await waitFor(cdp, '!document.querySelector(".product-zoom-stage")', 'the zoom stage to close');
+
   console.log('\n[5] add the product to the bag');
   // The page pre-selects the first sellable variation, but the shopper's own
   // tap is what has to work, so pick the colour and the size explicitly.

@@ -9,8 +9,8 @@ import {
   pointDistance, pointMidpoint, settleZoom,
 } from '../../lib/zoomGesture.mjs';
 
-const ZOOM_STEP = 0.5;
-const DOUBLE_TAP_ZOOM = 2.4;
+const ZOOM_STEP = 0.25;
+const DOUBLE_TAP_ZOOM = 2.5;
 const CLOSE_MS = 220;
 
 /**
@@ -50,6 +50,9 @@ export default function ProductImageLightbox({
   const lastTapRef = useRef(null);
   const ignoreDblClickRef = useRef(0);
   const scaleRef = useRef(MIN_ZOOM);
+  // Refs are updated in the gesture handlers themselves, not only on render, so
+  // two rapid button taps or fast pinch frames never chase a stale React state.
+  const panRef = useRef({ x: 0, y: 0 });
   const onCloseRef = useRef(onClose);
   const onIndexChangeRef = useRef(onIndexChange);
   onCloseRef.current = onClose;
@@ -62,8 +65,26 @@ export default function ProductImageLightbox({
   const [entered, setEntered] = useState(false);
   const [photoVisible, setPhotoVisible] = useState(false);
   scaleRef.current = scale;
+  panRef.current = pan;
+
+  // offsetWidth/Height measure the photo before its CSS transform, so pan can
+  // reach every edge of the enlarged print instead of stopping at a guessed
+  // pixel limit (the stage may be much wider than a 3:4 photo).
+  const stageBounds = () => {
+    const stage = stageRef.current;
+    if (!stage) return { width: 0, height: 0, imageWidth: 0, imageHeight: 0 };
+    const img = stage.querySelector('img');
+    return {
+      width: stage.clientWidth,
+      height: stage.clientHeight,
+      imageWidth: img?.offsetWidth || stage.clientWidth,
+      imageHeight: img?.offsetHeight || stage.clientHeight,
+    };
+  };
 
   const resetView = () => {
+    scaleRef.current = MIN_ZOOM;
+    panRef.current = { x: 0, y: 0 };
     setScale(MIN_ZOOM);
     setPan({ x: 0, y: 0 });
   };
@@ -84,24 +105,28 @@ export default function ProductImageLightbox({
       return;
     }
     const rect = stageRef.current?.getBoundingClientRect();
-    if (!anchor || !rect) {
+    if (!rect) {
+      scaleRef.current = target;
       setScale(target);
       return;
     }
-    const from = scaleRef.current;
-    const ratio = target / from;
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
+    const point = anchor || { x: cx, y: cy };
+    const ratio = target / scaleRef.current;
+    const bounds = stageBounds();
     const nextPan = clampPan({
-      x: (anchor.x - cx) * (1 - ratio) + ratio * pan.x,
-      y: (anchor.y - cy) * (1 - ratio) + ratio * pan.y,
-    }, target, rect.width, rect.height);
+      x: (point.x - cx) * (1 - ratio) + ratio * panRef.current.x,
+      y: (point.y - cy) * (1 - ratio) + ratio * panRef.current.y,
+    }, target, bounds.width, bounds.height, bounds.imageWidth, bounds.imageHeight);
+    scaleRef.current = target;
+    panRef.current = nextPan;
     setScale(target);
     setPan(nextPan);
   };
 
   const zoomBy = (delta) => {
-    const next = clampZoom(Math.round((scale + delta) * 10) / 10);
+    const next = clampZoom(Math.round((scaleRef.current + delta) * 100) / 100);
     const rect = stageRef.current?.getBoundingClientRect();
     zoomTo(next, rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null);
   };
@@ -241,7 +266,6 @@ export default function ProductImageLightbox({
 
   if (!count) return null;
 
-  const limit = 180 * (scale - 1);
   const onPointerDown = (event) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setInteracting(true);
@@ -251,22 +275,25 @@ export default function ProductImageLightbox({
       startX: event.clientX,
       startY: event.clientY,
     });
-    // The second finger turns the drag into a pinch, anchored on the midpoint
-    // between the two fingers. A new photo always starts this at 100%.
+    // The second finger turns the drag into a pinch. The photo point under the
+    // fingers stays put while they spread, so the zoom grows from the fingers
+    // instead of jumping from the stage centre.
     if (pointersRef.current.size === 2) {
       const [a, b] = [...pointersRef.current.values()];
       pinchRef.current = {
         startDist: Math.max(1, pointDistance(a, b)),
-        startMid: pointMidpoint(a, b),
         startScale: scaleRef.current,
-        startPan: { ...pan },
+        startPan: { ...panRef.current },
       };
       dragRef.current = null;
       lastTapRef.current = null;
       return;
     }
-    if (scale <= MIN_ZOOM) return;
-    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+    if (scaleRef.current <= MIN_ZOOM) return;
+    dragRef.current = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      panX: panRef.current.x, panY: panRef.current.y,
+    };
   };
   const onPointerMove = (event) => {
     if (!pointersRef.current.has(event.pointerId)) return;
@@ -275,26 +302,34 @@ export default function ProductImageLightbox({
       x: event.clientX,
       y: event.clientY,
     });
+    const rect = event.currentTarget.getBoundingClientRect();
+    const bounds = stageBounds();
     const pinch = pinchRef.current;
     if (pinch && pointersRef.current.size >= 2) {
       const [a, b] = [...pointersRef.current.values()];
       const nextScale = clampZoom(pinch.startScale * (pointDistance(a, b) / pinch.startDist));
       const mid = pointMidpoint(a, b);
-      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = nextScale / pinch.startScale;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
       const nextPan = clampPan({
-        x: pinch.startPan.x + (mid.x - pinch.startMid.x),
-        y: pinch.startPan.y + (mid.y - pinch.startMid.y),
-      }, nextScale, rect.width, rect.height);
+        x: (mid.x - cx) * (1 - ratio) + ratio * pinch.startPan.x,
+        y: (mid.y - cy) * (1 - ratio) + ratio * pinch.startPan.y,
+      }, nextScale, bounds.width, bounds.height, bounds.imageWidth, bounds.imageHeight);
+      scaleRef.current = nextScale;
+      panRef.current = nextPan;
       setScale(nextScale);
       setPan(nextPan);
       return;
     }
     const drag = dragRef.current;
     if (!drag || drag.id !== event.pointerId) return;
-    setPan({
-      x: Math.max(-limit, Math.min(limit, drag.panX + event.clientX - drag.x)),
-      y: Math.max(-limit, Math.min(limit, drag.panY + event.clientY - drag.y)),
-    });
+    const nextPan = clampPan({
+      x: drag.panX + event.clientX - drag.x,
+      y: drag.panY + event.clientY - drag.y,
+    }, scaleRef.current, bounds.width, bounds.height, bounds.imageWidth, bounds.imageHeight);
+    panRef.current = nextPan;
+    setPan(nextPan);
   };
   const onPointerUp = (event) => {
     const wasPinching = Boolean(pinchRef.current);
@@ -302,10 +337,14 @@ export default function ProductImageLightbox({
     pointersRef.current.delete(event.pointerId);
     if (pinchRef.current && pointersRef.current.size < 2) {
       pinchRef.current = null;
-      const settled = settleZoom({ scale: scaleRef.current, x: pan.x, y: pan.y });
+      const settled = settleZoom({ scale: scaleRef.current, x: panRef.current.x, y: panRef.current.y });
       if (settled.scale === MIN_ZOOM) {
+        scaleRef.current = MIN_ZOOM;
+        panRef.current = { x: 0, y: 0 };
         setScale(MIN_ZOOM);
         setPan({ x: 0, y: 0 });
+      } else {
+        panRef.current = settled;
       }
     }
     if (dragRef.current?.id === event.pointerId) dragRef.current = null;

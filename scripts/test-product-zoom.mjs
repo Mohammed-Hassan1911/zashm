@@ -90,7 +90,7 @@ console.log('[2] the lightbox itself is modal, navigable and zoomable');
   });
   check('panning is clamped and double click toggles', () => {
     assert.ok(/setPointerCapture/.test(lightbox));
-    assert.ok(/Math\.max\(-limit, Math\.min\(limit/.test(lightbox));
+    assert.ok(/clampPan\(\{/.test(lightbox));
     assert.ok(/onDoubleClick=\{toggleZoom\}/.test(lightbox));
   });
   check('every control has a name and the zoom level is announced', () => {
@@ -165,6 +165,10 @@ console.log('[5] shared pinch maths are bounded and anchored');
     assert.deepEqual(clampPan({ x: 400, y: -400 }, 2, 100, 100), { x: 50, y: -50 });
     assert.deepEqual(clampPan({ x: Number.NaN, y: Number.NaN }, 2, 100, 100), { x: 0, y: 0 });
   });
+  check('panning can reach the real edges of a zoomed photo', () => {
+    assert.deepEqual(clampPan({ x: 500, y: 500 }, 2, 1000, 800, 600, 800), { x: 100, y: 400 });
+    assert.deepEqual(clampPan({ x: -900, y: -900 }, 3, 320, 640, 320, 640), { x: -320, y: -640 });
+  });
   check('a tiny pinch settles back to a sharp 1x', () => {
     assert.deepEqual(settleZoom({ scale: 1.03, x: 2, y: -1 }), { scale: 1, x: 0, y: 0 });
     assert.deepEqual(settleZoom({ scale: 1.6, x: 12, y: -8 }), { scale: 1.6, x: 12, y: -8 });
@@ -209,11 +213,29 @@ console.log('[7] the lightbox also accepts a two-finger pinch');
     assert.ok(/dragRef\.current = null;/.test(lightbox));
     assert.ok(/if \(pinch && pointersRef\.current\.size >= 2\) \{/.test(lightbox));
   });
-  check('pinch output is clamped and settles on release', () => {
+  check('a pinch zooms about the fingers instead of the stage centre', () => {
     assert.ok(/const nextScale = clampZoom\(pinch\.startScale \* \(pointDistance\(a, b\) \/ pinch\.startDist\)\)/.test(lightbox));
+    assert.ok(/const ratio = nextScale \/ pinch\.startScale/.test(lightbox));
+    assert.ok(/const nextPan = clampPan\(\{\s*x: \(mid\.x - cx\) \* \(1 - ratio\) \+ ratio \* pinch\.startPan\.x/.test(lightbox));
+    assert.ok(/\(mid\.y - cy\) \* \(1 - ratio\) \+ ratio \* pinch\.startPan\.y/.test(lightbox));
+  });
+  check('pinch output is clamped and settles on release', () => {
     assert.ok(/const nextPan = clampPan\(\{/.test(lightbox));
-    assert.ok(/const settled = settleZoom\(\{ scale: scaleRef\.current, x: pan\.x, y: pan\.y \}\)/.test(lightbox));
+    assert.ok(/const settled = settleZoom\(\{ scale: scaleRef\.current, x: panRef\.current\.x, y: panRef\.current\.y \}\)/.test(lightbox));
     assert.ok(/pointersRef\.current\.delete\(event\.pointerId\)/.test(lightbox));
+  });
+  check('dragging uses the measured photo bounds, not a guessed 180px limit', () => {
+    assert.ok(!/180 \* \(scale - 1\)/.test(lightbox));
+    assert.ok(/drag\.panX \+ event\.clientX - drag\.x/.test(lightbox));
+    assert.ok(/bounds\.width, bounds\.height, bounds\.imageWidth, bounds\.imageHeight/.test(lightbox));
+    assert.ok(/const img = stage\.querySelector\('img'\)/.test(lightbox));
+    assert.ok(/img\?\.offsetWidth \|\| stage\.clientWidth/.test(lightbox));
+  });
+  check('rapid zoom input reads live refs instead of the last painted frame', () => {
+    assert.ok(/const ZOOM_STEP = 0\.25/.test(lightbox));
+    assert.ok(/const panRef = useRef\(\{ x: 0, y: 0 \}\)/.test(lightbox));
+    assert.ok(/scaleRef\.current = target;\s*panRef\.current = nextPan;/.test(lightbox));
+    assert.ok(/Math\.round\(\(scaleRef\.current \+ delta\) \* 100\) \/ 100/.test(lightbox));
   });
   check('the viewer eases in and out instead of blinking', () => {
     assert.ok(/\.product-zoom-lightbox \{[^}]*opacity: 0;[^}]*transition: opacity 260ms/.test(css));
@@ -230,12 +252,12 @@ console.log('[7] the lightbox also accepts a two-finger pinch');
     assert.ok(/key=\{current\}/.test(lightbox));
     assert.ok(/className=\{`product-zoom-img\$\{photoVisible \? ' is-visible' : ''\}`\}/.test(lightbox));
     assert.ok(/transition: opacity 280ms ease-out, transform 320ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/.test(css));
-    assert.ok(/\.product-zoom-img\[data-interacting='true'\] \{ transition: none; \}/.test(css));
+    assert.ok(/\.product-zoom-img\[data-interacting='true'\] \{[\s\S]{0,100}transition: none;[\s\S]{0,80}will-change: transform;/.test(css));
     assert.ok(/data-interacting=\{interacting \? 'true' : 'false'\}/.test(lightbox));
     assert.ok(/setInteracting\(true\)/.test(lightbox) && /setInteracting\(false\)/.test(lightbox));
   });
   check('double-tap zooms about the tapped point', () => {
-    assert.ok(/const DOUBLE_TAP_ZOOM = 2\.4/.test(lightbox));
+    assert.ok(/const DOUBLE_TAP_ZOOM = 2\.5/.test(lightbox));
     assert.ok(/toggleZoomAt\(event\.clientX, event\.clientY\)/.test(lightbox));
     assert.ok(/zoomTo\(DOUBLE_TAP_ZOOM, \{ x, y \}\)/.test(lightbox));
     assert.ok(/ignoreDblClickRef/.test(lightbox));

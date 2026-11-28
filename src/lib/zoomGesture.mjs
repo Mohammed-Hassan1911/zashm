@@ -17,13 +17,18 @@ export const pointMidpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2
 
 /**
  * Keep a zoomed photo from being dragged completely out of its frame. The
- * allowed travel grows with the scale, so at 1x the photo is locked centred and
- * at 3x it can be panned across the whole enlarged surface.
+ * allowed travel comes from the real rendered photo against the stage, so at 1x
+ * the photo is locked centred and at 3x every edge can be inspected. Callers
+ * that do not know the photo size yet get the old stage-sized behaviour.
  */
-export const clampPan = (pan, scale, width, height) => {
+export const clampPan = (pan, scale, width, height, imageWidth = width, imageHeight = height) => {
   const safeScale = clampZoom(scale);
-  const maxX = (Math.max(0, width) * (safeScale - 1)) / 2;
-  const maxY = (Math.max(0, height) * (safeScale - 1)) / 2;
+  const stageWidth = Math.max(0, Number.isFinite(width) ? width : 0);
+  const stageHeight = Math.max(0, Number.isFinite(height) ? height : 0);
+  const contentWidth = Number.isFinite(imageWidth) ? imageWidth : stageWidth;
+  const contentHeight = Number.isFinite(imageHeight) ? imageHeight : stageHeight;
+  const maxX = Math.max(0, (contentWidth * safeScale - stageWidth) / 2);
+  const maxY = Math.max(0, (contentHeight * safeScale - stageHeight) / 2);
   return {
     x: Math.max(-maxX, Math.min(maxX, Number.isFinite(pan.x) ? pan.x : 0)),
     y: Math.max(-maxY, Math.min(maxY, Number.isFinite(pan.y) ? pan.y : 0)),
