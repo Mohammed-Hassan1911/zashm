@@ -1024,19 +1024,28 @@ console.log('\n[16] large screens get a calmer layout without touching small scr
   const adminBlock = adminIdx === -1 ? '' : css.slice(adminIdx, css.indexOf('\n}', adminIdx) + 2);
   const beforeDesktop = css.slice(0, wideIdx);
 
-  ok(wideIdx !== -1 && /\.checkout-shell\s*\{\s*max-width:\s*1280px/.test(wideBlock),
-    'checkout opens at a 1280px shell on large screens only');
+  ok(wideIdx !== -1 && /\.checkout-shell\s*\{\s*max-width:\s*1360px/.test(wideBlock),
+    'checkout opens at a 1360px shell on large screens only');
   ok(/\.checkout-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 380px/.test(wideBlock) &&
-     /\.checkout-grid\s*\{[^}]*column-gap:\s*36px/.test(wideBlock),
-    'checkout fields and the summary get a balanced desktop grid');
-  ok(/\.bag-shell\s*\{\s*max-width:\s*1280px;\s*\}/.test(wideBlock) &&
-     /\.shop-content-shell,[\s\S]*?\.wishlist-shell\s*\{\s*max-width:\s*1280px !important/.test(wideBlock) &&
-     /\.page-skeleton-product-container,[\s\S]*?\.page-skeleton-shop-grid\s*\{\s*max-width:\s*1280px;\s*\}/.test(wideBlock) &&
-     /\.footer-shell\s*\{\s*max-width:\s*1280px/.test(wideBlock),
-    'bag, shop, home, product, wishlist, skeletons and footer share one desktop width');
-  ok(!/\.bag-shell[^{}]*\{\s*max-width:\s*1280px\s*!important/.test(wideBlock),
+     /\.checkout-grid\s*\{[^}]*column-gap:\s*36px/.test(wideBlock) &&
+     /\.checkout-form-card\s*\{\s*padding:\s*34px/.test(wideBlock) &&
+     /\.checkout-field-row\s*\{\s*gap:\s*22px/.test(wideBlock),
+    'checkout gets roomier columns and spacing on a wide screen');
+  ok(/\.bag-shell\s*\{\s*max-width:\s*1360px;\s*\}/.test(wideBlock) &&
+     /\.shop-content-shell,[\s\S]*?\.wishlist-shell\s*\{\s*max-width:\s*1360px !important/.test(wideBlock) &&
+     /\.page-skeleton-product-container,[\s\S]*?\.page-skeleton-shop-grid\s*\{\s*max-width:\s*1360px;\s*\}/.test(wideBlock) &&
+     /\.footer-shell\s*\{\s*max-width:\s*1360px/.test(wideBlock),
+    'bag, shop, home, product, wishlist, skeletons and footer share one wider desktop width');
+  ok(!/\.bag-shell[^{}]*\{\s*max-width:\s*1360px\s*!important/.test(wideBlock),
     'the CSS-only bag shell does not need an !important override');
-  ok(!/\.checkout-shell\s*\{[^}]*max-width:\s*1280px/.test(beforeDesktop) &&
+  ok(/\.order-receipt\s*\{\s*max-width:\s*640px/.test(adminBlock) &&
+     /\.order-confirmation-actions\s*>\s*\*\s*\{[^}]*flex:\s*1 1 auto\s*!important/.test(adminBlock) &&
+     /\.order-confirmation-actions\s*>\s*\*\s*\{[^}]*min-width:\s*max-content\s*!important/.test(adminBlock) &&
+     /\.order-confirmation-actions\s*>\s*\*\s*\{[^}]*padding:\s*12px 10px\s*!important/.test(adminBlock) &&
+     /\.order-confirmation-actions\s*>\s*\*\s*\{[^}]*letter-spacing:\s*1px\s*!important/.test(adminBlock),
+    'confirmation pills keep long labels such as CONTINUE SHOPPING inside their frame');
+  ok(!/\.checkout-shell\s*\{[^}]*max-width:\s*1360px/.test(beforeDesktop) &&
+     !/\.order-confirmation-actions\s*>\s*\*\s*\{[^}]*min-width:\s*max-content/.test(beforeDesktop) &&
      !/\.admin-status-action\s*\{/.test(beforeDesktop),
     'no desktop layout rule leaks into the phone-first cascade');
 
@@ -1067,7 +1076,9 @@ console.log('\n[16] large screens get a calmer layout without touching small scr
   });
 
   const generated = readCss();
-  ok(/\.checkout-shell\s*\{[^}]*max-width:\s*1280px/.test(generated) &&
+  ok(/\.checkout-shell\s*\{[^}]*max-width:\s*1360px/.test(generated) &&
+     /\.order-receipt\s*\{\s*max-width:\s*640px/.test(generated) &&
+     /\.order-confirmation-actions\s*>\s*\*\s*\{[^}]*min-width:\s*max-content\s*!important/.test(generated) &&
      /\.admin-status-action\s*\{[^}]*white-space:\s*nowrap/.test(generated),
     'the generated route sheets carry the desktop rules');
 }

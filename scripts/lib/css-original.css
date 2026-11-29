@@ -10504,34 +10504,36 @@ body.is-page-hidden *::after {
    LARGE-SCREEN FIT AND FINISH — desktop/laptop only
    ════════════════════════════════════════════════════════════════════════════
    Phones and tablets keep the existing cascade. These rules start at 1024px
-   for console controls and 1200px for page shells, so a 1366px laptop gets the
-   calmer arrangement while every smaller breakpoint stays untouched. */
+   for console controls and confirmation pills, and 1200px for page shells, so a
+   1366px laptop gets the calmer arrangement while smaller screens stay put. */
 @media (min-width: 1200px) {
-  .checkout-shell { max-width: 1280px; }
+  /* The desktop checkout gets real breathing room: a wider shell, a taller
+     rhythm and enough space for two comfortable columns of delivery fields. */
+  .checkout-shell { max-width: 1360px; }
   .checkout-grid {
     grid-template-columns: minmax(0, 1fr) 380px;
     column-gap: 36px;
-    row-gap: 28px;
+    row-gap: 32px;
   }
-  .checkout-form-card { padding: 30px; }
+  .checkout-form-card { padding: 34px; }
   .checkout-card,
-  .checkout-summary { padding: 24px; }
-  .checkout-field-row { gap: 18px; margin-bottom: 18px; }
-  .checkout-field { margin-bottom: 18px; }
-  .checkout-card-title { font-size: 18px; }
-  .checkout-item-list { max-height: 320px; }
+  .checkout-summary { padding: 28px; }
+  .checkout-field-row { gap: 22px; margin-bottom: 22px; }
+  .checkout-field { margin-bottom: 22px; }
+  .checkout-card-title { font-size: 19px; }
+  .checkout-item-list { max-height: 360px; }
 
   /* One aligned content width across the storefront. The inline max-widths are
      deliberate phone-first values, so only those need an override. */
-  .bag-shell { max-width: 1280px; }
+  .bag-shell { max-width: 1360px; }
   .shop-content-shell,
   .home-collection,
   .product-page-container,
-  .wishlist-shell { max-width: 1280px !important; }
+  .wishlist-shell { max-width: 1360px !important; }
   .page-skeleton-product-container,
   .page-skeleton-shop-toolbar,
-  .page-skeleton-shop-grid { max-width: 1280px; }
-  .footer-shell { max-width: 1280px; }
+  .page-skeleton-shop-grid { max-width: 1360px; }
+  .footer-shell { max-width: 1360px; }
 
   .admin-main-content { padding: 24px !important; }
   .admin-order-detail-drawer,
@@ -10564,5 +10566,16 @@ body.is-page-hidden *::after {
     flex: 1 1 180px !important;
     min-width: 180px;
     white-space: nowrap;
+  }
+
+  /* The receipt actions share one row on a laptop too. Their phone-first style
+     lets the box shrink below the nowrap label, so "CONTINUE SHOPPING" used to
+     spill past the pill. Give every control its full label width. */
+  .order-receipt { max-width: 640px; }
+  .order-confirmation-actions > * {
+    flex: 1 1 auto !important;
+    min-width: max-content !important;
+    padding: 12px 10px !important;
+    letter-spacing: 1px !important;
   }
 }
