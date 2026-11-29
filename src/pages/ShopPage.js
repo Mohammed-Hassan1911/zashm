@@ -308,6 +308,7 @@ export default function ShopPage() {
       </header>
 
       <div
+        className="shop-content-shell"
         style={{
           maxWidth: 1400,
           margin: '0 auto',

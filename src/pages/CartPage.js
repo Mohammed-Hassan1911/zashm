@@ -1480,7 +1480,7 @@ export function WishlistPage() {
 
   return (
     <div style={{ paddingTop: 90, minHeight: '80vh' }}>
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: 'clamp(28px, 6vw, 40px) clamp(16px, 4vw, 24px)' }}>
+      <div className="wishlist-shell" style={{ maxWidth: 1200, margin: '0 auto', padding: 'clamp(28px, 6vw, 40px) clamp(16px, 4vw, 24px)' }}>
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
           <p style={{ fontSize: 10, letterSpacing: 4, color: 'var(--gold)', textTransform: 'uppercase', marginBottom: 8 }}>{'Saved'}</p>
           <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(30px, 7vw, 48px)', fontWeight: 400 }}>{'Wishlist'}</h1>

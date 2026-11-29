@@ -463,7 +463,7 @@ export default function AdminApp() {
           </div>
         </div>
 
-        <div style={{ flex:1, minHeight:0, overflowY:'auto', padding:'16px', WebkitOverflowScrolling:'touch' }}>
+        <div className="admin-main-content" style={{ flex:1, minHeight:0, overflowY:'auto', padding:'16px', WebkitOverflowScrolling:'touch' }}>
           <motion.div key={adminPage} initial={{ opacity:0, y:12 }} animate={{ opacity:1, y:0 }} transition={{ duration:0.25 }}>
             {adminPage === 'dashboard' && canAccess('dashboard') && <Dashboard setAdminPage={navigateAdminPage} canAccess={canAccess} onOpenOrder={(id) => { setOrderToOpen(id); navigateAdminPage('orders'); }} onAddProduct={openNewProduct} />}
             {adminPage === 'orders' && canAccess('orders') && <OrdersPanel canEdit={canAccess('orders.write')} preOpenOrderId={orderToOpen} onOrderOpened={() => setOrderToOpen(null)} />}
@@ -1430,7 +1430,7 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                     </td>
                     <td style={{ padding:'11px 14px', verticalAlign: 'top' }}>
                       {canEdit ? (
-                        <select aria-label={`Status for order ${order.id}`} value={order.status} onChange={e => { const next = e.target.value; e.target.value = order.status; requestStatusChange(order, next); }}
+                        <select aria-label={`Status for order ${order.id}`} className="admin-order-status-select" value={order.status} onChange={e => { const next = e.target.value; e.target.value = order.status; requestStatusChange(order, next); }}
                           style={{ padding:'4px 8px', fontSize:11, background:'var(--bg3)', border:`1px solid ${STATUS_COLORS[order.status]}`, color:STATUS_COLORS[order.status], borderRadius:4, cursor:'pointer' }}>
                           {STATUS_FLOW.concat(['Cancelled']).map(s => <option key={s}>{s}</option>)}
                         </select>
@@ -1555,7 +1555,7 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
           <>
             <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }} onClick={() => { if (!statusSaving) setStatusConfirm(null); }}
               style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.7)', zIndex:2600, backdropFilter:'blur(4px)' }} />
-            <motion.div ref={statusDialogRef} role="dialog" aria-modal="true" aria-labelledby="order-status-confirm-title"
+            <motion.div ref={statusDialogRef} role="dialog" aria-modal="true" aria-labelledby="order-status-confirm-title" className="admin-status-confirm-dialog"
               initial={{ opacity:0, scale:0.95, y:'-50%', x:'-50%' }} animate={{ opacity:1, scale:1, y:'-50%', x:'-50%' }} exit={{ opacity:0, scale:0.95, y:'-50%', x:'-50%' }}
               style={{ position:'fixed', top:'50%', left:'50%', width:'92%', maxWidth:420, background:'var(--bg2)', border:'1px solid var(--border-gold)', borderRadius:12, padding:24, zIndex:2601, boxShadow:'0 20px 50px rgba(0,0,0,0.6)' }}>
               <h3 id="order-status-confirm-title" style={{ fontFamily:'var(--font-display)', fontSize:18, marginBottom:10 }}>
@@ -1568,12 +1568,12 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                   ? ' Stock and any coupon usage will be restored.'
                   : ' This is the final fulfilment status.'}
               </p>
-              <div style={{ display:'flex', gap:10 }}>
-                <button type="button" onClick={confirmStatusChange} disabled={statusSaving}
+              <div className="admin-status-confirm-actions" style={{ display:'flex', gap:10 }}>
+                <button type="button" className="admin-status-confirm-yes" onClick={confirmStatusChange} disabled={statusSaving}
                   style={{ flex:1, padding:'10px 14px', borderRadius:6, border:'none', background: STATUS_COLORS[statusConfirm.status], color:'#ffffff', fontSize:12, fontWeight:700, cursor: statusSaving ? 'not-allowed' : 'pointer', opacity: statusSaving ? 0.7 : 1 }}>
                   {statusSaving ? 'Saving…' : `Yes, mark ${statusConfirm.status}`}
                 </button>
-                <button type="button" ref={statusKeepRef} onClick={() => setStatusConfirm(null)} disabled={statusSaving}
+                <button type="button" className="admin-status-confirm-no" ref={statusKeepRef} onClick={() => setStatusConfirm(null)} disabled={statusSaving}
                   style={{ flex:1, padding:'10px 14px', borderRadius:6, background:'var(--bg3)', border:'1px solid var(--border)', color:'var(--text2)', fontSize:12, cursor: statusSaving ? 'not-allowed' : 'pointer' }}>
                   Keep as is
                 </button>
@@ -1589,7 +1589,7 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
           <>
             <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }} onClick={() => setSelected(null)}
               style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.7)', zIndex:2000, backdropFilter:'blur(4px)' }} />
-            <motion.div {...detailsDialog.dialogProps} aria-labelledby={detailsDialog.titleProps.id}
+            <motion.div {...detailsDialog.dialogProps} aria-labelledby={detailsDialog.titleProps.id} className="admin-order-detail-drawer"
               initial={{ opacity:0, x:80 }} animate={{ opacity:1, x:0 }} exit={{ opacity:0, x:80 }}
               style={{ position:'fixed', right:0, top:0, bottom:0, width:'100%', maxWidth:440, background:'var(--bg2)', borderLeft:'1px solid var(--border)', zIndex:2001, overflow:'auto' }}>
               <div style={{ padding:'20px', borderBottom:'1px solid var(--border)', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
@@ -1704,9 +1704,9 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                       <Edit size={13} /> Edit order details
                     </button>
                     <p style={{ fontSize:11, color:'var(--text3)', marginBottom:8, letterSpacing:1, textTransform:'uppercase' }}>Update Status</p>
-                    <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
+                    <div className="admin-status-actions" style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
                       {STATUS_FLOW.concat(['Cancelled']).filter(s => s !== selected.status).map(s => (
-                        <button key={s} onClick={() => requestStatusChange(selected, s)}
+                        <button key={s} className="admin-status-action" onClick={() => requestStatusChange(selected, s)}
                           style={{ padding:'6px 10px', borderRadius:4, background:`${STATUS_COLORS[s]}1a`, border:`1px solid ${STATUS_COLORS[s]}`, color:STATUS_COLORS[s], cursor:'pointer', fontSize:11, fontWeight:600 }}>
                           → {s}
                         </button>
@@ -2991,7 +2991,7 @@ function DiscountsPanel({ canEdit }) {
                   {canEdit && (
                     <>
                       <button
-                        type="button" onClick={() => handleToggle(d)}
+                        type="button" className="admin-discount-toggle" onClick={() => handleToggle(d)}
                         disabled={updatingDiscountId === d.id}
                         style={{ padding:'4px 8px', background:'var(--bg4)', border:'1px solid var(--border)', color:'var(--text2)', borderRadius:4, cursor:updatingDiscountId === d.id ? 'wait' : 'pointer', fontSize:11, opacity:updatingDiscountId === d.id ? 0.6 : 1 }}>
                         {updatingDiscountId === d.id ? 'Saving…' : d.active ? 'Deactivate' : 'Activate'}

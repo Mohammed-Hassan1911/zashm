@@ -8287,3 +8287,27 @@ body.is-page-hidden *::after {
     background: linear-gradient(180deg, rgba(32, 28, 24, 0.88) 0%, rgba(14, 13, 12, 0.92) 100%);
   }
 }
+@media (min-width: 1200px) {
+.checkout-shell { max-width: 1280px; }
+.checkout-grid {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    column-gap: 36px;
+    row-gap: 28px;
+  }
+.checkout-form-card { padding: 30px; }
+.checkout-card,
+  .checkout-summary { padding: 24px; }
+.checkout-field-row { gap: 18px; margin-bottom: 18px; }
+.checkout-field { margin-bottom: 18px; }
+.checkout-card-title { font-size: 18px; }
+.checkout-item-list { max-height: 320px; }
+.bag-shell { max-width: 1280px; }
+.shop-content-shell,
+  .home-collection,
+  .product-page-container,
+  .wishlist-shell { max-width: 1280px !important; }
+.page-skeleton-product-container,
+  .page-skeleton-shop-toolbar,
+  .page-skeleton-shop-grid { max-width: 1280px; }
+.footer-shell { max-width: 1280px; }
+}

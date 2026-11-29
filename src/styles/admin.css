@@ -175,3 +175,36 @@
     width: 100%;
   }
 }
+@media (min-width: 1200px) {
+.admin-main-content { padding: 24px !important; }
+.admin-order-detail-drawer,
+  .admin-status-confirm-dialog { max-width: 520px !important; }
+}
+/* Status selects and action chips must show their whole label inside the
+     control on a wide console, never spill past the border. */
+@media (min-width: 1024px) {
+.admin-order-status-select { min-width: 108px; max-width: 100%; }
+.admin-status-actions { gap: 8px; }
+.admin-status-action {
+    flex: 0 0 auto;
+    min-width: max-content;
+    padding: 7px 12px !important;
+    font-size: 12px !important;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+.admin-discount-toggle {
+    flex: 0 0 auto;
+    min-width: 92px;
+    padding: 5px 12px !important;
+    font-size: 12px !important;
+    white-space: nowrap;
+  }
+.admin-status-confirm-actions { flex-wrap: wrap; }
+.admin-status-confirm-yes,
+  .admin-status-confirm-no {
+    flex: 1 1 180px !important;
+    min-width: 180px;
+    white-space: nowrap;
+  }
+}

@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import Module from 'node:module';
 import crypto from 'node:crypto';
-import { readCss } from './lib/css-source.mjs';
+import { readCss, readOriginalCss } from './lib/css-source.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -1012,6 +1012,64 @@ console.log('\n[15] footer headings scale on large screens and the VIP message r
     'the old wording and the poorly rendered heart emoji are gone');
   ok(vipMessage.split('\\n').length === 3,
     'the WhatsApp message keeps its three-line structure');
+}
+
+// ─── [16] desktop/laptop fit and finish ─────────────────────────────────────
+console.log('\n[16] large screens get a calmer layout without touching small screens');
+{
+  const css = readOriginalCss();
+  const wideIdx = css.indexOf('@media (min-width: 1200px)');
+  const wideBlock = wideIdx === -1 ? '' : css.slice(wideIdx, css.indexOf('\n}', wideIdx) + 2);
+  const adminIdx = css.lastIndexOf('@media (min-width: 1024px)');
+  const adminBlock = adminIdx === -1 ? '' : css.slice(adminIdx, css.indexOf('\n}', adminIdx) + 2);
+  const beforeDesktop = css.slice(0, wideIdx);
+
+  ok(wideIdx !== -1 && /\.checkout-shell\s*\{\s*max-width:\s*1280px/.test(wideBlock),
+    'checkout opens at a 1280px shell on large screens only');
+  ok(/\.checkout-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 380px/.test(wideBlock) &&
+     /\.checkout-grid\s*\{[^}]*column-gap:\s*36px/.test(wideBlock),
+    'checkout fields and the summary get a balanced desktop grid');
+  ok(/\.bag-shell\s*\{\s*max-width:\s*1280px;\s*\}/.test(wideBlock) &&
+     /\.shop-content-shell,[\s\S]*?\.wishlist-shell\s*\{\s*max-width:\s*1280px !important/.test(wideBlock) &&
+     /\.page-skeleton-product-container,[\s\S]*?\.page-skeleton-shop-grid\s*\{\s*max-width:\s*1280px;\s*\}/.test(wideBlock) &&
+     /\.footer-shell\s*\{\s*max-width:\s*1280px/.test(wideBlock),
+    'bag, shop, home, product, wishlist, skeletons and footer share one desktop width');
+  ok(!/\.bag-shell[^{}]*\{\s*max-width:\s*1280px\s*!important/.test(wideBlock),
+    'the CSS-only bag shell does not need an !important override');
+  ok(!/\.checkout-shell\s*\{[^}]*max-width:\s*1280px/.test(beforeDesktop) &&
+     !/\.admin-status-action\s*\{/.test(beforeDesktop),
+    'no desktop layout rule leaks into the phone-first cascade');
+
+  ok(adminIdx !== -1 && /\.admin-order-status-select\s*\{[^}]*min-width:\s*108px/.test(adminBlock),
+    'the order status dropdown is wide enough for every status label');
+  ok(/\.admin-status-action\s*\{[^}]*white-space:\s*nowrap/.test(adminBlock) &&
+     /\.admin-status-action\s*\{[^}]*min-width:\s*max-content/.test(adminBlock),
+    'order status chips keep their labels inside the control');
+  ok(/\.admin-discount-toggle\s*\{[^}]*min-width:\s*92px/.test(adminBlock) &&
+     /\.admin-discount-toggle\s*\{[^}]*white-space:\s*nowrap/.test(adminBlock),
+    'Activate and Deactivate keep their labels inside the button');
+  ok(/\.admin-status-confirm-yes,[\s\S]*?min-width:\s*180px/.test(adminBlock) &&
+     /\.admin-order-detail-drawer,[\s\S]*?max-width:\s*520px !important/.test(wideBlock),
+    'confirmation buttons and the order drawer have room on wide consoles');
+
+  const shop = read('src/pages/ShopPage.js');
+  const cart = read('src/pages/CartPage.js');
+  const admin = read('src/pages/AdminApp.js');
+  ok(/className="shop-content-shell"/.test(shop), 'the shop content shell is a CSS hook');
+  ok(/className="wishlist-shell"/.test(cart), 'the wishlist shell is a CSS hook');
+  [
+    'admin-main-content', 'admin-order-status-select', 'admin-status-confirm-dialog',
+    'admin-status-confirm-actions', 'admin-status-confirm-yes', 'admin-status-confirm-no',
+    'admin-order-detail-drawer', 'admin-status-actions', 'admin-status-action',
+    'admin-discount-toggle',
+  ].forEach((cls) => {
+    ok(admin.includes(`className="${cls}"`), `${cls} is a CSS hook in the admin console`);
+  });
+
+  const generated = readCss();
+  ok(/\.checkout-shell\s*\{[^}]*max-width:\s*1280px/.test(generated) &&
+     /\.admin-status-action\s*\{[^}]*white-space:\s*nowrap/.test(generated),
+    'the generated route sheets carry the desktop rules');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
