@@ -1172,3 +1172,45 @@ secret or Telegram token in the 36-file artifact.
 - Status: **READY** for this code-only release, with the temporary workers.dev
   URL and full HTTP-level noindex unchanged. Rollback command:
   `npx wrangler rollback 14d48837-2908-4f2f-a2d1-1ce0c1fd228f --config wrangler.production.toml`.
+
+### 13.22 Free-shipping progress bar + admin save cursor (2026-12-01, owner-approved)
+
+- Approved scope (owner, 2026-12-01): commit and push the working tree to
+  `main`, then deploy to Worker `zashm`. Code only — no `noindex` removal,
+  indexing, domain/DNS/Route/Zone, secret/env, SQL, Supabase setting or
+  production data change was approved or made. The temporary canonical origin
+  remains `https://zashm.za-shm.workers.dev`.
+- Commits: `83eab64` (free-shipping bar, server threshold, tests) and
+  `94111f9` (product-card copy). Pushed `730c6b7..94111f9` to `origin/main`.
+- Shipped rule: free shipping on an items subtotal (before discount) of
+  **EGP 2,500**, every governorate. `getShippingCost(city, subtotal)` in
+  `api/_lib.js` is authoritative for `api/orders.js` and
+  `api/admin/orders.js`; `src/lib/egyptCities.js` mirrors it for display only.
+  The bar is presentational (home, product, bag, checkout, mini bag) and cannot
+  grant free shipping to a tampered client. The confirmation and pending-order
+  Telegram messages drop the shipping line at the threshold.
+- Gates: local HEAD and `origin/main` both `94111f9`; CI run `46551256187`
+  `completed/success` for that SHA; `ZSHM_REQUIRE_SQL_TESTS=1 npm test` →
+  51 suites / 4552 passed / 0 failed (SQL suite 495 / 0, actually run on the
+  temporary PostgreSQL 17 cluster); `npm run build` → `READY TO DEPLOY`;
+  `npm run verify:production:config` → 0 problems;
+  `ZASHM_BUILD_DIR=build-production npm run artifact:assert-deployable` →
+  `READY TO DEPLOY`; artifact secret/placeholder scan clean; Wrangler dry-run
+  clean (50 files, 1178.23 KiB, bindings unchanged).
+- Deployment: tag `release-94111f9-free-shipping`, message
+  `94111f9: free-shipping progress bar and calmer admin save cursor`. Worker
+  version `7873fd13-0fe5-4824-adbd-cdac51e56508` serves 100% traffic; live
+  hashes are `index-CRk2l8je.js` / `index-DX6_Phzn.css`, identical to the local
+  `build-production`. The previous 100% version
+  `988705ba-80d4-47f3-bf23-aa4a842a360e` is retained for rollback.
+- Verification: `GET / /shop /cart /checkout /admin` → 200, unknown route →
+  404, bad-Origin `POST /api/orders` → 403; `X-Robots-Tag: noindex, nofollow,
+  noarchive` and CSP unchanged; `robots.txt`/`sitemap.xml` still name the
+  temporary workers.dev origin; the live bundle contains the free-shipping copy.
+- Caveats: the agent did not click through production in a browser (no image
+  input), so the bar's visual quality needs an owner glance; the admin Save
+  cursor is verified by test/source only because `/admin` needs credentials.
+  The 320/375/768/1440 matrix was verified locally earlier in the day.
+- Status: **READY** for this code-only release, with the temporary workers.dev
+  URL and full HTTP-level noindex unchanged. Rollback command:
+  `npx wrangler rollback 988705ba-80d4-47f3-bf23-aa4a842a360e --config wrangler.production.toml`.
