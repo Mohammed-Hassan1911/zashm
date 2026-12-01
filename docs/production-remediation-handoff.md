@@ -1381,3 +1381,49 @@ secret or Telegram token in the 36-file artifact.
   `npx wrangler rollback 7873fd13-0fe5-4824-adbd-cdac51e56508 --config wrangler.production.toml`.
 - Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
   unchanged.
+
+### 13.26 Phone bag: narrower page, bigger line price (2026-12-01, owner-approved)
+
+- Owner request: on a phone, reduce the width of the Shopping Bag page and
+  enlarge the price written next to the piece of the bag ("السعر صغير").
+- Scope: CSS only, inside the existing `@media (max-width: 768px)` bag block:
+  - `.bag-shell` side padding pinned to 24px (it used to fall to the 16px floor
+    of `clamp(16px, 4vw, 24px)` on phones), so at 375px the bag content is
+    319px instead of 335px and at 320px it is 264px.
+  - `.bag-line-price` 13px → 16px, with `margin-left: auto` so it stays
+    right-aligned when it has to wrap.
+  - `.bag-line-foot { gap: 8px }` and `.bag-qty span { min-width: 24px }` so the
+    bigger price still sits on the quantity row at 375/390/414px. The 44px
+    quantity and remove targets are unchanged.
+- Files: `scripts/lib/css-original.css` (source of truth) and its
+  `scripts/lib/css-order.json` checksum, regenerated into `src/index.css` with
+  `npm run css:split`; two regression assertions in
+  `scripts/test-free-shipping.mjs`. No markup, API, data, money rule or
+  desktop/tablet layout changed — the desktop bag, the mini bag and checkout
+  keep their previous sizes.
+- Gates: `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 51 suites / 4572 assertions /
+  0 failed (SQL suite actually ran); `npm run build` → `READY TO DEPLOY`;
+  `npm run gate:production` → 0 problems; `npm run verify:production` →
+  0 problems with the approved temporary-origin flags; CI run `46746875440`
+  `completed/success`.
+- Deployment: tag `release-e103e58-phone-bag`, message
+  `e103e58: narrow the phone bag and enlarge its line price`, 100% version
+  `1d06914f-40d6-48dd-822b-a2ab964f32b0`. Live assets are
+  `index-BxXhI-oi.css` / `index-Dp4MCJup.js`, byte-identical to the local
+  `build-production` artifact that was measured.
+- Verification: the built artifact was measured at 320/360/375/390/414/768 —
+  shell padding 24px, bag line 319px at 375, price 16px, no horizontal
+  overflow at any width; the price stays on the quantity row from 390px up and
+  right-aligns on its own line at 360/320. Checkout at 375 keeps its earlier
+  geometry. Live (after deploy): `/ /shop /cart /checkout /admin /track
+  /robots.txt /sitemap.xml` → 200, unknown route → 404, bad-Origin
+  `POST /api/orders` → 403, `X-Robots-Tag` unchanged, the served CSS carries
+  all four rules, the cart renders with `2,600 EGP`, the desktop price stays
+  14px, and the console is clean.
+- Rollback: this replaced `12ad3a10-0e51-4c13-95d9-6a4f915629ea` (an
+  intermediate build of the same change without the row-spacing tweak) and,
+  before that, the EGP-format release
+  `b337e154-ec3f-4a26-8740-72fca6703cef`:
+  `npx wrangler rollback b337e154-ec3f-4a26-8740-72fca6703cef --config wrangler.production.toml`.
+- Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
+  unchanged.
