@@ -3,11 +3,11 @@
  *
  *   node scripts/test-free-shipping.mjs
  *
- * The storefront draws a progress bar, but the charge itself is recomputed on
- * the server from the same threshold. This suite proves the two copies of the
- * rule agree, that every server call site passes the subtotal (otherwise the
- * bar would promise free shipping the order never gets), and that the UI wiring
- * exists on the home, product, bag and checkout surfaces.
+ * The storefront draws a progress bar and a home-page ticker, but the charge
+ * itself is recomputed on the server from the same threshold. This suite proves
+ * the two copies of the rule agree, that every server call site passes the
+ * subtotal (otherwise the bar would promise free shipping the order never
+ * gets), and that the UI wiring exists on the home, bag and checkout surfaces.
  */
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -74,27 +74,59 @@ ok(/getShippingCost\(\s*before\.city\s*,\s*before\.subtotal\s*\)/.test(libSrc)
 
 console.log('[4] storefront wiring');
 const home = read('src/pages/HomePage.js');
+const header = read('src/components/shop/Header.js');
 const product = read('src/pages/ProductPage.js');
 const cart = read('src/pages/CartPage.js');
 const drawer = read('src/components/shop/CartDrawer.js');
 const bar = read('src/components/shop/FreeShippingBar.js');
+const marquee = read('src/components/shop/FreeShippingMarquee.js');
 
-ok(/FreeShippingBar/.test(home) && /<FreeShippingBar subtotal=\{cartSubtotal\(\)\}/.test(home),
-  'home page renders the bar from the live bag subtotal');
-ok(/FreeShippingBar/.test(product) && /<FreeShippingBar subtotal=\{cartSubtotal\(\)\}/.test(product),
-  'product page renders the bar and updates after an add');
-ok(/<FreeShippingBar subtotal=\{subtotal\}/.test(cart), 'bag/checkout renders the bar from the computed subtotal');
-ok((cart.match(/<FreeShippingBar subtotal=\{subtotal\}/g) || []).length === 2,
-  'the bar appears in both the bag summary and the checkout summary');
-ok(/away from free shipping\.`/.test(product), 'the add-to-bag toast reports how much is left to free shipping');
+ok(/FreeShippingMarquee/.test(header) && /<FreeShippingMarquee \/>/.test(header),
+  'the ticker lives in the header');
+ok(/currentPage === 'home' && \(\s*<div[^>]*>\s*<FreeShippingMarquee \/>/.test(header),
+  'the ticker only renders on the home page, above the nav row');
+ok(!/FreeShippingMarquee/.test(home) && /<Header \/>/.test(read('src/App.js')),
+  'the home page does not render a second copy of the ticker');
+ok(!/FreeShippingBar/.test(home), 'home page no longer renders the big progress card');
+ok(/FREE_SHIPPING_THRESHOLD/.test(marquee),
+  'the ticker reads the threshold instead of hard-coding 2,500');
+ok(/<span className="zashm-fs-brand-word">ZASHM<\/span>/.test(marquee),
+  'each offer is followed by a ZASHM brand mark, not a generic star');
+ok(/\.zashm-fs-brand-word[\s\S]{0,220}?font-family: var\(--font-display\)/.test(marquee)
+  && /\.zashm-fs-brand-line::after/.test(marquee),
+  'the brand break uses the display serif and diamond-tipped hairlines');
+ok(!/zashm-fs-star/.test(marquee), 'the old star separator is gone');
+ok(/aria-hidden="true"/.test(marquee) && /className="sr-only"/.test(marquee),
+  'the moving copies are decorative and one static sentence stays for screen readers');
+ok(/prefers-reduced-motion: reduce/.test(marquee) && /animation: none/.test(marquee),
+  'the ticker stops moving when reduced motion is requested');
+ok(/\.zashm-fs-group \.zashm-fs-brand \{ display: none; \}/.test(marquee),
+  'the static fallback hides the decorative brand marks');
+ok(/@keyframes zashm-fs-scroll/.test(marquee) && /translate3d\(-50%/.test(marquee),
+  'the ticker loops by exactly one duplicate group, without a seam');
+ok(!/FreeShippingBar/.test(product), 'product page no longer renders the bar');
+ok(/away from free shipping\.`/.test(product), 'the add-to-bag toast still reports how much is left to free shipping');
 ok(/FREE_SHIPPING_THRESHOLD - \(cartSubtotal\(\) \?\? 0\)/.test(product),
   'the toast computes the remainder from the live bag subtotal');
+ok((cart.match(/<FreeShippingBar subtotal=\{subtotal\}/g) || []).length === 2,
+  'the bar still appears in both the bag summary and the checkout summary');
+ok(/<FreeShippingBar subtotal=\{subtotal\} variant="compact"/.test(cart),
+  'the bag/checkout bar uses the smaller compact layout');
+ok(/const tight = compact && isPhone;/.test(bar)
+  && /\(max-width: 768px\)/.test(bar)
+  && /!tight && \(/.test(bar),
+  'on a phone the compact bar drops its second line and shrinks further');
+ok(/padding: tight \? '6px 9px'/.test(bar) && /height: tight \? 3/.test(bar),
+  'the phone bag bar is smaller than the compact desktop one');
 ok(/'Select city' : shippingCost === 0 \? 'Free'/.test(cart), 'checkout shows Free (not EGP 0) once shipping is waived');
 ok(/<FreeShippingBar subtotal=\{cartSubtotal\(\)\} variant="compact"/.test(drawer),
   'mini bag drawer shows the compact bar');
 ok(/FREE_SHIPPING_THRESHOLD/.test(bar) && /role="progressbar"/.test(bar) && /aria-live="polite"/.test(bar),
   'bar is a real progressbar with a polite live region');
 ok(/Math\.min\(99/.test(bar), 'a locked bar never reads as 100% before the threshold');
+ok(/padding: tight \? '6px 9px' : compact \? '8px 10px' : '14px 16px'/.test(bar)
+  && /fontSize: compact \? 9 : 11/.test(bar),
+  'compact bar is visibly smaller than the page version');
 
 console.log('[5] admin save cursor');
 ok(/cursor: savingProduct \? 'default' : 'pointer'/.test(read('src/pages/AdminApp.js')),

@@ -2,7 +2,6 @@ import React from 'react';
 import { ChevronDown, Truck, Banknote, Gem } from 'lucide-react';
 import { useStore } from '../store';
 import ProductCard from '../components/shop/ProductCard';
-import FreeShippingBar from '../components/shop/FreeShippingBar';
 
 const HOUSE_PROMISES = [
   { Icon: Truck, title: 'Delivery across Egypt', copy: 'Every governorate, straight to your door.' },
@@ -23,7 +22,7 @@ const HERO_DUST = [
 ];
 
 export default function HomePage() {
-  const { products, productsLoadStatus, refreshProducts, setPage, cartSubtotal } = useStore();
+  const { products, productsLoadStatus, refreshProducts, setPage } = useStore();
 
   // 🎯 إخفاء المنتجات غير النشطة عن العملاء (تُفلتر في الـ storefront فقط)
   const activeProducts = products.filter(p => p.active !== false);
@@ -142,11 +141,6 @@ export default function HomePage() {
           </button>
         </div>
       </section>
-
-      {/* ───── FREE SHIPPING PROGRESS ───── */}
-      <div style={{ maxWidth: 640, margin: 'clamp(18px, 3vw, 26px) auto 0', padding: '0 clamp(16px, 4vw, 24px)' }}>
-        <FreeShippingBar subtotal={cartSubtotal()} />
-      </div>
 
       {/* ───── THE HOUSE PROMISE ───── */}
       <section className="home-promises" aria-label="The ZASHM promise">

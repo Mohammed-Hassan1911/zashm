@@ -6,7 +6,6 @@ import { useStore } from '../store';
 import ProductCard from '../components/shop/ProductCard';
 import ProductReviews from '../components/shop/ProductReviews';
 import SizeFinder from '../components/shop/SizeFinder';
-import FreeShippingBar from '../components/shop/FreeShippingBar';
 import SafeImage from '../components/ui/SafeImage';
 import ProductImageLightbox from '../components/ui/ProductImageLightbox';
 import { ProductPageSkeleton } from '../components/ui/PageSkeletons';
@@ -682,14 +681,8 @@ export default function ProductPage() {
               </motion.button>
             </div>
 
-            {/* Free-shipping progress. It reads the live bag, so the moment a
-                piece is added the remaining amount and the bar move with it. */}
-            <div className="product-detail-block" style={{ '--pp-i': 6 }}>
-              <FreeShippingBar subtotal={cartSubtotal()} />
-            </div>
-
             {/* Features */}
-            <div className="product-perks product-detail-block" style={{ '--pp-i': 7 }}>
+            <div className="product-perks product-detail-block" style={{ '--pp-i': 6 }}>
               <div className="product-perk">
                 <span className="product-perk-icon" aria-hidden="true"><Truck size={16} /></span>
                 <div className="product-perk-body">

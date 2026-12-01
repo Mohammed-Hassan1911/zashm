@@ -144,13 +144,42 @@ export default function CartDrawer() {
               top: 0, 
               bottom: 0, 
               /* A side panel on every screen, not a full page: a strip of the
-                 storefront stays visible behind the overlay on a phone too. */
-              width: 'min(88vw, 420px)', 
+                 storefront stays visible behind the overlay on a phone too.
+                 On phones the drawer is narrower so it feels lighter. */
+              width: 'min(82vw, 360px)',
               zIndex: 2001, 
               display: 'flex', 
               flexDirection: 'column' 
             }}
           >
+            <style>{`
+              @media (max-width: 768px) {
+                .cart-drawer-head { padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 14px; gap: 8px; }
+                .cart-drawer-head-icon { width: 32px; height: 32px; }
+                .cart-drawer-title { font-size: 18px; }
+                .cart-drawer-count { min-width: 20px; height: 20px; font-size: 10px; padding: 0 6px; }
+                .cart-drawer-body { padding: 12px 12px 14px; }
+                .cart-drawer-item { gap: 10px; margin-bottom: 10px; padding: 10px; }
+                .cart-drawer-info { gap: 6px; }
+                .cart-drawer-name { font-size: 13px; }
+                .cart-drawer-meta { font-size: 10px; margin-bottom: 4px; }
+                .cart-drawer-price { font-size: 13px; }
+                .cart-drawer-controls { gap: 4px; }
+                .cart-drawer-qty { flex: 0 0 auto; }
+                .cart-drawer-qty-btn, .cart-drawer-remove { flex: 0 0 44px; }
+                .cart-drawer-foot { padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
+                .cart-drawer-total-label { font-size: 11px; }
+                .cart-drawer-total-value { font-size: 20px; }
+                .cart-drawer-checkout, .cart-drawer-view { min-height: 44px; font-size: 11px; letter-spacing: 0.08em; }
+              }
+              @media (max-width: 380px) {
+                .cart-drawer { width: min(86vw, 340px) !important; }
+                .cart-drawer-body { padding: 8px 8px 10px; }
+                .cart-drawer-item { padding: 8px; gap: 8px; margin-bottom: 8px; }
+                .cart-drawer-name { font-size: 12px; }
+                .cart-drawer-price { font-size: 12px; }
+              }
+            `}</style>
             {/* Header */}
             <div className="cart-drawer-head">
               <div className="cart-drawer-heading">

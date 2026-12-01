@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingBag, Heart, Search } from 'lucide-react';
 import { useStore } from '../../store';
+import FreeShippingMarquee from './FreeShippingMarquee';
 
 export default function Header() {
   const {
@@ -139,6 +140,14 @@ export default function Header() {
           padding: isMobile ? '0 16px' : '0 24px',
         }}
       >
+        {/* Home only: the free-shipping ticker sits above the nav, at the very
+            top of the fixed header. Negative margins let it span the viewport
+            while the nav row keeps the header's side padding. */}
+        {currentPage === 'home' && (
+          <div style={{ margin: isMobile ? '0 -16px' : '0 -24px' }}>
+            <FreeShippingMarquee />
+          </div>
+        )}
         <div
           className="zashm-header-inner"
           style={{

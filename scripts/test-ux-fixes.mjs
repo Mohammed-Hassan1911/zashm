@@ -1561,12 +1561,15 @@ try {
     const css = readCss();
 
     await step('the bag opens as a side drawer on a phone too', () => {
-      // A full-width panel read as a page change, not a drawer. Leaving ~12% of
-      // the storefront visible behind the scrim keeps the context.
-      assert.ok(/bottom: 0,[\s\S]{0,200}?width: 'min\(88vw, 420px\)'/.test(drawer),
+      // A full-width panel read as a page change, not a drawer. Leaving a strip
+      // of the storefront visible behind the scrim keeps the context. The phone
+      // panel is intentionally narrower (82vw/360px cap) so the bag feels lighter.
+      assert.ok(/bottom: 0,[\s\S]{0,260}?width: 'min\(82vw, 360px\)'/.test(drawer),
         'the panel keeps a strip of the storefront visible on a phone');
       assert.ok(!/bottom: 0,[\s\S]{0,120}?width: '100%'/.test(drawer),
         'the panel itself is no longer a full-screen page');
+      assert.ok(/\.cart-drawer-qty-btn, \.cart-drawer-remove \{ flex: 0 0 44px; \}/.test(drawer),
+        'shrinking the phone bag never shrinks its touch controls');
     });
 
     await step('bag photos are wider and show the whole piece without cropping', () => {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { Truck, Check } from 'lucide-react';
 import { FREE_SHIPPING_THRESHOLD } from '../../lib/egyptCities';
@@ -7,6 +7,13 @@ const THRESHOLD_LABEL = FREE_SHIPPING_THRESHOLD.toLocaleString('en-US');
 
 const money = (value) => Math.max(0, Math.round(value)).toLocaleString('en-US');
 
+const PHONE_QUERY = '(max-width: 768px)';
+
+function readPhone() {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia(PHONE_QUERY).matches;
+}
+
 /**
  * Free-shipping progress bar.
  *
@@ -14,9 +21,20 @@ const money = (value) => Math.max(0, Math.round(value)).toLocaleString('en-US');
  * bar is purely presentational: the real shipping charge is recomputed on the
  * server (api/orders.js) from the same threshold, so a tampered client can
  * never claim free shipping.
+ *
+ * On a phone the compact bar drops its second line and shrinks further (`tight`)
+ * so the bag drawer and the bag summary keep room for the actual items.
  */
 export default function FreeShippingBar({ subtotal = 0, variant = 'page', style }) {
   const reduceMotion = useReducedMotion();
+  const [isPhone, setIsPhone] = useState(readPhone);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const query = window.matchMedia(PHONE_QUERY);
+    const onChange = (event) => setIsPhone(event.matches);
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
   const raw = Number(subtotal);
   const safeSubtotal = Number.isFinite(raw) && raw > 0 ? raw : 0;
   const remaining = Math.max(0, FREE_SHIPPING_THRESHOLD - safeSubtotal);
@@ -25,6 +43,7 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
     ? 100
     : Math.min(99, Math.max(0, Math.round((safeSubtotal / FREE_SHIPPING_THRESHOLD) * 100)));
   const compact = variant === 'compact';
+  const tight = compact && isPhone;
   const ease = reduceMotion ? 'none' : '400ms ease';
   const fillEase = reduceMotion
     ? 'none'
@@ -38,9 +57,9 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: compact ? 8 : 10,
-        padding: compact ? '10px 12px' : '14px 16px',
-        borderRadius: 6,
+        gap: tight ? 5 : compact ? 7 : 10,
+        padding: tight ? '6px 9px' : compact ? '8px 10px' : '14px 16px',
+        borderRadius: tight ? 4 : compact ? 5 : 6,
         border: `1px solid ${unlocked ? 'rgba(201,168,76,0.55)' : 'rgba(201,168,76,0.26)'}`,
         background: unlocked
           ? 'linear-gradient(180deg, rgba(201,168,76,0.16) 0%, rgba(201,168,76,0.05) 100%)'
@@ -50,12 +69,12 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
         ...style,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: compact ? 9 : 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: tight ? 6 : compact ? 8 : 12 }}>
         <span
           aria-hidden="true"
           style={{
-            width: compact ? 26 : 30,
-            height: compact ? 26 : 30,
+            width: tight ? 20 : compact ? 24 : 30,
+            height: tight ? 20 : compact ? 24 : 30,
             borderRadius: '50%',
             border: `1px solid ${unlocked ? 'rgba(201,168,76,0.75)' : 'rgba(201,168,76,0.38)'}`,
             background: unlocked ? 'rgba(201,168,76,0.20)' : 'rgba(201,168,76,0.08)',
@@ -67,14 +86,14 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
             transition: `background ${ease}, border-color ${ease}`,
           }}
         >
-          {unlocked ? <Check size={compact ? 13 : 15} strokeWidth={2.4} /> : <Truck size={compact ? 13 : 15} strokeWidth={1.8} />}
+          {unlocked ? <Check size={tight ? 11 : compact ? 12 : 15} strokeWidth={2.4} /> : <Truck size={tight ? 11 : compact ? 12 : 15} strokeWidth={1.8} />}
         </span>
 
         <div role="status" aria-live="polite" style={{ flex: 1, minWidth: 0 }}>
           <p
             style={{
               margin: 0,
-              fontSize: compact ? 11 : 12.5,
+              fontSize: tight ? 9.5 : compact ? 10.5 : 12.5,
               fontWeight: 600,
               letterSpacing: 0.2,
               color: unlocked ? 'var(--gold-light)' : 'var(--text1)',
@@ -85,30 +104,34 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
               ? 'Free shipping unlocked'
               : `EGP ${money(remaining)} away from free shipping`}
           </p>
-          <p
-            style={{
-              margin: '2px 0 0',
-              fontSize: compact ? 10 : 11,
-              lineHeight: 1.4,
-              color: 'var(--text3)',
-            }}
-          >
-            {unlocked
-              ? 'This order ships on us, anywhere in Egypt.'
-              : `Orders over EGP ${THRESHOLD_LABEL} ship free across Egypt.`}
-          </p>
+          {!tight && (
+            <p
+              style={{
+                margin: '2px 0 0',
+                fontSize: compact ? 9 : 11,
+                lineHeight: 1.35,
+                color: 'var(--text3)',
+              }}
+            >
+              {unlocked
+                ? (compact ? 'Ships on us, anywhere in Egypt.' : 'This order ships on us, anywhere in Egypt.')
+                : (compact
+                  ? `Orders over EGP ${THRESHOLD_LABEL} ship free.`
+                  : `Orders over EGP ${THRESHOLD_LABEL} ship free across Egypt.`)}
+            </p>
+          )}
         </div>
 
         <span
           aria-hidden="true"
           style={{
             flexShrink: 0,
-            padding: '3px 8px',
+            padding: tight ? '2px 6px' : '3px 8px',
             borderRadius: 999,
             border: '1px solid rgba(201,168,76,0.34)',
             background: unlocked ? 'rgba(201,168,76,0.18)' : 'transparent',
             color: unlocked ? 'var(--gold-light)' : 'var(--text3)',
-            fontSize: compact ? 9 : 10,
+            fontSize: tight ? 8 : compact ? 8.5 : 10,
             fontWeight: 700,
             letterSpacing: 0.6,
             fontVariantNumeric: 'tabular-nums',
@@ -132,7 +155,7 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
         }
         style={{
           position: 'relative',
-          height: compact ? 5 : 6,
+          height: tight ? 3 : compact ? 4 : 6,
           borderRadius: 999,
           background: 'rgba(255,255,255,0.07)',
           overflow: 'hidden',
