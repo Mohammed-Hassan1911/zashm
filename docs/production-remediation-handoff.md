@@ -1328,3 +1328,56 @@ secret or Telegram token in the 36-file artifact.
   `npx wrangler rollback 7873fd13-0fe5-4824-adbd-cdac51e56508 --config wrangler.production.toml`.
 - Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
   unchanged.
+
+### 13.25 EGP amount format — currency after the number (2026-12-01, owner-approved)
+
+- Owner decision (2026-12-01): every displayed amount reads `<number> EGP`
+  instead of `EGP <number>`. Commit `3953f98` (`fix: show EGP after the amount
+  everywhere`), pushed to `origin/main`.
+- Scope: storefront (cards, product page, bag, mini-bag, checkout, order
+  invoice, tracking), admin (orders, products, coupons, CSV import, KPI and
+  chart formatters), the prerendered product `<noscript>` price, and every
+  order message (`moneyEGP` in `api/_lib.js`, the WhatsApp prefill builder and
+  the client outage fallback in `src/lib/resilience.js`). Unit labels such as
+  `Price (EGP)` and `Sales (EGP)` are labels, not amounts, and stay unchanged.
+- Product page price: the small `EGP` element now follows the number, so
+  `.product-price-currency` uses `margin-left: 7px` instead of `margin-right`
+  in `scripts/lib/css-original.css`, regenerated with `npm run css:split`
+  (checksums updated).
+- Tests updated to the new format: `test-notifications`, `test-order-edit`,
+  `test-order-outage`, `test-order-pricing`, `test-resilience`,
+  `test-free-shipping`, `test-analytics` (fmtEGP) and the `test-ux-fixes`
+  checkout-ordering assertion. No money value, threshold or server rule
+  changed — presentation only.
+- Gates: CI run `46741966546` `completed/success`;
+  `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 51 suites / 4570 assertions / 0 failed
+  (SQL suite actually ran on a temporary PostgreSQL 17 cluster);
+  `npm run build` → `READY TO DEPLOY`; `npm run gate:production` → 0 problems
+  and deployable artifact; `npm run verify:production` → 0 problems with the
+  approved temporary-origin flags; bundle scan → 0 inline `<style>`, 0
+  `EGP <digit>` prefix strings in the shipped JS, 0 marker/placeholder hits;
+  Wrangler dry-run clean with unchanged bindings.
+- Deployment: tag `release-3953f98-egp-suffix`, message
+  `3953f98: show EGP after the amount`, 100% version
+  `b337e154-ec3f-4a26-8740-72fca6703cef`. Live hashes are
+  `index-CfPLt9A1.js` / `index-BAPPAaim.css` (CSS unchanged), matching local
+  `build-production`.
+- Verification: `GET / /shop /cart /checkout /admin /track /robots.txt
+  /sitemap.xml` → 200, unknown route → 404, bad-Origin `POST /api/orders` →
+  403, `X-Robots-Tag` and CSP unchanged. A live browser check found the ticker
+  at `2,500 EGP`, cards at `1,300 EGP`, the product page at `1,300 EGP` with
+  the `EGP` chip 7px after the number, bag/checkout/mini-bag totals at
+  `2,600 EGP`, **zero** `EGP <digit>` leftovers in the rendered DOM, no
+  horizontal overflow and no console errors. Local dev-server checks covered
+  the same screens before the deploy; `/admin` was not clicked through in
+  production because it needs credentials (the admin formatters are covered by
+  `test-analytics`).
+- Rollback: previous version
+  `657f451c-156f-4d84-a110-f1423847e03b` (`release-6b6aef8-bag-shipping-top`)
+  or the pre-refinement
+  `7873fd13-0fe5-4824-adbd-cdac51e56508` (`release-94111f9-free-shipping`):
+  `npx wrangler rollback 657f451c-156f-4d84-a110-f1423847e03b --config wrangler.production.toml`
+  or
+  `npx wrangler rollback 7873fd13-0fe5-4824-adbd-cdac51e56508 --config wrangler.production.toml`.
+- Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
+  unchanged.
