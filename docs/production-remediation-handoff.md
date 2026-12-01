@@ -1214,3 +1214,72 @@ secret or Telegram token in the 36-file artifact.
 - Status: **READY** for this code-only release, with the temporary workers.dev
   URL and full HTTP-level noindex unchanged. Rollback command:
   `npx wrangler rollback 988705ba-80d4-47f3-bf23-aa4a842a360e --config wrangler.production.toml`.
+
+### 13.23 Branded shipping ticker + smaller phone bag (2026-12-01, owner-approved)
+
+- Approved scope (owner, 2026-12-01): commit and push the working tree to
+  `main`, then deploy to Worker `zashm`. Code only — no `noindex` removal,
+  indexing, domain/DNS/Route/Zone, secret/env, SQL, Supabase setting or
+  production data change was approved or made. The temporary canonical origin
+  remains `https://zashm.za-shm.workers.dev`.
+- Commits: `e210c49` (branded home ticker, compact phone bag, phone drawer
+  tightening, product-page bar removal) and `c1c2f04` (CSP-safe CSS delivery).
+  Pushed `818eb86..e210c49` then `e210c49..c1c2f04` to `origin/main`.
+- Storefront result: a home-only marquee at the very top of the fixed header
+  repeats `FREE SHIPPING ON ORDERS OVER EGP 2,500` followed by a serif `ZASHM`
+  mark framed by diamond-tipped gold hairlines. Two identical groups and a
+  `-50%` translate make a seamless 48s loop; hover/focus pauses it and
+  `prefers-reduced-motion` leaves one static line. The bag/checkout/mini-bag
+  keep the compact bar, phones drop its second line, and the product page has
+  no bar. The `2,500` rule is still server-authoritative in `api/_lib.js`.
+- Production-only defect found after `e210c49`: the marquee and drawer CSS were
+  injected with React `<style>` elements, which the deployed CSP
+  (`style-src-elem 'self'`) refuses. The live browser logged a CSP violation
+  and fell back to unstyled markup. `c1c2f04` moves those rules into
+  `scripts/lib/css-original.css`, regenerates the checksummed
+  `src/index.css` with `npm run css:split`, and adds regressions that fail if
+  an inline `<style>` returns. No CSP directive was weakened.
+- Gates for `e210c49`: CI run `46657409918` `completed/success`;
+  `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 51 suites / 4566 assertions / 0 failed;
+  `npm run build` → `READY TO DEPLOY`.
+- Gates for `c1c2f04`: CI run `46659067658` `completed/success`;
+  `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 51 suites / 4568 assertions / 0 failed
+  (SQL suite actually ran on a temporary PostgreSQL 17 cluster); focused
+  `test-free-shipping` 50/0 and `test-ux-fixes` 117/0; `npm audit --omit=dev
+  --audit-level=high` → 0 vulnerabilities; `npm run build` → `READY TO DEPLOY`;
+  `npm run gate:production` → 0 problems and deployable artifact;
+  `npm run verify:production` → 0 problems with the approved temporary-origin
+  flags; bundle scan → 0 inline `<style>`, 0 marker/placeholder hits; Wrangler
+  dry-run clean with unchanged bindings.
+- Deployments: `e210c49` was tag `release-e210c49-branded-ticker`, version
+  `1fed8623-9c34-4382-8632-2e7cd9a8ad62`. The current 100% deployment is
+  `c1c2f04`, tag `release-c1c2f04-csp-css`, message
+  `c1c2f04: load ticker and bag CSS from the CSP-safe external sheet`, version
+  `3cfd00be-36ec-4df6-b0d3-6f25b2fe43a2`. Live hashes are
+  `index-Bmc3StbA.js` / `index-BAPPAaim.css`, matching local
+  `build-production`. Cloudflare edge cache briefly served the prior root
+  document; a cache-busting query resolved to the new hashes.
+- Verification: `GET / /shop /cart /checkout /admin /track /robots.txt
+  /sitemap.xml` → 200, unknown route → 404, bad-Origin `POST /api/orders` →
+  403, `X-Robots-Tag` and CSP unchanged. A live browser check with a
+  cache-busting query found 10 `ZASHM` marks, Cormorant Garamond wordmark,
+  gold diamond borders, a running 48s loop, a drawer that opens, and **zero**
+  console errors (the prior CSP violation is gone). Local browser checks at
+  320/375/768/1440 confirmed ticker top `0`, no horizontal overflow, drawer
+  widths `275/323/360/360px`, 44px bag quantity/remove controls, and no
+  product-page bar.
+- Rollback: immediate previous version
+  `1fed8623-9c34-4382-8632-2e7cd9a8ad62` (`release-e210c49-branded-ticker`),
+  but it still has the CSP-blocked inline ticker CSS. The last pre-refinement
+  version with the original free-shipping bar is
+  `7873fd13-0fe5-4824-adbd-cdac51e56508` (`release-94111f9-free-shipping`).
+  Rollback commands:
+  `npx wrangler rollback 1fed8623-9c34-4382-8632-2e7cd9a8ad62 --config wrangler.production.toml`
+  or
+  `npx wrangler rollback 7873fd13-0fe5-4824-adbd-cdac51e56508 --config wrangler.production.toml`.
+- Caveats: visual taste still needs an owner glance; the agent verified computed
+  styles and absence of errors, not aesthetics. `/admin` was not clicked
+  through in production because it needs credentials. No Supabase, DNS, secret
+  or database change was made.
+- Status: **READY** for this code-only fix, with the temporary workers.dev URL
+  and full HTTP-level noindex unchanged.
