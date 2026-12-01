@@ -150,6 +150,7 @@ const storeMock = `
     removeFromCart: () => {},
     updateCartQty: () => ({ success: true }),
     cartTotal: () => 2500,
+    cartSubtotal: () => 2500,
     setPage: () => {},
     removeAppliedDiscount: () => {},
   };

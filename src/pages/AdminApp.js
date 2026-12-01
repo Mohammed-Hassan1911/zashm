@@ -2339,7 +2339,7 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
               style={{ position:'fixed', right:0, top:0, bottom:0, width:'100%', maxWidth:520, background:'var(--bg2)', borderLeft:'1px solid var(--border)', zIndex:2001, display:'flex', flexDirection:'column', overflow:'hidden' }}>
               <div style={{ padding:'16px 20px', borderBottom:'1px solid var(--border)', display:'flex', justifyContent:'space-between', alignItems:'center', flexShrink:0 }}>
                 <h2 {...formDialog.titleProps} style={{ fontFamily:'var(--font-display)', fontSize:20 }}>{editing ? 'Edit Product' : 'New Product'}</h2>
-                <button type="button" onClick={handleCancel} disabled={savingProduct} aria-label="Close product editor" style={{ color:'var(--text3)', background:'none', border:'none', cursor:savingProduct ? 'wait' : 'pointer', fontSize:20 }}>✕</button>
+                <button type="button" onClick={handleCancel} disabled={savingProduct} aria-label="Close product editor" style={{ color:'var(--text3)', background:'none', border:'none', cursor:savingProduct ? 'default' : 'pointer', fontSize:20 }}>✕</button>
               </div>
               <div style={{ flex:1, overflowY:'auto', padding:'16px' }}>
 
@@ -2716,7 +2716,7 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
                   type="button"
                   className="gold-btn"
                   disabled={savingProduct || Boolean(form.salePrice && form.price && Number(form.salePrice) >= Number(form.price))}
-                  style={{ flex:1, opacity: (savingProduct || (form.salePrice && form.price && Number(form.salePrice) >= Number(form.price))) ? 0.4 : 1, cursor: savingProduct ? 'wait' : 'not-allowed' }}
+                  style={{ flex:1, opacity: (savingProduct || (form.salePrice && form.price && Number(form.salePrice) >= Number(form.price))) ? 0.4 : 1, cursor: savingProduct ? 'default' : 'pointer' }}
                   onClick={() => {
                     if (savingProduct) return;
                     if (form.salePrice && form.price && Number(form.salePrice) >= Number(form.price)) {

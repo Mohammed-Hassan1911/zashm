@@ -189,7 +189,7 @@ async function placeOrder(req, res) {
       ? serverPricing.discount
       : (clientTotals.discount ?? 0);
     // Shipping needs no database read, so it is always the real server figure.
-    const shippingCost = getShippingCost(customer.city);
+    const shippingCost = getShippingCost(customer.city, subtotal);
     const total = pricingAuthoritative
       ? serverPricing.total
       : (clientTotals.total ?? Math.max(0, subtotal + shippingCost - discount));
@@ -466,7 +466,7 @@ async function placeOrder(req, res) {
       discount = priced.discount;
     }
 
-    const shippingCost = getShippingCost(customer.city);
+    const shippingCost = getShippingCost(customer.city, subtotal);
     const total = Math.max(0, subtotal + shippingCost - discount);
     // From here on every figure is server-authoritative, so an outage alert can
     // drop the "from the customer's screen" caveat.
@@ -642,7 +642,7 @@ async function placeOrder(req, res) {
         return json(res, 500, { success: false, error: 'Order already exists but could not be loaded.' });
       }
       const dupOrder = parseOrderRow(existing);
-      dupOrder.shippingCost = getShippingCost(dupOrder.city);
+      dupOrder.shippingCost = getShippingCost(dupOrder.city, dupOrder.subtotal);
       orderStored = true;
       return json(res, 200, { success: true, duplicate: true, order: dupOrder });
     }

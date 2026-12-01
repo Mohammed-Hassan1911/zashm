@@ -409,7 +409,8 @@ console.log('\n[1] static checks: atomic edit, no direct writes');
   ok(/isEditRequest/.test(api) && /validateOrderEditPayload/.test(api),
     'the edit path is explicitly gated and validated');
   ok(!/\.from\('orders'\)\s*\.update\(/.test(api), 'the API never writes the order row directly');
-  ok(/getShippingCost\(validated\.customer\.city\)/.test(api), 'shipping is recomputed server-side');
+  ok(/getShippingCost\(validated\.customer\.city,\s*subtotal\)/.test(api),
+    'shipping is recomputed server-side from the city and subtotal');
   ok(/buildOrderEditMessage\(order, updated\)/.test(api),
     'the edit notification diffs the before/after order');
   ok(!/buildOrderStatusMessage\(updated, 'Edited'\)/.test(api),

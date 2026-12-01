@@ -1099,8 +1099,14 @@ const REMOTE_CITIES = [
   'South Sinai', 'Matrouh', 'New Valley',
 ];
 
-function getShippingCost(city) {
+// Free-shipping threshold (EGP). Any order whose items subtotal reaches this
+// amount ships free, regardless of governorate.
+// MUST stay in sync with FREE_SHIPPING_THRESHOLD in src/lib/egyptCities.js.
+const FREE_SHIPPING_THRESHOLD = 2500;
+
+function getShippingCost(city, subtotal) {
   if (!city) return 0;
+  if (Number(subtotal) >= FREE_SHIPPING_THRESHOLD) return 0;
   return REMOTE_CITIES.includes(city) ? 100 : 65;
 }
 
@@ -1944,7 +1950,7 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
   const discount = Number.isFinite(Number(order.discount)) ? Number(order.discount) : 0;
   const total = Number.isFinite(Number(order.total)) ? Number(order.total) : 0;
   const shipping = Number(
-    order.shippingCost != null ? order.shippingCost : getShippingCost(order.city)
+    order.shippingCost != null ? order.shippingCost : getShippingCost(order.city, subtotal)
   );
   const track = String(order.tracking_url || order.trackingUrl || trackingUrl || '').trim();
   const wa = phoneText ? waNumber(phoneText) : '';
@@ -2171,8 +2177,8 @@ function buildOrderEditMessage(before = {}, after = {}) {
     moneyChanges.push(`• الخصم: ${moneyEGP(oldDiscount)} → ${moneyEGP(newDiscount)}`);
   }
 
-  const oldShipping = getShippingCost(before.city);
-  const newShipping = getShippingCost(after.city);
+  const oldShipping = getShippingCost(before.city, before.subtotal);
+  const newShipping = getShippingCost(after.city, after.subtotal);
   if (oldShipping !== newShipping) {
     moneyChanges.push(`• الشحن: ${moneyEGP(oldShipping)} → ${moneyEGP(newShipping)}`);
   }
@@ -2840,6 +2846,7 @@ module.exports = {
   ORDER_STATUSES,
   EGYPT_GOVERNORATES,
   getShippingCost,
+  FREE_SHIPPING_THRESHOLD,
   generateOrderId,
   parseOrderRow,
   maskOrderForLimitedAccess,

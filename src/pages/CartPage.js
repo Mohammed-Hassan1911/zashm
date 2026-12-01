@@ -4,10 +4,11 @@ import { Trash2, ShoppingBag, Heart, Plus, Minus, Tag, Check, AlertCircle, Check
 import { useStore } from '../store';
 import ProductCard from '../components/shop/ProductCard';
 import StockFeedback from '../components/shop/StockFeedback';
+import FreeShippingBar from '../components/shop/FreeShippingBar';
 import SafeImage from '../components/ui/SafeImage';
 import { cartWhatsAppMessage, isOutageError, whatsappUrl } from '../lib/resilience';
 import { sanitizeInput, setPageMeta, normalizeEgyptPhone } from '../lib/security';
-import { filterGovernorates, getShippingCost, toCanonicalGovernorate } from '../lib/egyptCities';
+import { filterGovernorates, getShippingCost, toCanonicalGovernorate, FREE_SHIPPING_THRESHOLD } from '../lib/egyptCities';
 import { clearCheckoutIdempotencyKey, getCheckoutIdempotencyKey } from '../lib/orderIdempotency.mjs';
 import { buildCheckoutErrorNotice, focusCheckoutField } from '../lib/checkoutErrors.mjs';
 import { effectivePrice } from '../lib/pricing';
@@ -379,6 +380,8 @@ export function CartPage() {
                 <span className="bag-summary-rule" aria-hidden="true" />
               </div>
 
+              <FreeShippingBar subtotal={subtotal} variant="compact" style={{ marginBottom: 14 }} />
+
               <div className="bag-totals">
                 <div className="bag-total-row">
                   <span>{'Subtotal'}</span>
@@ -392,7 +395,9 @@ export function CartPage() {
                 </div>
                 <div className="bag-total-row">
                   <span>{'Shipping'}</span>
-                  <span className="is-muted">{'Calculated at next step'}</span>
+                  <span className={subtotal >= FREE_SHIPPING_THRESHOLD ? 'is-discount' : 'is-muted'}>
+                    {subtotal >= FREE_SHIPPING_THRESHOLD ? 'Free' : 'Calculated at next step'}
+                  </span>
                 </div>
               </div>
 
@@ -491,7 +496,7 @@ export function CheckoutPage() {
   const discountAmount = cartDiscountAmount() ?? 0;
   const safeCart = cart ?? []; 
 
-  const shippingCost = getShippingCost(form.city);
+  const shippingCost = getShippingCost(form.city, subtotal);
   const finalTotal = subtotal + shippingCost - discountAmount;
   // Same proactive check as the bag: the shopper sees an unorderable line before
   // filling the form, not only after pressing Place Order.
@@ -1393,6 +1398,7 @@ export function CheckoutPage() {
             </section>
 
             <section className="checkout-summary-block checkout-summary-totals" aria-label="Order total">
+              <FreeShippingBar subtotal={subtotal} variant="compact" style={{ marginBottom: 14 }} />
               <div className="checkout-total-row">
                 <span>{'Subtotal'}</span>
                 <span>EGP {(subtotal ?? 0).toLocaleString()}</span>
@@ -1408,7 +1414,7 @@ export function CheckoutPage() {
               <div className="checkout-total-row">
                 <span>{'Shipping'}</span>
                 <span className={shippingCost === 0 ? 'is-muted' : undefined}>
-                  {shippingCost === 0 ? 'Select city' : `EGP ${shippingCost}`}
+                  {!form.city ? 'Select city' : shippingCost === 0 ? 'Free' : `EGP ${shippingCost}`}
                 </span>
               </div>
               <div className="checkout-grand-row">

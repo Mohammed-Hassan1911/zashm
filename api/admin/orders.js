@@ -537,7 +537,7 @@ async function applyOrderEdit(req, res, body) {
       }
     }
 
-    const shippingCost = getShippingCost(validated.customer.city);
+    const shippingCost = getShippingCost(validated.customer.city, subtotal);
     const total = Math.max(0, subtotal + shippingCost - discount);
 
     const patch = {

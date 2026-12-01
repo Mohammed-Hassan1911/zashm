@@ -79,9 +79,15 @@ export function toCanonicalGovernorate(value) {
   return ar || '';
 }
 
+// Free-shipping threshold (EGP). Any order whose items subtotal reaches this
+// amount ships free, regardless of governorate.
+// MUST stay in sync with FREE_SHIPPING_THRESHOLD in api/_lib.js.
+export const FREE_SHIPPING_THRESHOLD = 2500;
+
 // دالة حساب الشحن الذكية المحدثة
-export function getShippingCost(city) {
+export function getShippingCost(city, subtotal) {
   if (!city) return 0;
+  if (Number(subtotal) >= FREE_SHIPPING_THRESHOLD) return 0;
 
   // المحافظات البعيدة والصعيد شاملة مطروح والوادي الجديد
   const remoteCities = [

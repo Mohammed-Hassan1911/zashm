@@ -7,11 +7,12 @@ import { focusFirstElement, redirectOutsideFocus, trapTabKey } from '../../lib/f
 import { effectivePrice } from '../../lib/pricing';
 import { itemVariationLabel } from '../../lib/cart-variant';
 import SafeImage from '../ui/SafeImage';
+import FreeShippingBar from './FreeShippingBar';
 
 const FALLBACK_IMG = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="80" height="100"%3E%3Crect fill="%23222" width="80" height="100"/%3E%3C/svg%3E';
 
 export default function CartDrawer() {
-  const { cart, cartOpen, setCartOpen, removeFromCart, updateCartQty, cartTotal, setPage, appliedDiscount, removeAppliedDiscount } = useStore();
+  const { cart, cartOpen, setCartOpen, removeFromCart, updateCartQty, cartTotal, cartSubtotal, setPage, appliedDiscount, removeAppliedDiscount } = useStore();
   const total = cartTotal() ?? 0;
   const panelRef = React.useRef(null);
   const openerRef = React.useRef(null);
@@ -255,6 +256,7 @@ export default function CartDrawer() {
                     <button onClick={removeAppliedDiscount}>Remove</button>
                   </div>
                 )}
+                <FreeShippingBar subtotal={cartSubtotal()} variant="compact" />
                 <div className="cart-drawer-total">
                   <span className="cart-drawer-total-label">Total</span>
                   <span className="cart-drawer-total-value">EGP {total.toLocaleString()}</span>

@@ -6,6 +6,7 @@ import { useStore } from '../store';
 import ProductCard from '../components/shop/ProductCard';
 import ProductReviews from '../components/shop/ProductReviews';
 import SizeFinder from '../components/shop/SizeFinder';
+import FreeShippingBar from '../components/shop/FreeShippingBar';
 import SafeImage from '../components/ui/SafeImage';
 import ProductImageLightbox from '../components/ui/ProductImageLightbox';
 import { ProductPageSkeleton } from '../components/ui/PageSkeletons';
@@ -13,6 +14,7 @@ import { toast } from '../components/ui/BackToTop';
 import { setPageMeta, setProductJsonLd, clearProductJsonLd, clearCanonical } from '../lib/seo';
 import { getFocusableElements, focusFirstElement, trapTabKey, redirectOutsideFocus } from '../lib/focus-trap';
 import { discountPercent, effectivePrice, hasInvalidVariantConfig, hasVariantStock, regularPrice, sellableStockFor } from '../lib/pricing';
+import { FREE_SHIPPING_THRESHOLD } from '../lib/egyptCities';
 import { GARMENT, garmentKind } from '../lib/fit';
 import { resolveRoute } from '../lib/routes';
 import { getColorSwatch, getColorTextStyle } from '../lib/productColors.mjs';
@@ -53,7 +55,7 @@ function ColorName({ color, className = '' }) {
 }
 
 export default function ProductPage() {
-  const { selectedProduct, addToCart, toggleWishlist, wishlist, products, productsLoading, productsLoadStatus, setPage, addRecentlyViewed } = useStore();
+  const { selectedProduct, addToCart, toggleWishlist, wishlist, products, productsLoading, productsLoadStatus, setPage, addRecentlyViewed, cartSubtotal } = useStore();
   const productId = resolveRoute().productId;
   const p = (products || []).find(product => String(product.id) === String(productId)) ||
     (productId == null ? selectedProduct : null);
@@ -353,7 +355,13 @@ export default function ProductPage() {
     const result = addToCart(p, needsVariant ? selSize : '', needsVariant ? selColor : '', qty);
     
     if (result && result.success) {
-      showToast(`${p.name ?? 'Product'} added to your bag!`, 'success');
+      // The bag total is already updated, so the toast can tell the shopper how
+      // far this order now is from free shipping (the bar above updates too).
+      const remaining = Math.max(0, FREE_SHIPPING_THRESHOLD - (cartSubtotal() ?? 0));
+      const shippingNote = remaining === 0
+        ? ' Free shipping unlocked.'
+        : ` EGP ${remaining.toLocaleString('en-US')} away from free shipping.`;
+      showToast(`${p.name ?? 'Product'} added to your bag!${shippingNote}`, 'success');
     } else {
       setStockModal({ open: true, message: result?.error || 'Requested quantity is not available.' });
     }
@@ -674,8 +682,14 @@ export default function ProductPage() {
               </motion.button>
             </div>
 
+            {/* Free-shipping progress. It reads the live bag, so the moment a
+                piece is added the remaining amount and the bar move with it. */}
+            <div className="product-detail-block" style={{ '--pp-i': 6 }}>
+              <FreeShippingBar subtotal={cartSubtotal()} />
+            </div>
+
             {/* Features */}
-            <div className="product-perks product-detail-block" style={{ '--pp-i': 6 }}>
+            <div className="product-perks product-detail-block" style={{ '--pp-i': 7 }}>
               <div className="product-perk">
                 <span className="product-perk-icon" aria-hidden="true"><Truck size={16} /></span>
                 <div className="product-perk-body">
