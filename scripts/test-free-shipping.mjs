@@ -156,6 +156,13 @@ ok(/@media \(max-width: 768px\) \{[\s\S]{0,700}?\.bag-shell \{ padding-left: 24p
 ok(/\.bag-shell \{ padding-left: 24px; padding-right: 24px; \}/.test(css)
   && /\.bag-line-price \{ font-size: 16px; margin-left: auto; \}/.test(css),
   'the phone bag rules reach the generated stylesheet');
+ok(/@media \(max-width: 768px\) \{[\s\S]{0,400}?\.cart-drawer \{ width: clamp\(276px, 79vw, 330px\) !important; \}/.test(cssSource)
+  && /\.cart-drawer-price \{ font-size: 16px; \}/.test(cssSource)
+  && !/\.cart-drawer-price \{ font-size: 12px; \}/.test(cssSource),
+  'the phone Shopping Bag panel is a compact side sheet and its piece price is 16px');
+ok(/\.cart-drawer \{ width: clamp\(276px, 79vw, 330px\) !important; \}/.test(css)
+  && /\.cart-drawer-price \{ font-size: 16px; \}/.test(css),
+  'the phone Shopping Bag rules reach the generated stylesheet');
 ok(/padding: tight \? '6px 9px' : compact \? '8px 10px' : '14px 16px'/.test(bar)
   && /fontSize: compact \? 9 : 11/.test(bar),
   'compact bar is visibly smaller than the page version');

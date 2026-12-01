@@ -6590,7 +6590,12 @@ html {
   width: 100%;
   margin-top: 22px;
 }
+/* Owner request 2026-12-01: the Shopping Bag panel should read as a compact
+     side sheet on a phone, not almost the whole screen, and the piece price
+     was too small to scan. 79vw of 375 = 296px instead of 322px, and the
+     clamp floor keeps the 44px controls from colliding on a 320px screen. */
 @media (max-width: 768px) {
+.cart-drawer { width: clamp(276px, 79vw, 330px) !important; }
 .cart-drawer-head { padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 14px; gap: 8px; }
 .cart-drawer-head-icon { width: 32px; height: 32px; }
 .cart-drawer-title { font-size: 18px; }
@@ -6600,7 +6605,7 @@ html {
 .cart-drawer-info { gap: 6px; }
 .cart-drawer-name { font-size: 13px; }
 .cart-drawer-meta { font-size: 10px; margin-bottom: 4px; }
-.cart-drawer-price { font-size: 13px; }
+.cart-drawer-price { font-size: 16px; }
 .cart-drawer-controls { gap: 4px; }
 .cart-drawer-qty { flex: 0 0 auto; }
 .cart-drawer-qty-btn, .cart-drawer-remove { flex: 0 0 44px; }
@@ -6610,14 +6615,12 @@ html {
 .cart-drawer-checkout, .cart-drawer-view { min-height: 44px; font-size: 11px; letter-spacing: 0.08em; }
 }
 @media (max-width: 420px) {
-.cart-drawer-thumb { width: 92px; min-height: 112px; }
+.cart-drawer-thumb { width: 88px; min-height: 108px; }
 }
 @media (max-width: 380px) {
-.cart-drawer { width: min(86vw, 340px) !important; }
 .cart-drawer-body { padding: 8px 8px 10px; }
 .cart-drawer-item { padding: 8px; gap: 8px; margin-bottom: 8px; }
 .cart-drawer-name { font-size: 12px; }
-.cart-drawer-price { font-size: 12px; }
 }
 @media (max-width: 360px) {
 .cart-drawer-thumb { width: 72px; min-height: 92px; }

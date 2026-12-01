@@ -1564,16 +1564,16 @@ try {
 
     await step('the bag opens as a side drawer on a phone too', () => {
       // A full-width panel read as a page change, not a drawer. Leaving a strip
-      // of the storefront visible behind the scrim keeps the context. The phone
-      // panel is intentionally narrower (82vw/360px cap) so the bag feels lighter.
+      // of the storefront visible behind the scrim keeps the context. Phones get
+      // a compact sheet (79vw) instead of the near-full-width 86vw panel.
       assert.ok(/bottom: 0,[\s\S]{0,260}?width: 'min\(82vw, 360px\)'/.test(drawer),
         'the panel keeps a strip of the storefront visible on a phone');
       assert.ok(!/bottom: 0,[\s\S]{0,120}?width: '100%'/.test(drawer),
         'the panel itself is no longer a full-screen page');
       assert.ok(/\.cart-drawer-qty-btn, \.cart-drawer-remove \{ flex: 0 0 44px; \}/.test(css),
         'shrinking the phone bag never shrinks its touch controls');
-      assert.ok(/\.cart-drawer \{ width: min\(86vw, 340px\) !important; \}/.test(css),
-        'the 320px drawer override lives in the external sheet, not inline CSS');
+      assert.ok(/\.cart-drawer \{ width: clamp\(276px, 79vw, 330px\) !important; \}/.test(css),
+        'the phone drawer override lives in the external sheet, not inline CSS');
       assert.ok(!/<style[\s>]/.test(drawer),
         'the drawer injects no inline <style> that the production CSP would block');
     });
@@ -1581,8 +1581,8 @@ try {
     await step('bag photos are wider and show the whole piece without cropping', () => {
       assert.ok(/\.cart-drawer-thumb \{\s*width: 104px;\s*min-height: 120px;/.test(css),
         'the drawer photo frame is wider than the old 76px thumbnail');
-      assert.ok(/\.cart-drawer-thumb \{ width: 92px; min-height: 112px; \}/.test(css),
-        'phones also get a wider frame, not the old 70px thumbnail');
+      assert.ok(/\.cart-drawer-thumb \{ width: 88px; min-height: 108px; \}/.test(css),
+        'phones keep a roomy frame inside the narrower shopping bag panel');
       assert.ok(/\.cart-drawer-thumb \{ width: 72px; min-height: 92px; \}/.test(css),
         'very small screens keep room for the 44px bag controls');
       const thumbMarkup = (drawer.match(/className="cart-drawer-thumb"[\s\S]*?\/>/) || [''])[0];
