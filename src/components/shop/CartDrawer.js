@@ -173,6 +173,12 @@ export default function CartDrawer() {
               </button>
             </div>
 
+            {cart.length > 0 && (
+              <div style={{ padding: '10px 14px 2px' }}>
+                <FreeShippingBar subtotal={cartSubtotal()} variant="compact" />
+              </div>
+            )}
+
             {/* Items */}
             <div className="cart-drawer-body">
               {cart.length === 0 ? (
@@ -257,7 +263,6 @@ export default function CartDrawer() {
                     <button onClick={removeAppliedDiscount}>Remove</button>
                   </div>
                 )}
-                <FreeShippingBar subtotal={cartSubtotal()} variant="compact" />
                 <div className="cart-drawer-total">
                   <span className="cart-drawer-total-label">Total</span>
                   <span className="cart-drawer-total-value">EGP {total.toLocaleString()}</span>

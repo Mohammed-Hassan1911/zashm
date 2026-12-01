@@ -116,9 +116,19 @@ ok(/away from free shipping\.`/.test(product), 'the add-to-bag toast still repor
 ok(/FREE_SHIPPING_THRESHOLD - \(cartSubtotal\(\) \?\? 0\)/.test(product),
   'the toast computes the remainder from the live bag subtotal');
 ok((cart.match(/<FreeShippingBar subtotal=\{subtotal\}/g) || []).length === 2,
-  'the bar still appears in both the bag summary and the checkout summary');
+  'the bar still appears once in the bag and once in checkout');
 ok(/<FreeShippingBar subtotal=\{subtotal\} variant="compact"/.test(cart),
   'the bag/checkout bar uses the smaller compact layout');
+ok((() => {
+  const linesAt = cart.indexOf('<div className="bag-lines">');
+  const barAt = cart.indexOf('<FreeShippingBar subtotal={subtotal}', linesAt);
+  const headAt = cart.indexOf('<div className="bag-lines-head">', linesAt);
+  const summaryAt = cart.indexOf('<aside className="bag-summary"');
+  const summaryEnd = cart.indexOf('</aside>', summaryAt);
+  return linesAt >= 0 && barAt > linesAt && headAt > barAt
+    && summaryEnd > summaryAt
+    && !/FreeShippingBar/.test(cart.slice(summaryAt, summaryEnd));
+})(), 'the bag bar sits at the top of the items, not inside the order summary');
 ok(/const tight = compact && isPhone;/.test(bar)
   && /\(max-width: 768px\)/.test(bar)
   && /!tight && \(/.test(bar),
@@ -128,6 +138,13 @@ ok(/padding: tight \? '6px 9px'/.test(bar) && /height: tight \? 3/.test(bar),
 ok(/'Select city' : shippingCost === 0 \? 'Free'/.test(cart), 'checkout shows Free (not EGP 0) once shipping is waived');
 ok(/<FreeShippingBar subtotal=\{cartSubtotal\(\)\} variant="compact"/.test(drawer),
   'mini bag drawer shows the compact bar');
+ok((() => {
+  const barAt = drawer.indexOf('<FreeShippingBar');
+  const bodyAt = drawer.indexOf('className="cart-drawer-body"');
+  const footAt = drawer.indexOf('className="cart-drawer-foot"');
+  return barAt >= 0 && bodyAt > barAt && footAt > bodyAt
+    && !/FreeShippingBar/.test(drawer.slice(footAt));
+})(), 'the mini bag bar sits above the items, not in the footer');
 ok(/FREE_SHIPPING_THRESHOLD/.test(bar) && /role="progressbar"/.test(bar) && /aria-live="polite"/.test(bar),
   'bar is a real progressbar with a polite live region');
 ok(/Math\.min\(99/.test(bar), 'a locked bar never reads as 100% before the threshold');

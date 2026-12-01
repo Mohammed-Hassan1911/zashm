@@ -293,6 +293,8 @@ export function CartPage() {
         ) : (
           <div className="cart-grid bag-grid">
             <div className="bag-lines">
+              <FreeShippingBar subtotal={subtotal} variant="compact" style={{ marginBottom: 16 }} />
+
               <div className="bag-lines-head">
                 <span>{'Pieces'}</span>
                 <span>{bagCount} {bagCount === 1 ? 'item' : 'items'}</span>
@@ -379,8 +381,6 @@ export function CartPage() {
                 <h2 className="bag-summary-title">{'Order Summary'}</h2>
                 <span className="bag-summary-rule" aria-hidden="true" />
               </div>
-
-              <FreeShippingBar subtotal={subtotal} variant="compact" style={{ marginBottom: 14 }} />
 
               <div className="bag-totals">
                 <div className="bag-total-row">
