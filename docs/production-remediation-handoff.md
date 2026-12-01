@@ -1477,3 +1477,53 @@ secret or Telegram token in the 36-file artifact.
   `npx wrangler rollback 1d06914f-40d6-48dd-822b-a2ab964f32b0 --config wrangler.production.toml`.
 - Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
   unchanged.
+
+### 13.28 Free shipping is named, not hidden (2026-12-02, owner-approved)
+
+- Owner request: when an order reaches the EGP 2,500 free-shipping threshold,
+  the confirmation message sent to Telegram must say shipping is free, and the
+  customer's tracking page must show it too — the free row must not disappear.
+- Server (`api/_lib.js`, `buildOrderTelegramMessage`): the `💰 ملخص الحساب`
+  block now renders `• الشحن: مجاني 🎉` when the order has a city and its
+  subtotal is at or above `FREE_SHIPPING_THRESHOLD`; a real charge still prints
+  `• الشحن: 65 EGP` / `100 EGP`, and a zero figure without a city or a real
+  subtotal stays omitted (no invented promise). The same builder feeds the
+  Telegram message, the `?wa=1` WhatsApp hand-off and the pending-order alert,
+  so all three stay byte-identical.
+- Tracking page (`src/pages/TrackOrder.js`): the Shipping row is rendered
+  whenever the order has a city and a subtotal, and shows `Free shipping` in
+  brand gold when the stored totals carry no shipping amount; a charged order
+  keeps its `65 EGP` / `100 EGP` value. No stored data changes.
+- Order confirmation invoice (`src/pages/CartPage.js`): the same rule — a
+  `Free shipping` row in gold instead of a missing row.
+- Styling: `.track-free-shipping` and `.order-invoice-totals .is-free-shipping`
+  added to `scripts/lib/css-original.css` and regenerated into `src/index.css`
+  with `npm run css:split`; the selector `span.track-free-shipping` is used so
+  it beats `.track-total-row > span:last-child`.
+- Tests: `test-notifications` gained `[2c]` (derived threshold, stored zero,
+  below-threshold charge, no-city omission); `test-order-outage` now expects
+  the named benefit at 2,500 instead of a dropped line; `test-free-shipping`
+  asserts the tracking/invoice markup and gold styling; `test-e2e` tracks a
+  free order (gold `Free shipping`) and a paid order (`65 EGP`, not gold).
+- Gates: `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 51 suites / 4,585 assertions /
+  0 failed (SQL suite actually ran, e2e included); `npm run build` →
+  `READY TO DEPLOY`; `npm run gate:production` → 0 problems. CI run
+  `46754731200` `completed/success`.
+- Deployment: tag `release-b5427fe-free-shipping-message`, message
+  `b5427fe: name free shipping in the confirmation message and tracking`,
+  100% version `055e4886-e4b7-436b-9762-97bdb9cdb3bb`. Live assets
+  `index-D9O9U-zc.css` / `index-DJDAUhij.js` are byte-identical (sha256) to the
+  local `build-production` artifact; the live CSS carries both gold rules and
+  the live JS carries the tracking/invoice copy. A `wrangler deploy --dry-run`
+  bundle from the same commit contains the threshold-guarded
+  `الشحن: مجاني` branch, so the Worker ships the new message.
+- Verification: all public routes → 200, unknown route → 404, bad-Origin
+  `POST /api/orders` → 403, `/api/orders?track=…` with a bogus token →
+  `{"found":false}`, `X-Robots-Tag` unchanged. Local e2e on the shipped bundle
+  at a 390px mobile viewport proves the gold `Free shipping` row and the paid
+  `65 EGP` row.
+- Rollback: this replaced `d5a2c40e-64ae-493e-8694-bff312635e7c`
+  (the §13.27 phone bag panel release):
+  `npx wrangler rollback d5a2c40e-64ae-493e-8694-bff312635e7c --config wrangler.production.toml`.
+- Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
+  unchanged.
