@@ -80,6 +80,8 @@ const cart = read('src/pages/CartPage.js');
 const drawer = read('src/components/shop/CartDrawer.js');
 const bar = read('src/components/shop/FreeShippingBar.js');
 const marquee = read('src/components/shop/FreeShippingMarquee.js');
+const css = read('src/index.css');
+const cssSource = read('scripts/lib/css-original.css');
 
 ok(/FreeShippingMarquee/.test(header) && /<FreeShippingMarquee \/>/.test(header),
   'the ticker lives in the header');
@@ -92,17 +94,22 @@ ok(/FREE_SHIPPING_THRESHOLD/.test(marquee),
   'the ticker reads the threshold instead of hard-coding 2,500');
 ok(/<span className="zashm-fs-brand-word">ZASHM<\/span>/.test(marquee),
   'each offer is followed by a ZASHM brand mark, not a generic star');
-ok(/\.zashm-fs-brand-word[\s\S]{0,220}?font-family: var\(--font-display\)/.test(marquee)
-  && /\.zashm-fs-brand-line::after/.test(marquee),
+ok(/\.zashm-fs-brand-word[\s\S]{0,220}?font-family: var\(--font-display\)/.test(css)
+  && /\.zashm-fs-brand-line::after/.test(css),
   'the brand break uses the display serif and diamond-tipped hairlines');
-ok(!/zashm-fs-star/.test(marquee), 'the old star separator is gone');
+ok(!/zashm-fs-star/.test(marquee) && !/zashm-fs-star/.test(css),
+  'the old star separator is gone');
 ok(/aria-hidden="true"/.test(marquee) && /className="sr-only"/.test(marquee),
   'the moving copies are decorative and one static sentence stays for screen readers');
-ok(/prefers-reduced-motion: reduce/.test(marquee) && /animation: none/.test(marquee),
+ok(!/<style[\s>]/.test(marquee) && !/<style[\s>]/.test(drawer),
+  'ticker and bag styles ship in the external sheet, not an inline <style> the CSP would block');
+ok(/\.zashm-fs-marquee \{/.test(cssSource) && /\.zashm-fs-marquee \{/.test(css),
+  'the ticker styles are in the checksummed CSS source and the generated sheet');
+ok(/prefers-reduced-motion: reduce/.test(css) && /animation: none/.test(css),
   'the ticker stops moving when reduced motion is requested');
-ok(/\.zashm-fs-group \.zashm-fs-brand \{ display: none; \}/.test(marquee),
+ok(/\.zashm-fs-group \.zashm-fs-brand \{ display: none; \}/.test(css),
   'the static fallback hides the decorative brand marks');
-ok(/@keyframes zashm-fs-scroll/.test(marquee) && /translate3d\(-50%/.test(marquee),
+ok(/@keyframes zashm-fs-scroll/.test(css) && /translate3d\(-50%/.test(css),
   'the ticker loops by exactly one duplicate group, without a seam');
 ok(!/FreeShippingBar/.test(product), 'product page no longer renders the bar');
 ok(/away from free shipping\.`/.test(product), 'the add-to-bag toast still reports how much is left to free shipping');

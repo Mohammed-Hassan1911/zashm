@@ -8025,6 +8025,141 @@ main, [role="main"] {
 
 .zashm-header-nav button.is-active::after { width: 62%; }
 
+/* ─── FREE-SHIPPING TICKER ──────────────────────────────────────────────────
+   A quiet gold hairline strip at the very top of the header. The two duplicate
+   groups make a seamless loop; the ZASHM wordmark breaks the offer rhythm. */
+.zashm-fs-marquee {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-top: 1px solid rgba(201, 168, 76, 0.16);
+  border-bottom: 1px solid rgba(201, 168, 76, 0.16);
+  background: linear-gradient(90deg, rgba(201, 168, 76, 0.10) 0%, rgba(201, 168, 76, 0.02) 26%, rgba(201, 168, 76, 0.02) 74%, rgba(201, 168, 76, 0.10) 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 6%, #000 94%, transparent 100%);
+}
+
+.zashm-fs-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  animation: zashm-fs-scroll 48s linear infinite;
+  will-change: transform;
+}
+
+.zashm-fs-marquee:hover .zashm-fs-track,
+.zashm-fs-marquee:focus-within .zashm-fs-track { animation-play-state: paused; }
+
+.zashm-fs-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  min-width: 100vw;
+  padding: 12px 0;
+}
+
+.zashm-fs-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+  font-family: var(--font-body);
+  font-size: clamp(9.5px, 0.78vw, 11px);
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+
+.zashm-fs-item strong {
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  color: var(--gold-2);
+}
+
+.zashm-fs-amount {
+  color: var(--text1);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2em;
+}
+
+.zashm-fs-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin: 0 clamp(16px, 2.2vw, 30px);
+}
+
+.zashm-fs-brand-line {
+  position: relative;
+  display: block;
+  width: 14px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(201, 168, 76, 0.55));
+}
+
+.zashm-fs-brand-line:last-child {
+  background: linear-gradient(90deg, rgba(201, 168, 76, 0.55), transparent);
+}
+
+.zashm-fs-brand-line::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border: 1px solid rgba(201, 168, 76, 0.55);
+  transform: rotate(45deg);
+}
+
+.zashm-fs-brand-line:first-child::after { right: -2px; }
+.zashm-fs-brand-line:last-child::after { left: -2px; }
+
+.zashm-fs-brand-word {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.34em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--gold-light);
+  padding-left: 0.34em;
+  text-shadow: 0 0 10px rgba(201, 168, 76, 0.18);
+}
+
+@keyframes zashm-fs-scroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+@media (max-width: 380px) {
+  .zashm-fs-item { letter-spacing: 0.18em; gap: 6px; }
+  .zashm-fs-item strong { letter-spacing: 0.2em; }
+  .zashm-fs-brand { gap: 6px; margin: 0 12px; }
+  .zashm-fs-brand-line { width: 10px; }
+  .zashm-fs-brand-word { font-size: 11px; letter-spacing: 0.26em; padding-left: 0.26em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zashm-fs-track {
+    animation: none;
+    width: 100%;
+    transform: none;
+  }
+  .zashm-fs-group {
+    min-width: 0;
+    width: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 11px 16px;
+  }
+  .zashm-fs-group[data-clone="true"] { display: none; }
+  .zashm-fs-group .zashm-fs-item:not(:first-child),
+  .zashm-fs-group .zashm-fs-brand { display: none; }
+}
+
 /* ─── SHOPPING BAG DRAWER ───────────────────────────────────────────────────
    The drawer is the shop's fitting room: the same smoked glass as the cards,
    a warm light from the top-right, a gold hairline and one bright total. Every
@@ -8373,14 +8508,36 @@ main, [role="main"] {
   margin-top: 22px;
 }
 
+@media (max-width: 768px) {
+  .cart-drawer-head { padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 14px; gap: 8px; }
+  .cart-drawer-head-icon { width: 32px; height: 32px; }
+  .cart-drawer-title { font-size: 18px; }
+  .cart-drawer-count { min-width: 20px; height: 20px; font-size: 10px; padding: 0 6px; }
+  .cart-drawer-body { padding: 12px 12px 14px; }
+  .cart-drawer-item { gap: 10px; margin-bottom: 10px; padding: 10px; }
+  .cart-drawer-info { gap: 6px; }
+  .cart-drawer-name { font-size: 13px; }
+  .cart-drawer-meta { font-size: 10px; margin-bottom: 4px; }
+  .cart-drawer-price { font-size: 13px; }
+  .cart-drawer-controls { gap: 4px; }
+  .cart-drawer-qty { flex: 0 0 auto; }
+  .cart-drawer-qty-btn, .cart-drawer-remove { flex: 0 0 44px; }
+  .cart-drawer-foot { padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
+  .cart-drawer-total-label { font-size: 11px; }
+  .cart-drawer-total-value { font-size: 20px; }
+  .cart-drawer-checkout, .cart-drawer-view { min-height: 44px; font-size: 11px; letter-spacing: 0.08em; }
+}
+
 @media (max-width: 420px) {
-  .cart-drawer-head { padding-left: 16px; padding-right: 16px; }
-  .cart-drawer-body { padding: 14px 14px 18px; }
-  .cart-drawer-foot { padding-left: 16px; padding-right: 16px; }
-  .cart-drawer-item { padding: 10px; gap: 10px; }
   .cart-drawer-thumb { width: 92px; min-height: 112px; }
-  .cart-drawer-name { font-size: 15px; }
-  .cart-drawer-total-value { font-size: 23px; }
+}
+
+@media (max-width: 380px) {
+  .cart-drawer { width: min(86vw, 340px) !important; }
+  .cart-drawer-body { padding: 8px 8px 10px; }
+  .cart-drawer-item { padding: 8px; gap: 8px; margin-bottom: 8px; }
+  .cart-drawer-name { font-size: 12px; }
+  .cart-drawer-price { font-size: 12px; }
 }
 
 @media (max-width: 360px) {

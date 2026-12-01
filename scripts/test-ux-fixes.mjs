@@ -1220,6 +1220,7 @@ try {
         'hero-dust-twinkle',
         'hero-scroll-cue-bob',
         'app-startup-spin',
+        'zashm-fs-scroll',
         'zshm-photo-shimmer',
       ]);
       assert.ok(names.every((name) => allowed.has(name)),
@@ -1375,8 +1376,9 @@ try {
         'hero-brand-twinkle',
         'hero-dust-twinkle',
         'hero-scroll-cue-bob',
+        'zashm-fs-scroll',
         'zshm-photo-shimmer',
-      ], 'the kept loops are the wordmark light, two tiny twinkles, the scroll chevron and two busy indicators');
+      ], 'the kept loops are the wordmark light, two tiny twinkles, the scroll chevron, the ticker and two busy indicators');
     });
 
     await step('no backdrop blur on phones where it would sample a moving page', () => {
@@ -1568,8 +1570,12 @@ try {
         'the panel keeps a strip of the storefront visible on a phone');
       assert.ok(!/bottom: 0,[\s\S]{0,120}?width: '100%'/.test(drawer),
         'the panel itself is no longer a full-screen page');
-      assert.ok(/\.cart-drawer-qty-btn, \.cart-drawer-remove \{ flex: 0 0 44px; \}/.test(drawer),
+      assert.ok(/\.cart-drawer-qty-btn, \.cart-drawer-remove \{ flex: 0 0 44px; \}/.test(css),
         'shrinking the phone bag never shrinks its touch controls');
+      assert.ok(/\.cart-drawer \{ width: min\(86vw, 340px\) !important; \}/.test(css),
+        'the 320px drawer override lives in the external sheet, not inline CSS');
+      assert.ok(!/<style[\s>]/.test(drawer),
+        'the drawer injects no inline <style> that the production CSP would block');
     });
 
     await step('bag photos are wider and show the whole piece without cropping', () => {
