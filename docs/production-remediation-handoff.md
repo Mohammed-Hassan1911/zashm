@@ -1226,7 +1226,7 @@ secret or Telegram token in the 36-file artifact.
   tightening, product-page bar removal) and `c1c2f04` (CSP-safe CSS delivery).
   Pushed `818eb86..e210c49` then `e210c49..c1c2f04` to `origin/main`.
 - Storefront result: a home-only marquee at the very top of the fixed header
-  repeats `FREE SHIPPING ON ORDERS OVER EGP 2,500` followed by a serif `ZASHM`
+  repeats `FREE SHIPPING ON ORDERS OVER 2,500 EGP` followed by a serif `ZASHM`
   mark framed by diamond-tipped gold hairlines. Two identical groups and a
   `-50%` translate make a seamless 48s loop; hover/focus pauses it and
   `prefers-reduced-motion` leaves one static line. The bag/checkout/mini-bag
@@ -1283,3 +1283,48 @@ secret or Telegram token in the 36-file artifact.
   or database change was made.
 - Status: **READY** for this code-only fix, with the temporary workers.dev URL
   and full HTTP-level noindex unchanged.
+
+### 13.24 Free shipping above the bag items (2026-12-01, owner-approved)
+
+- Approved scope (owner, 2026-12-01): move the free-shipping element in the bag
+  above the items instead of below them, then commit, push and deploy. Code
+  only — no `noindex` removal, indexing, domain/DNS/Route/Zone, secret/env,
+  SQL, Supabase setting or production data change was approved or made.
+- Commit: `6b6aef8` (`fix: move free shipping above bag items`), pushed to
+  `origin/main`. The bag page renders the compact bar as the first block inside
+  `.bag-lines` (above the item list, never inside `.bag-summary`); the mini-bag
+  drawer renders it between `.cart-drawer-head` and `.cart-drawer-body` (above
+  the items, not in the footer). Checkout is unchanged. The `EGP 2,500`
+  threshold is still server-authoritative in `api/_lib.js`; the bar remains
+  presentational only.
+- Tests: `scripts/test-free-shipping.mjs` gained two ordering regressions that
+  fail if the bar drifts back into the summary or the drawer footer.
+- Gates: CI run `46737981476` `completed/success`;
+  `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 51 suites / 4570 assertions / 0 failed
+  (SQL suite actually ran on a temporary PostgreSQL 17 cluster); focused
+  `test-free-shipping` 52/0 and `test-ux-fixes` 117/0; `npm run build` →
+  `READY TO DEPLOY`; `npm run gate:production` → 0 problems and deployable
+  artifact; `npm run verify:production` → 0 problems with the approved
+  temporary-origin flags; bundle scan → 0 inline `<style>`, 0
+  marker/placeholder hits; Wrangler dry-run clean with unchanged bindings.
+- Deployment: tag `release-6b6aef8-bag-shipping-top`, message
+  `6b6aef8: show free shipping above bag items`, 100% version
+  `657f451c-156f-4d84-a110-f1423847e03b`. Live hashes are
+  `index-D4fDwnLE.js` / `index-BAPPAaim.css` (CSS unchanged).
+- Verification: `GET / /shop /cart /checkout /admin /track /robots.txt
+  /sitemap.xml` → 200, unknown route → 404, bad-Origin `POST /api/orders` →
+  403, `X-Robots-Tag` and CSP unchanged. Local browser checks at 320/375/768/1440
+  found the bar above the first bag line with no horizontal overflow and no
+  console errors. Live production check after the deploy: `/cart` bar bottom
+  `318px` above the first item at `370px` and no bar in `.bag-summary`; the
+  opened mini-bag drawer bar bottom `151px` above the first item at `169px`,
+  not in the footer, 360px wide, no overflow, zero console errors.
+- Rollback: previous 100% version
+  `3cfd00be-36ec-4df6-b0d3-6f25b2fe43a2` (`release-c1c2f04-csp-css`) or the
+  pre-refinement
+  `7873fd13-0fe5-4824-adbd-cdac51e56508` (`release-94111f9-free-shipping`):
+  `npx wrangler rollback 3cfd00be-36ec-4df6-b0d3-6f25b2fe43a2 --config wrangler.production.toml`
+  or
+  `npx wrangler rollback 7873fd13-0fe5-4824-adbd-cdac51e56508 --config wrangler.production.toml`.
+- Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
+  unchanged.
