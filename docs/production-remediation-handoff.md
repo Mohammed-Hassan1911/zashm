@@ -1427,3 +1427,53 @@ secret or Telegram token in the 36-file artifact.
   `npx wrangler rollback b337e154-ec3f-4a26-8740-72fca6703cef --config wrangler.production.toml`.
 - Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
   unchanged.
+
+### 13.27 Phone bag panel: compact side sheet, bigger piece price (2026-12-01, owner-approved)
+
+- Owner clarification after §13.26: "the bag on the phone" is the side panel
+  that opens from the Bag button (the mini bag), not only the `/cart` page —
+  it still covered almost the whole screen and its piece price was 13px.
+- Scope: CSS only, phone rules (`@media (max-width: 768px)` and
+  `(max-width: 420px)`), generated from `scripts/lib/css-original.css`:
+  - `.cart-drawer { width: clamp(276px, 79vw, 330px) !important; }` replaces
+    the old `min(86vw, 340px)` ≤380px override, so the panel is 296px at
+    375px and 308px at 390px (was 322px / 320px) and a wider strip of the
+    storefront stays visible behind the scrim. The 276px floor leaves room
+    for the two 44px controls even at 320px.
+  - `.cart-drawer-price` 13px → 16px in the phone block (the ≤380px 12px
+    price override was removed so it does not shrink again on small phones).
+  - `.cart-drawer-thumb` 92x112 → 88x108 at ≤420px so the larger price and
+    the 44px quantity/remove buttons still fit one row inside the narrower
+    panel. At ≤360px the existing 72x92 frame is unchanged.
+  - The inline `width: min(82vw, 360px)` in `src/components/shop/CartDrawer.js`
+    is untouched and still governs desktop/tablet.
+- Files: `scripts/lib/css-original.css` + `scripts/lib/css-order.json`
+  checksum, regenerated into `src/index.css` with `npm run css:split`;
+  regression assertions in `scripts/test-free-shipping.mjs` and
+  `scripts/test-ux-fixes.mjs` updated for the new width/price/thumb values.
+- Gates: `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 51 suites / 4574 assertions /
+  0 failed (SQL suite actually ran, e2e included); `npm run build` →
+  `READY TO DEPLOY`; `npm run gate:production` → 0 problems. CI run
+  `46749954909` `completed/success`.
+- Deployment: tag `release-6465414-phone-drawer`, message
+  `6465414: shrink the phone bag drawer and enlarge its line price`, 100%
+  version `d5a2c40e-64ae-493e-8694-bff312635e7c`. Live assets are
+  `index-CZ0Fz39_.css` / `index-DXgy5A5c.js`, byte-identical to the local
+  `build-production` artifact that was measured.
+- Verification on the built artifact: 320/360/375/390/414 → panel 276/284/
+  296/308/327px, piece price 16px, thumbnail 88x117 (72x116 below 380px),
+  controls fit the info column at every width, 44px quantity button, no
+  drawer or document horizontal overflow. Live in headless Chrome on a 390px
+  mobile viewport (add-to-bag through the UI, then open the panel): panel
+  308px with 82px of storefront visible, price `1,300 EGP` at 16px, thumb
+  88x117, no overflow, no console errors; live `/cart` still 24px insets and
+  16px line price. HTTP: all public routes 200, unknown route 404,
+  bad-Origin `POST /api/orders` 403, `X-Robots-Tag` unchanged, served CSS
+  carries `cart-drawer{width:clamp(276px,79vw,330px)!important}`,
+  `cart-drawer-price{font-size:16px}` and
+  `cart-drawer-thumb{width:88px;min-height:108px}`.
+- Rollback: this replaced `1d06914f-40d6-48dd-822b-a2ab964f32b0`
+  (the §13.26 bag-page release):
+  `npx wrangler rollback 1d06914f-40d6-48dd-822b-a2ab964f32b0 --config wrangler.production.toml`.
+- Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
+  unchanged.
