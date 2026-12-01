@@ -148,6 +148,12 @@ ok((() => {
 ok(/FREE_SHIPPING_THRESHOLD/.test(bar) && /role="progressbar"/.test(bar) && /aria-live="polite"/.test(bar),
   'bar is a real progressbar with a polite live region');
 ok(/Math\.min\(99/.test(bar), 'a locked bar never reads as 100% before the threshold');
+ok(/@media \(max-width: 768px\) \{[\s\S]{0,500}?\.bag-shell \{ padding-left: 24px; padding-right: 24px; \}/.test(cssSource)
+  && /\.bag-line-price \{ font-size: 16px; margin-left: auto; \}/.test(cssSource),
+  'phones inset the bag a little more and the line price is bigger, right-aligned when it wraps');
+ok(/\.bag-shell \{ padding-left: 24px; padding-right: 24px; \}/.test(css)
+  && /\.bag-line-price \{ font-size: 16px; margin-left: auto; \}/.test(css),
+  'the phone bag rules reach the generated stylesheet');
 ok(/padding: tight \? '6px 9px' : compact \? '8px 10px' : '14px 16px'/.test(bar)
   && /fontSize: compact \? 9 : 11/.test(bar),
   'compact bar is visibly smaller than the page version');

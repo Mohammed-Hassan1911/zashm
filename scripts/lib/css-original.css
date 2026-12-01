@@ -9069,8 +9069,12 @@ main, [role="main"] {
 }
 
 @media (max-width: 768px) {
+  /* Phones: keep the bag off the screen edges by a little more than the
+     default 16px and let the line price read at the same weight as the
+     summary totals — it was 13px and the owner asked for bigger. */
+  .bag-shell { padding-left: 24px; padding-right: 24px; }
   .bag-line { grid-template-columns: 96px minmax(0, 1fr); }
-  .bag-line-price { font-size: 13px; }
+  .bag-line-price { font-size: 16px; margin-left: auto; }
   .home-promises-inner { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .home-promise { align-items: center; }
   .home-promise-copy { margin-top: 2px; }
