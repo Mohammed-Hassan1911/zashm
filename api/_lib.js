@@ -1856,11 +1856,11 @@ function safeLineText(value, maxChars) {
   return out;
 }
 
-/** "EGP 1,865" — one formatter everywhere so the amount is unambiguous. */
+/** "1,865 EGP" — one formatter everywhere so the amount is unambiguous. */
 function moneyEGP(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return '';
-  return `EGP ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n)}`;
+  return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n)} EGP`;
 }
 
 /** Order date/time in Cairo time, e.g. "05 Nov 2026, 2:15 PM". Falls back to
@@ -1900,7 +1900,7 @@ function orderDateText(createdAt, fallbackDate) {
   return dateOnly;
 }
 
-/** One line per item: "• Silk Abaya (M / Black) × 1 — EGP 1,300".
+/** One line per item: "• Silk Abaya (M / Black) × 1 — 1,300 EGP".
  * The price is the server-computed line total. Missing product data (a failed
  * database read) still produces a readable line instead of dropping the item. */
 function orderItemLines(items, limit = ORDER_ITEM_MAX) {
@@ -2041,7 +2041,7 @@ function buildOrderStatusMessage(order = {}, status) {
   return lines.join('\n');
 }
 
-/** One diff line for an edited item, e.g. "Silk Abaya (M / Black) × 2 — EGP 2,600". */
+/** One diff line for an edited item, e.g. "Silk Abaya (M / Black) × 2 — 2,600 EGP". */
 function orderEditLineText(line) {
   const variant = [line.size, line.color].filter(Boolean).join(' / ');
   const amount = line.price === null ? '' : ` — ${moneyEGP(line.price)}`;
@@ -2232,7 +2232,7 @@ function buildWhatsAppPrefillMessage(order = {}, trackingUrl) {
   const track = String(order.tracking_url || order.trackingUrl || trackingUrl || '').trim();
   const firstName = nameText.split(/\s+/)[0];
   const itemLines = orderItemLines(order.items, ORDER_ITEM_MAX);
-  const money = (v) => (Number.isFinite(Number(v)) ? `EGP ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Number(v))}` : '');
+  const money = (v) => (Number.isFinite(Number(v)) ? `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Number(v))} EGP` : '');
 
   const build = (opts) => {
     const lines = [];

@@ -357,7 +357,7 @@ export default function TrackOrder() {
                       {[item.size, item.color].filter(Boolean).join(' · ')} · Qty: {item.qty || item.quantity || 1}
                     </p>
                   </div>
-                  <p className="track-line-price">EGP {Number(item.price || 0).toLocaleString()}</p>
+                  <p className="track-line-price">{Number(item.price || 0).toLocaleString()} EGP</p>
                 </div>
               ))
             ) : (
@@ -369,27 +369,27 @@ export default function TrackOrder() {
               {Number(currentOrder.subtotal) > 0 && (
                 <div className="track-total-row">
                   <span>Subtotal</span>
-                  <span>EGP {Number(currentOrder.subtotal).toLocaleString()}</span>
+                  <span>{Number(currentOrder.subtotal).toLocaleString()} EGP</span>
                 </div>
               )}
 
               {Number(currentOrder.discount) > 0 && (
                 <div className="track-total-row track-discount">
                   <span>Discount applied</span>
-                  <span>-EGP {Number(currentOrder.discount).toLocaleString()}</span>
+                  <span>-{Number(currentOrder.discount).toLocaleString()} EGP</span>
                 </div>
               )}
 
               {shippingAmount > 0 && (
                 <div className="track-total-row">
                   <span>Shipping</span>
-                  <span>EGP {shippingAmount.toLocaleString()}</span>
+                  <span>{shippingAmount.toLocaleString()} EGP</span>
                 </div>
               )}
 
               <div className="track-grand-row">
                 <span>Total amount</span>
-                <strong>EGP {Number(currentOrder.total || currentOrder.subtotal || 0).toLocaleString()}</strong>
+                <strong>{Number(currentOrder.total || currentOrder.subtotal || 0).toLocaleString()} EGP</strong>
               </div>
             </div>
           </section>

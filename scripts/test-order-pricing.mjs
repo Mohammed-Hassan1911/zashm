@@ -695,7 +695,7 @@ console.log('\n[11] database failure: the order is accepted as pending, the owne
     ok(tg.includes('تعذر قراءة بيانات المنتجات'), 'reason is the product read');
     ok(tg.includes('منتج #1'), 'cart line survives without a product name');
     ok(tg.includes('❗ العميل شاف رسالة «استلمنا طلبك وسنتأكد منه قريبًا»'), 'owner is told the exact pending message the customer saw');
-    ok(tg.includes('• الإجمالي: EGP 265 (حسب العميل، غير مؤكد)'), 'client total is labelled unverified');
+    ok(tg.includes('• الإجمالي: 265 EGP (حسب العميل، غير مؤكد)'), 'client total is labelled unverified');
     ok(!tg.includes('رقم المحاولة'), 'no attempt id exists before the RPC');
     ok(!JSON.parse(notificationsTo('api.telegram.org')[0].init.body).parse_mode,
       'pending alert is plain text (no Markdown/link injection)');
@@ -739,7 +739,7 @@ console.log('\n[13] atomic_place_order failure keeps prices in the alert');
     eq(notificationsTo('api.telegram.org').length, 1, 'Telegram alert');
     const tg = telegramText();
     ok(tg.includes('Test Piece'), 'item name is included');
-    ok(tg.includes('• الإجمالي: EGP 265'), 'server total is included');
+    ok(tg.includes('• الإجمالي: 265 EGP'), 'server total is included');
     ok(!tg.includes('حسب العميل'), 'server-priced amounts are not labelled unverified');
     ok(tg.includes('تعذر حفظ الأوردر'), 'save reason is explicit');
     ok(tg.includes(`• رقم الطلب: ${r.body.order.id}`), 'the same order id is used for reconciliation');

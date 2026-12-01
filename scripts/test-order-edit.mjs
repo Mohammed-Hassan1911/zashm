@@ -670,15 +670,15 @@ console.log('\n[10] notification + legacy status PATCH');
   const sent = state.telegram[state.telegram.length - 1];
   const body = JSON.parse(sent.init.body);
 
-  ok(/• إضافة: Hat × 1 — EGP 150/.test(body.text),
+  ok(/• إضافة: Hat × 1 — 150 EGP/.test(body.text),
     'an added line shows the product, quantity and line price');
-  ok(/• الكمية: Tee \(M \/ Black\) × 2 — EGP 200 → × 3 — EGP 300/.test(body.text),
+  ok(/• الكمية: Tee \(M \/ Black\) × 2 — 200 EGP → × 3 — 300 EGP/.test(body.text),
     'a quantity change shows the product, size/colour and both line prices');
-  ok(/• الخصم: EGP 20 → EGP 45/.test(body.text),
+  ok(/• الخصم: 20 EGP → 45 EGP/.test(body.text),
     'the discount change is shown');
-  ok(/• الإجمالي قبل: EGP 245/.test(body.text), 'the total before the edit is shown');
-  ok(/• الإجمالي بعد: EGP 470/.test(body.text), 'the total after the edit is shown');
-  ok(/• الفرق: \+EGP 225/.test(body.text), 'the total difference is shown');
+  ok(/• الإجمالي قبل: 245 EGP/.test(body.text), 'the total before the edit is shown');
+  ok(/• الإجمالي بعد: 470 EGP/.test(body.text), 'the total after the edit is shown');
+  ok(/• الفرق: \+225 EGP/.test(body.text), 'the total difference is shown');
   ok(!/• المحافظة:/.test(body.text), 'unchanged customer fields are omitted');
 }
 {
@@ -692,13 +692,13 @@ console.log('\n[10] notification + legacy status PATCH');
   const sent = state.telegram[state.telegram.length - 1];
   const body = JSON.parse(sent.init.body);
 
-  ok(/• حذف: Tee \(M \/ Black\) × 2 — EGP 200/.test(body.text),
+  ok(/• حذف: Tee \(M \/ Black\) × 2 — 200 EGP/.test(body.text),
     'a removed line shows the product, size/colour and old line price');
-  ok(/• إضافة: Hat × 1 — EGP 150/.test(body.text), 'the replacement line is shown');
+  ok(/• إضافة: Hat × 1 — 150 EGP/.test(body.text), 'the replacement line is shown');
   ok(/• الكوبون: تم حذف SAVE10/.test(body.text), 'coupon removal is shown');
-  ok(/• الإجمالي قبل: EGP 245/.test(body.text), 'the old total is kept for comparison');
-  ok(/• الإجمالي بعد: EGP 215/.test(body.text), 'the new total is shown');
-  ok(/• الفرق: −EGP 30/.test(body.text), 'a negative difference is shown');
+  ok(/• الإجمالي قبل: 245 EGP/.test(body.text), 'the old total is kept for comparison');
+  ok(/• الإجمالي بعد: 215 EGP/.test(body.text), 'the new total is shown');
+  ok(/• الفرق: −30 EGP/.test(body.text), 'a negative difference is shown');
 }
 {
   seed();

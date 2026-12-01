@@ -252,7 +252,7 @@ export function CartPage() {
     try {
       const result = await applyDiscount(cleanCoupon);
       if (result.success) {
-        toast(`Code ${result.discount?.code ?? 'Code'} applied — ${(result.discount?.type ?? 'percentage') === 'percentage' ? (result.discount?.value ?? 0) + '% off' : 'EGP ' + (result.discount?.value ?? 0) + ' off'}!`, 'success');
+        toast(`Code ${result.discount?.code ?? 'Code'} applied — ${(result.discount?.type ?? 'percentage') === 'percentage' ? (result.discount?.value ?? 0) + '% off' : (result.discount?.value ?? 0) + ' EGP off'}!`, 'success');
       } else {
         setCouponError(result.error ?? 'Invalid code');
       }
@@ -360,7 +360,7 @@ export function CartPage() {
                           </button>
                         </div>
                         <span className="bag-line-price">
-                          EGP {(effectivePrice(item?.product) * (item?.qty ?? 0)).toLocaleString()}
+                          {(effectivePrice(item?.product) * (item?.qty ?? 0)).toLocaleString()} EGP
                         </span>
                       </div>
 
@@ -385,12 +385,12 @@ export function CartPage() {
               <div className="bag-totals">
                 <div className="bag-total-row">
                   <span>{'Subtotal'}</span>
-                  <span>EGP {subtotal.toLocaleString()}</span>
+                  <span>{subtotal.toLocaleString()} EGP</span>
                 </div>
                 <div className="bag-total-row">
                   <span>Discount{appliedDiscount ? ` (${appliedDiscount.code})` : ''}</span>
                   <span className={discountAmount > 0 ? 'is-discount' : 'is-muted'}>
-                    {discountAmount > 0 ? `-EGP ${discountAmount.toLocaleString()}` : 'EGP 0'}
+                    {discountAmount > 0 ? `-${discountAmount.toLocaleString()} EGP` : '0 EGP'}
                   </span>
                 </div>
                 <div className="bag-total-row">
@@ -448,7 +448,7 @@ export function CartPage() {
 
               <div className="bag-grand-total">
                 <span>{'Total'}</span>
-                <span className="bag-grand-value">EGP {total.toLocaleString()}</span>
+                <span className="bag-grand-value">{total.toLocaleString()} EGP</span>
               </div>
 
               <button className="gold-btn bag-checkout-btn" onClick={() => setPage('checkout')}>
@@ -536,7 +536,7 @@ export function CheckoutPage() {
     try {
       const result = await applyDiscount(cleanCoupon);
       if (result.success) {
-        toast(`${result.discount?.code ?? 'Code'} applied — ${(result.discount?.type ?? 'percentage') === 'percentage' ? (result.discount?.value ?? 0) + '% offer' : 'EGP ' + (result.discount?.value ?? 0) + ' off'}!`, 'success');
+        toast(`${result.discount?.code ?? 'Code'} applied — ${(result.discount?.type ?? 'percentage') === 'percentage' ? (result.discount?.value ?? 0) + '% offer' : (result.discount?.value ?? 0) + ' EGP off'}!`, 'success');
       } else {
         setCouponError(result.error ?? 'Invalid code');
       }
@@ -1010,7 +1010,7 @@ export function CheckoutPage() {
                       {[item.size, item.color, `Qty ${item.qty}`].filter(Boolean).join(' · ')}
                     </p>
                   </div>
-                  <span className="order-invoice-line-price">EGP {Number(item.price || 0).toLocaleString()}</span>
+                  <span className="order-invoice-line-price">{Number(item.price || 0).toLocaleString()} EGP</span>
                 </li>
               ))}
             </ul>
@@ -1018,23 +1018,23 @@ export function CheckoutPage() {
             <div className="order-invoice-totals">
               <div>
                 <span>{'Subtotal'}</span>
-                <span>EGP {Number(success.subtotal || 0).toLocaleString()}</span>
+                <span>{Number(success.subtotal || 0).toLocaleString()} EGP</span>
               </div>
               {Number(success.discount || 0) > 0 && (
                 <div className="is-credit">
                   <span>{'Discount'}</span>
-                  <span>− EGP {Number(success.discount).toLocaleString()}</span>
+                  <span>− {Number(success.discount).toLocaleString()} EGP</span>
                 </div>
               )}
               {Number(success.shippingCost || 0) > 0 && (
                 <div>
                   <span>{'Shipping'}</span>
-                  <span>EGP {Number(success.shippingCost).toLocaleString()}</span>
+                  <span>{Number(success.shippingCost).toLocaleString()} EGP</span>
                 </div>
               )}
               <div className="order-invoice-total-row">
                 <span>{success.pending ? 'Estimated total' : 'Total paid on delivery'}</span>
-                <strong>EGP {Number(success.total || 0).toLocaleString()}</strong>
+                <strong>{Number(success.total || 0).toLocaleString()} EGP</strong>
               </div>
             </div>
           </div>
@@ -1343,7 +1343,7 @@ export function CheckoutPage() {
                     </p>
                   </div>
                   <span className="checkout-item-price">
-                    EGP {(effectivePrice(item?.product) * (item?.qty ?? 0)).toLocaleString()}
+                    {(effectivePrice(item?.product) * (item?.qty ?? 0)).toLocaleString()} EGP
                   </span>
                 </li>
               ))}
@@ -1401,25 +1401,25 @@ export function CheckoutPage() {
               <FreeShippingBar subtotal={subtotal} variant="compact" style={{ marginBottom: 14 }} />
               <div className="checkout-total-row">
                 <span>{'Subtotal'}</span>
-                <span>EGP {(subtotal ?? 0).toLocaleString()}</span>
+                <span>{(subtotal ?? 0).toLocaleString()} EGP</span>
               </div>
               <div className="checkout-total-row">
                 <span>
                   Discount{appliedDiscount ? ` (${appliedDiscount.code})` : ''}
                 </span>
                 <span className={(discountAmount ?? 0) > 0 ? 'is-credit' : 'is-muted'}>
-                  {(discountAmount ?? 0) > 0 ? `-EGP ${(discountAmount ?? 0).toLocaleString()}` : 'EGP 0'}
+                  {(discountAmount ?? 0) > 0 ? `-${(discountAmount ?? 0).toLocaleString()} EGP` : '0 EGP'}
                 </span>
               </div>
               <div className="checkout-total-row">
                 <span>{'Shipping'}</span>
                 <span className={shippingCost === 0 ? 'is-muted' : undefined}>
-                  {!form.city ? 'Select city' : shippingCost === 0 ? 'Free' : `EGP ${shippingCost}`}
+                  {!form.city ? 'Select city' : shippingCost === 0 ? 'Free' : `${shippingCost} EGP`}
                 </span>
               </div>
               <div className="checkout-grand-row">
                 <span>{'Total'}</span>
-                <strong>EGP {(finalTotal ?? 0).toLocaleString()}</strong>
+                <strong>{(finalTotal ?? 0).toLocaleString()} EGP</strong>
               </div>
             </section>
 

@@ -4191,7 +4191,7 @@ main, [role="main"] {
   white-space: nowrap;
 }
 .product-price-currency {
-  margin-right: 7px;
+  margin-left: 7px;
   font-family: var(--font-body);
   font-size: 10px;
   font-weight: 600;

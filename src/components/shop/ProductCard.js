@@ -266,7 +266,7 @@ export default function ProductCard({ product, index = 0, priority = false }) {
               maxWidth: '100%',
             }}
           >
-            EGP {formatPrice(displayPrice)}
+            {formatPrice(displayPrice)} EGP
           </span>
 
           {discount !== null && discount > 0 && (
@@ -277,7 +277,7 @@ export default function ProductCard({ product, index = 0, priority = false }) {
                 overflowWrap: 'anywhere',
               }}
             >
-              EGP {formatPrice(Number(product?.price) || 0)}
+              {formatPrice(Number(product?.price) || 0)} EGP
             </span>
           )}
 

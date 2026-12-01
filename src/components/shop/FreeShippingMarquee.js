@@ -16,7 +16,7 @@ function Group({ clone = false }) {
           <span className="zashm-fs-item">
             <strong>Free shipping</strong>
             <span>on orders over</span>
-            <span className="zashm-fs-amount">EGP {THRESHOLD_LABEL}</span>
+            <span className="zashm-fs-amount">{THRESHOLD_LABEL} EGP</span>
           </span>
           {/* The brand mark is the rhythm breaker: a hairline, the serif
               wordmark, then another hairline. It reads as punctuation rather
@@ -45,7 +45,7 @@ export default function FreeShippingMarquee() {
   return (
     <section className="zashm-fs-marquee" aria-label="Free shipping offer">
       <p className="sr-only">
-        Free shipping on orders over EGP {THRESHOLD_LABEL}.
+        Free shipping on orders over {THRESHOLD_LABEL} EGP.
       </p>
 
       <div className="zashm-fs-track" aria-hidden="true">

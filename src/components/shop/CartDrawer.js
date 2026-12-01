@@ -217,7 +217,7 @@ export default function CartDrawer() {
                           <p className="cart-drawer-name">{item.product?.name || 'Product'}</p>
                           <p className="cart-drawer-meta">{itemVariationLabel(item)}</p>
                           <p className="cart-drawer-price">
-                            EGP {(effectivePrice(item.product) * (item.qty ?? 0)).toLocaleString()}
+                            {(effectivePrice(item.product) * (item.qty ?? 0)).toLocaleString()} EGP
                           </p>
                         </div>
 
@@ -265,7 +265,7 @@ export default function CartDrawer() {
                 )}
                 <div className="cart-drawer-total">
                   <span className="cart-drawer-total-label">Total</span>
-                  <span className="cart-drawer-total-value">EGP {total.toLocaleString()}</span>
+                  <span className="cart-drawer-total-value">{total.toLocaleString()} EGP</span>
                 </div>
                 <button className="gold-btn cart-drawer-checkout"
                   onClick={() => goToPage('checkout')}>

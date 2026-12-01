@@ -106,7 +106,7 @@ export function cartWhatsAppMessage(cart, total) {
 
   const amount = Number(total);
   if (Number.isFinite(amount) && amount > 0) {
-    lines.push('', `الإجمالي التقديري / Estimated total: EGP ${amount.toLocaleString('en-EG')}`);
+    lines.push('', `الإجمالي التقديري / Estimated total: ${amount.toLocaleString('en-EG')} EGP`);
   }
 
   lines.push('', 'من فضلك أكّدوا التوفر والشحن. / Please confirm availability and delivery.');

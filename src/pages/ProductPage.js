@@ -359,7 +359,7 @@ export default function ProductPage() {
       const remaining = Math.max(0, FREE_SHIPPING_THRESHOLD - (cartSubtotal() ?? 0));
       const shippingNote = remaining === 0
         ? ' Free shipping unlocked.'
-        : ` EGP ${remaining.toLocaleString('en-US')} away from free shipping.`;
+        : ` ${remaining.toLocaleString('en-US')} EGP away from free shipping.`;
       showToast(`${p.name ?? 'Product'} added to your bag!${shippingNote}`, 'success');
     } else {
       setStockModal({ open: true, message: result?.error || 'Requested quantity is not available.' });
@@ -510,12 +510,12 @@ export default function ProductPage() {
             <div className="product-detail-block" style={{ '--pp-i': 1 }}>
               <div className="product-price-row">
                 <span className="product-price">
-                  <span className="product-price-currency">{'EGP'}</span>
                   {effectivePrice(p).toLocaleString()}
+                  <span className="product-price-currency">{'EGP'}</span>
                 </span>
                 {discount !== null && (
                   <>
-                    <span className="product-price-was">EGP {regularPrice(p).toLocaleString()}</span>
+                    <span className="product-price-was">{regularPrice(p).toLocaleString()} EGP</span>
                     <span className="product-discount">-{discount}%</span>
                   </>
                 )}

@@ -281,7 +281,7 @@ export function renderProductHtml(template, product, { baseUrl = DEFAULT_BASE } 
   // The storefront is client-rendered; without JavaScript this is the whole
   // page, so it must still say what the product is and how to keep browsing.
   const priceLine = Number.isFinite(price) && price > 0
-    ? `<p style="margin:0 0 6px;color:#c9a84c;font-size:20px">EGP ${escapeHtml(price.toLocaleString('en-US'))}${inStock ? '' : ' — Sold out'}</p>`
+    ? `<p style="margin:0 0 6px;color:#c9a84c;font-size:20px">${escapeHtml(price.toLocaleString('en-US'))} EGP${inStock ? '' : ' — Sold out'}</p>`
     : '';
   const noscript = [
     '<noscript>',

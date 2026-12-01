@@ -450,7 +450,7 @@ export default function AdminApp() {
                               <span style={{ fontSize:12, fontWeight:600, color:'var(--gold)' }}>New Order</span>
                               <span style={{ fontSize:10, color:'var(--text3)' }}>{new Date(n.timestamp).toLocaleTimeString()}</span>
                             </div>
-                            <p style={{ fontSize:12, color:'var(--text2)' }}>{n.customer} — EGP {n.total?.toLocaleString()}</p>
+                            <p style={{ fontSize:12, color:'var(--text2)' }}>{n.customer} — {n.total?.toLocaleString()} EGP</p>
                             <p style={{ fontSize:11, color:'var(--text3)' }}>{n.orderId}</p>
                           </button>
                         ))}
@@ -1024,7 +1024,7 @@ function OrderEditModal({ order, products, onClose }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</p>
                   <p style={{ fontSize: 10, color: 'var(--text3)', marginTop: 2 }}>
-                    {item.size || '—'} / {item.color || '—'} · EGP {Number(item.unitPrice || 0).toLocaleString()}
+                    {item.size || '—'} / {item.color || '—'} · {Number(item.unitPrice || 0).toLocaleString()} EGP
                   </p>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1415,7 +1415,7 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                                 <span style={{ fontWeight:600, color:'var(--text1)' }}>• {item.name || item.title}</span>
                                 <span style={{ color:'var(--text3)', fontSize:10, fontWeight:500 }}>{specsStr}</span>
                                 <div style={{ color:'var(--text3)', fontSize:10, paddingLeft: 8, marginTop: 1 }}>
-                                  {item.qty} × EGP {(item.unitPrice || 0).toLocaleString()}
+                                  {item.qty} × {(item.unitPrice || 0).toLocaleString()} EGP
                                 </div>
                               </div>
                             );
@@ -1425,8 +1425,8 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                     </td>
 
                     <td style={{ padding:'11px 14px', verticalAlign: 'top', whiteSpace:'nowrap' }}>
-                      <p style={{ fontSize:12, fontWeight:600 }}>EGP {order.total?.toLocaleString()}</p>
-                      {order.discount > 0 && <p style={{ fontSize:10, color:'#27ae60', marginTop: 2 }}>-EGP {order.discount?.toLocaleString()}</p>}
+                      <p style={{ fontSize:12, fontWeight:600 }}>{order.total?.toLocaleString()} EGP</p>
+                      {order.discount > 0 && <p style={{ fontSize:10, color:'#27ae60', marginTop: 2 }}>-{order.discount?.toLocaleString()} EGP</p>}
                     </td>
                     <td style={{ padding:'11px 14px', verticalAlign: 'top' }}>
                       {canEdit ? (
@@ -1509,7 +1509,7 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                     </div>
                     <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginTop:4 }}>
                       <span style={{ fontSize:11, padding:'2px 6px', borderRadius:4, background:`${STATUS_COLORS[prevOrder.status]}12`, color:STATUS_COLORS[prevOrder.status], fontWeight:600 }}>{prevOrder.status}</span>
-                      <strong style={{ fontSize:12, color:'var(--text1)' }}>EGP {prevOrder.total?.toLocaleString()}</strong>
+                      <strong style={{ fontSize:12, color:'var(--text1)' }}>{prevOrder.total?.toLocaleString()} EGP</strong>
                     </div>
                   </div>
                 ))}
@@ -1675,7 +1675,7 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                         <p style={{ fontSize:12, fontWeight:500, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{item.name}</p>
                         <p style={{ fontSize:11, color:'var(--text3)' }}>{item.size} · {item.color} · Qty: {item.qty}</p>
                       </div>
-                      <p style={{ color:'var(--gold)', fontSize:12, fontWeight:600, flexShrink:0 }}>EGP {item.price?.toLocaleString()}</p>
+                      <p style={{ color:'var(--gold)', fontSize:12, fontWeight:600, flexShrink:0 }}>{item.price?.toLocaleString()} EGP</p>
                     </div>
                   ))}
                 </div>
@@ -1683,17 +1683,17 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                 <div style={{ background:'var(--bg3)', borderRadius:6, padding:14 }}>
                   <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
                     <span style={{ color:'var(--text3)', fontSize:12 }}>Subtotal</span>
-                    <span style={{ fontSize:12 }}>EGP {selected.subtotal?.toLocaleString()}</span>
+                    <span style={{ fontSize:12 }}>{selected.subtotal?.toLocaleString()} EGP</span>
                   </div>
                   {selected.discount > 0 && (
                     <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
                       <span style={{ color:'#27ae60', fontSize:12 }}>Discount ({selected.discountCode})</span>
-                      <span style={{ color:'#27ae60', fontSize:12 }}>-EGP {selected.discount?.toLocaleString()}</span>
+                      <span style={{ color:'#27ae60', fontSize:12 }}>-{selected.discount?.toLocaleString()} EGP</span>
                     </div>
                   )}
                   <div style={{ display:'flex', justifyContent:'space-between', borderTop:'1px solid var(--border)', paddingTop:8 }}>
                     <strong style={{ fontSize:13 }}>Total</strong>
-                    <strong style={{ color:'var(--gold)', fontFamily:'var(--font-display)', fontSize:16 }}>EGP {selected.total?.toLocaleString()}</strong>
+                    <strong style={{ color:'var(--gold)', fontFamily:'var(--font-display)', fontSize:16 }}>{selected.total?.toLocaleString()} EGP</strong>
                   </div>
                 </div>
 
@@ -2313,7 +2313,7 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
               <p style={{ fontSize:10, color:'var(--text3)', marginBottom:2, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{p.category}</p>
               <p style={{ fontSize:12, fontWeight:600, marginBottom:4, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{p.name}</p>
               <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap' }}>
-                <span style={{ color:'var(--gold)', fontSize:11, fontWeight:600 }}>EGP {effectivePrice(p).toLocaleString()}</span>
+                <span style={{ color:'var(--gold)', fontSize:11, fontWeight:600 }}>{effectivePrice(p).toLocaleString()} EGP</span>
                 <span style={{ fontSize:9, color: p.stock > 5 ? '#27ae60' : p.stock > 0 ? '#f39c12' : 'var(--red)', fontWeight:500 }}>Qty: {p.stock}</span>
               </div>
             </div>
@@ -2986,7 +2986,7 @@ function DiscountsPanel({ canEdit }) {
                 </div>
                 <div style={{ display:'flex', gap:6, alignItems:'center' }}>
                   <span style={{ background:'rgba(201,168,76,0.1)', color:'var(--gold)', padding:'4px 10px', borderRadius:4, fontSize:12, fontWeight:700 }}>
-                    {d.type === 'percentage' ? `${discountValue}% OFF` : `EGP ${discountValue}`}
+                    {d.type === 'percentage' ? `${discountValue}% OFF` : `${discountValue} EGP`}
                   </span>
                   {canEdit && (
                     <>
@@ -3014,8 +3014,8 @@ function DiscountsPanel({ canEdit }) {
                 <span style={{ display:'inline-flex', alignItems:'center', gap:4, color: exhausted ? 'var(--red-light)' : 'var(--text3)', fontSize:11 }}>
                   <Hash aria-hidden="true" size={11} /> {usageLimit === 0 ? 'No uses available (limit 0)' : `${currentUsage}/${usageLimit} used`}
                 </span>
-                {minOrderAmount > 0 && <span style={{ color:'var(--text3)', fontSize:11 }}>Min order: EGP {minOrderAmount}</span>}
-                {maxDiscount > 0 && <span style={{ color:'var(--text3)', fontSize:11 }}>Max discount: EGP {maxDiscount}</span>}
+                {minOrderAmount > 0 && <span style={{ color:'var(--text3)', fontSize:11 }}>Min order: {minOrderAmount} EGP</span>}
+                {maxDiscount > 0 && <span style={{ color:'var(--text3)', fontSize:11 }}>Max discount: {maxDiscount} EGP</span>}
               </div>
               <div style={{ marginTop:10, height:4, background:'var(--border)', borderRadius:3, overflow:'hidden' }}>
                 <motion.div initial={{ width:0 }} animate={{ width:`${pct}%` }} transition={{ delay:0.2, duration:0.8 }}

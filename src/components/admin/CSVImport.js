@@ -188,7 +188,7 @@ export default function CSVImport({ onClose }) {
                       <tr key={i} style={{ borderBottom: '1px solid var(--border)' }}>
                         <td style={{ padding: '6px 10px' }}>{p.name}</td>
                         <td style={{ padding: '6px 10px', color: 'var(--text3)' }}>{p.category}</td>
-                        <td style={{ padding: '6px 10px', color: 'var(--gold)' }}>EGP {p.price}</td>
+                        <td style={{ padding: '6px 10px', color: 'var(--gold)' }}>{p.price} EGP</td>
                         <td style={{ padding: '6px 10px' }}>{p.stock}</td>
                         <td style={{ padding: '6px 10px', color: 'var(--text3)' }}>{p.label}</td>
                       </tr>

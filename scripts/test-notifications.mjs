@@ -146,15 +146,15 @@ const EXPECTED_CUSTOMER_MESSAGE = [
   '• ملاحظات: Deliver after 8pm',
   '',
   '🛍️ المنتجات',
-  '• Silk Abaya (M / Black) × 1 — EGP 1,300',
-  '• Leather Belt (85 / Tan) × 2 — EGP 500',
+  '• Silk Abaya (M / Black) × 1 — 1,300 EGP',
+  '• Leather Belt (85 / Tan) × 2 — 500 EGP',
   '',
   '💰 ملخص الحساب',
-  '• المجموع الفرعي: EGP 1,800',
-  '• الشحن: EGP 65',
+  '• المجموع الفرعي: 1,800 EGP',
+  '• الشحن: 65 EGP',
   '• كود الخصم: EID_250',
-  '• قيمة الخصم: EGP 250',
-  '• الإجمالي: EGP 1,615',
+  '• قيمة الخصم: 250 EGP',
+  '• الإجمالي: 1,615 EGP',
   '',
   '🚚 تتبع الأوردر',
   TRACKING_URL,
@@ -234,7 +234,7 @@ try {
     ok(!minimal.includes('• الشحن:'), 'zero shipping is omitted');
     ok(minimal.includes('• المدينة: غير محدد'), 'missing city is explicit');
     ok(minimal.includes('لا توجد منتجات'), 'empty cart is explicit');
-    ok(minimal.includes('• الإجمالي: EGP 0'), 'zero total still renders');
+    ok(minimal.includes('• الإجمالي: 0 EGP'), 'zero total still renders');
     ok(!minimal.includes('رسوم الشحن'), 'no shipping payment request when shipping is not charged');
   });
 
@@ -244,14 +244,14 @@ try {
     ok(!cairo.includes('فودافون كاش'), 'no Vodafone Cash line');
     ok(!cairo.includes('المتبقي عند الاستلام'), 'no amount-due-on-delivery line');
     ok(!cairo.includes('رسوم الشحن'), 'no shipping-fee request');
-    ok(cairo.includes('• الشحن: EGP 65'), 'the shipping cost still appears in the summary');
+    ok(cairo.includes('• الشحن: 65 EGP'), 'the shipping cost still appears in the summary');
     ok(cairo.trimEnd().endsWith('وإحنا هنعدلها.'), 'the message ends on the edit offer');
 
     const aswan = buildOrderTelegramMessage({ ...ORDER, city: 'Aswan', shippingCost: undefined });
-    ok(aswan.includes('• الشحن: EGP 100'), 'remote governorate shipping is still summarised');
+    ok(aswan.includes('• الشحن: 100 EGP'), 'remote governorate shipping is still summarised');
 
     const stored = buildOrderTelegramMessage({ ...ORDER, city: 'Cairo', shippingCost: 120 });
-    ok(stored.includes('• الشحن: EGP 120'), 'the stored shipping cost is used when present');
+    ok(stored.includes('• الشحن: 120 EGP'), 'the stored shipping cost is used when present');
   });
 
   await section('[3] Telegram receives plain text plus an inline keyboard', async () => {
@@ -302,9 +302,9 @@ try {
         '• العميل: Fatima Ahmed',
         '• الحالة: تم الشحن',
         '🛍️ المنتجات',
-        '• Silk Abaya (M / Black) × 1 — EGP 1,300',
-        '• Leather Belt (85 / Tan) × 2 — EGP 500',
-        '• الإجمالي: EGP 1,615',
+        '• Silk Abaya (M / Black) × 1 — 1,300 EGP',
+        '• Leather Belt (85 / Tan) × 2 — 500 EGP',
+        '• الإجمالي: 1,615 EGP',
       ].join('\n'),
       'exact Shipped line'
     );
@@ -383,14 +383,14 @@ try {
     ok(lib.verifyTrackToken(ORDER.id, handoff.searchParams.get('tk')), 'hand-off URL carries a valid token');
     eq(handoff.searchParams.get('wa'), '1', 'hand-off URL requests the WhatsApp prefill');
     for (const pii of [ORDER.customer, ORDER.email, ORDER.address, ORDER.phone,
-      ORDER.notes, ORDER.city, 'Silk Abaya', 'EGP 1,615']) {
+      ORDER.notes, ORDER.city, 'Silk Abaya', '1,615 EGP']) {
       ok(!whatsapp.url.includes(pii), `wa hand-off URL omits ${pii}`);
       ok(!whatsapp.url.includes(encodeURIComponent(pii)), `wa hand-off URL omits encoded ${pii}`);
     }
 
     const fullMessage = buildOrderTelegramMessage(ORDER, TRACKING_URL);
     for (const pii of [ORDER.customer, ORDER.email, ORDER.phoneAlt, ORDER.address,
-      ORDER.notes, ORDER.city, 'Silk Abaya', 'EGP 1,615']) {
+      ORDER.notes, ORDER.city, 'Silk Abaya', '1,615 EGP']) {
       ok(fullMessage.includes(pii), `full WhatsApp prefill includes ${pii}`);
     }
     ok(fullMessage.includes(TRACKING_URL), 'full WhatsApp prefill carries the tracking link');
@@ -451,8 +451,8 @@ try {
     ok(body.text.includes('الاسم: Fatima Ahmed'), 'carries the customer name');
     ok(body.text.includes('الهاتف: 01012345678'), 'carries the phone');
     ok(body.text.includes('العنوان: 12 Nile Street'), 'carries the address');
-    ok(body.text.includes('• Silk Abaya (M / Black) × 1 — EGP 1,300'), 'carries the known items');
-    ok(body.text.includes('• الإجمالي: EGP 1,865'), 'carries the server total');
+    ok(body.text.includes('• Silk Abaya (M / Black) × 1 — 1,300 EGP'), 'carries the known items');
+    ok(body.text.includes('• الإجمالي: 1,865 EGP'), 'carries the server total');
     ok(!body.text.includes('حسب العميل'), 'server-priced amounts are not labelled unverified');
     ok(!body.text.includes('fetch failed'), 'no raw error leaks into Telegram');
     ok(calls[0].init.signal, 'the alert path is time-bounded');
@@ -474,9 +474,9 @@ try {
     );
     ok(degraded.includes('تعذر قراءة بيانات المنتجات'), 'reason is mapped to Arabic');
     ok(degraded.includes('• Jacket (M / Black) × 1'), 'client-reported name is used for the alert');
-    ok(degraded.includes('• المجموع الفرعي: EGP 2,565 (حسب العميل، غير مؤكد)'), 'client subtotal is labelled unverified');
-    ok(degraded.includes('• الإجمالي: EGP 2,565 (حسب العميل، غير مؤكد)'), 'client total is labelled unverified');
-    ok(!degraded.includes('EGP 0'), 'no zero placeholders in an outage alert');
+    ok(degraded.includes('• المجموع الفرعي: 2,565 EGP (حسب العميل، غير مؤكد)'), 'client subtotal is labelled unverified');
+    ok(degraded.includes('• الإجمالي: 2,565 EGP (حسب العميل، غير مؤكد)'), 'client total is labelled unverified');
+    ok(!degraded.includes(' 0 EGP'), 'no zero placeholders in an outage alert');
 
     const actions = buildPendingOrderActions(PENDING_ORDER);
     ok(Array.isArray(actions.inline_keyboard), 'actions build an inline keyboard');
@@ -583,13 +583,13 @@ try {
     ok(text.includes('الاسم: Old Name → New Name'), 'name change is explicit');
     ok(text.includes('الهاتف: 01000000000 → 01123456789'), 'phone change is explicit');
     ok(text.includes('العنوان: Old address → New address 123'), 'address change is explicit');
-    ok(text.includes('الكمية: Tee (M / Black) × 1 — EGP 100 → × 2 — EGP 200'),
+    ok(text.includes('الكمية: Tee (M / Black) × 1 — 100 EGP → × 2 — 200 EGP'),
       'quantity change keeps the size/colour and both line prices');
-    ok(text.includes('إضافة: Hat × 1 — EGP 150'),
+    ok(text.includes('إضافة: Hat × 1 — 150 EGP'),
       'added line keeps the quantity and line price');
-    ok(text.includes('الإجمالي قبل: EGP 165'), 'the old total is shown');
-    ok(text.includes('الإجمالي بعد: EGP 395'), 'the new total is shown');
-    ok(text.includes('الفرق: +EGP 230'), 'the difference is signed');
+    ok(text.includes('الإجمالي قبل: 165 EGP'), 'the old total is shown');
+    ok(text.includes('الإجمالي بعد: 395 EGP'), 'the new total is shown');
+    ok(text.includes('الفرق: +230 EGP'), 'the difference is signed');
     ok(text.includes('الكوبون: تمت إضافة SAVE10'), 'a newly added coupon is named');
     ok(!text.includes('السلام عليكم'), 'the customer greeting is never reused');
     ok(!text.includes('http'), 'no URL is placed in the copyable body');
@@ -599,10 +599,10 @@ try {
       items: [{ productId: 2, name: 'Hat', size: '', color: '', qty: 1, price: 150 }],
       subtotal: 150, discount: 0, discountCode: '', total: 215,
     });
-    ok(removed.includes('حذف: Tee (M / Black) × 2 — EGP 200'),
+    ok(removed.includes('حذف: Tee (M / Black) × 2 — 200 EGP'),
       'a removed line names the product, size and old price');
     ok(removed.includes('الكوبون: تم حذف SAVE10'), 'coupon removal is named');
-    ok(removed.includes('الفرق: −EGP 180'), 'a reduction is shown as a negative difference');
+    ok(removed.includes('الفرق: −180 EGP'), 'a reduction is shown as a negative difference');
 
     const noop = buildOrderEditMessage(before, { ...before });
     ok(noop.includes('لا توجد تغييرات'), 'a no-op edit says so instead of printing an empty block');

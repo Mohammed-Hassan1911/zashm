@@ -36,7 +36,7 @@ const THRESHOLD = 2500;
 
 console.log('[1] server rule (api/_lib.js)');
 const lib = require('../api/_lib.js');
-eq(lib.FREE_SHIPPING_THRESHOLD, THRESHOLD, 'server threshold is EGP 2,500');
+eq(lib.FREE_SHIPPING_THRESHOLD, THRESHOLD, 'server threshold is 2,500 EGP');
 eq(lib.getShippingCost('Cairo', THRESHOLD - 1), 65, 'Cairo just below the threshold pays 65');
 eq(lib.getShippingCost('Cairo', THRESHOLD), 0, 'Cairo at the threshold ships free');
 eq(lib.getShippingCost('Aswan', THRESHOLD - 1), 100, 'Aswan just below the threshold pays 100');
@@ -49,7 +49,7 @@ eq(lib.getShippingCost('Aswan'), 100, 'legacy remote call keeps the zone price')
 
 console.log('[2] client rule (src/lib/egyptCities.js)');
 const client = await import('../src/lib/egyptCities.js');
-eq(client.FREE_SHIPPING_THRESHOLD, THRESHOLD, 'client threshold is EGP 2,500');
+eq(client.FREE_SHIPPING_THRESHOLD, THRESHOLD, 'client threshold is 2,500 EGP');
 eq(client.getShippingCost('Cairo', THRESHOLD - 1), 65, 'client: Cairo below the threshold pays 65');
 eq(client.getShippingCost('Cairo', THRESHOLD), 0, 'client: Cairo at the threshold ships free');
 eq(client.getShippingCost('Matrouh', THRESHOLD - 1), 100, 'client: Matrouh below the threshold pays 100');

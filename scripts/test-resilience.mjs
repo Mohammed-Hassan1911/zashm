@@ -91,7 +91,7 @@ console.log('\n[4] WhatsApp hand-off');
   ok(message.includes('مقاس/Size M'), 'includes the size');
   ok(message.includes('Black'), 'includes the colour');
   ok(message.includes('×2'), 'includes the quantity');
-  ok(message.includes('EGP 4,800'), 'includes the estimated total');
+  ok(message.includes('4,800 EGP'), 'includes the estimated total');
   ok(message.includes('مرحبًا ZASHM'), 'is bilingual');
   eq(cartWhatsAppMessage(null, null).includes('مرحبًا ZASHM'), true, 'empty bag still builds a valid intro');
 }

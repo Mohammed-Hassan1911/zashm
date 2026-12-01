@@ -270,7 +270,7 @@ function monthShortLabel(key) {
 // ─── MARKETING / MISC HELPERS ────────────────────────────────────────────────
 
 export function fmtEGP(n) {
-  return `EGP ${Math.round(num(n)).toLocaleString('en-US')}`;
+  return `${Math.round(num(n)).toLocaleString('en-US')} EGP`;
 }
 
 export function compactEGP(n) {

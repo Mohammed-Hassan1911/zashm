@@ -593,7 +593,7 @@ try {
 
     const cart = read('src/pages/CartPage.js');
     await step('COD disclosure renders between the total and PLACE ORDER', () => {
-      const totalAt = cart.indexOf('EGP {(finalTotal');
+      const totalAt = cart.indexOf('{(finalTotal ?? 0).toLocaleString()} EGP');
       const codAt = cart.indexOf('Cash on Delivery');
       const placeAt = cart.indexOf('PLACE ORDER');
       assert.ok(totalAt >= 0 && codAt > totalAt && placeAt > codAt,

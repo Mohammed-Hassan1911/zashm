@@ -102,7 +102,7 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
           >
             {unlocked
               ? 'Free shipping unlocked'
-              : `EGP ${money(remaining)} away from free shipping`}
+              : `${money(remaining)} EGP away from free shipping`}
           </p>
           {!tight && (
             <p
@@ -116,8 +116,8 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
               {unlocked
                 ? (compact ? 'Ships on us, anywhere in Egypt.' : 'This order ships on us, anywhere in Egypt.')
                 : (compact
-                  ? `Orders over EGP ${THRESHOLD_LABEL} ship free.`
-                  : `Orders over EGP ${THRESHOLD_LABEL} ship free across Egypt.`)}
+                  ? `Orders over ${THRESHOLD_LABEL} EGP ship free.`
+                  : `Orders over ${THRESHOLD_LABEL} EGP ship free across Egypt.`)}
             </p>
           )}
         </div>
@@ -151,7 +151,7 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
         aria-valuetext={
           unlocked
             ? 'Free shipping unlocked'
-            : `EGP ${money(remaining)} away from free shipping`
+            : `${money(remaining)} EGP away from free shipping`
         }
         style={{
           position: 'relative',
