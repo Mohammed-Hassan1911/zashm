@@ -148,9 +148,11 @@ ok((() => {
 ok(/FREE_SHIPPING_THRESHOLD/.test(bar) && /role="progressbar"/.test(bar) && /aria-live="polite"/.test(bar),
   'bar is a real progressbar with a polite live region');
 ok(/Math\.min\(99/.test(bar), 'a locked bar never reads as 100% before the threshold');
-ok(/@media \(max-width: 768px\) \{[\s\S]{0,500}?\.bag-shell \{ padding-left: 24px; padding-right: 24px; \}/.test(cssSource)
-  && /\.bag-line-price \{ font-size: 16px; margin-left: auto; \}/.test(cssSource),
-  'phones inset the bag a little more and the line price is bigger, right-aligned when it wraps');
+ok(/@media \(max-width: 768px\) \{[\s\S]{0,700}?\.bag-shell \{ padding-left: 24px; padding-right: 24px; \}/.test(cssSource)
+  && /\.bag-line-price \{ font-size: 16px; margin-left: auto; \}/.test(cssSource)
+  && /\.bag-line-foot \{ gap: 8px; \}/.test(cssSource)
+  && /\.bag-qty span \{ min-width: 24px; \}/.test(cssSource),
+  'phones inset the bag a little more, enlarge the line price and keep it on the quantity row');
 ok(/\.bag-shell \{ padding-left: 24px; padding-right: 24px; \}/.test(css)
   && /\.bag-line-price \{ font-size: 16px; margin-left: auto; \}/.test(css),
   'the phone bag rules reach the generated stylesheet');

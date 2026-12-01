@@ -7087,6 +7087,8 @@ html {
 .bag-shell { padding-left: 24px; padding-right: 24px; }
 .bag-line { grid-template-columns: 96px minmax(0, 1fr); }
 .bag-line-price { font-size: 16px; margin-left: auto; }
+.bag-line-foot { gap: 8px; }
+.bag-qty span { min-width: 24px; }
 .home-promises-inner { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .home-promise { align-items: center; }
 .home-promise-copy { margin-top: 2px; }
