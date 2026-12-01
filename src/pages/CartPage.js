@@ -1026,10 +1026,14 @@ export function CheckoutPage() {
                   <span>− {Number(success.discount).toLocaleString()} EGP</span>
                 </div>
               )}
-              {Number(success.shippingCost || 0) > 0 && (
+              {Number(success.subtotal || 0) > 0 && (
                 <div>
                   <span>{'Shipping'}</span>
-                  <span>{Number(success.shippingCost).toLocaleString()} EGP</span>
+                  {Number(success.shippingCost || 0) > 0 ? (
+                    <span>{Number(success.shippingCost).toLocaleString()} EGP</span>
+                  ) : (
+                    <span className="is-free-shipping">{'Free shipping'}</span>
+                  )}
                 </div>
               )}
               <div className="order-invoice-total-row">

@@ -231,7 +231,7 @@ try {
     ok(!minimal.includes('كود الخصم'), 'no coupon line');
     ok(!minimal.includes('قيمة الخصم'), 'no discount line');
     ok(!minimal.includes('تتبع الأوردر'), 'no tracking block without a URL');
-    ok(!minimal.includes('• الشحن:'), 'zero shipping is omitted');
+    ok(!minimal.includes('• الشحن:'), 'zero shipping without a city or a real subtotal is omitted');
     ok(minimal.includes('• المدينة: غير محدد'), 'missing city is explicit');
     ok(minimal.includes('لا توجد منتجات'), 'empty cart is explicit');
     ok(minimal.includes('• الإجمالي: 0 EGP'), 'zero total still renders');
@@ -252,6 +252,34 @@ try {
 
     const stored = buildOrderTelegramMessage({ ...ORDER, city: 'Cairo', shippingCost: 120 });
     ok(stored.includes('• الشحن: 120 EGP'), 'the stored shipping cost is used when present');
+  });
+
+  await section('[2c] an order over the free-shipping threshold says shipping is free', async () => {
+    // 2,500 EGP is the threshold; city is required for a real order, so the
+    // free line is named instead of dropping the row from the summary.
+    const derived = buildOrderTelegramMessage({
+      ...ORDER, subtotal: 2500, shippingCost: undefined, total: 2250,
+    });
+    ok(derived.includes('• الشحن: مجاني'), 'the free-shipping benefit is named in the summary');
+    ok(!derived.includes('• الشحن: 0'), 'a zero amount is never printed as if it were a charge');
+    ok(derived.indexOf('• المجموع الفرعي:') < derived.indexOf('• الشحن: مجاني'),
+      'the free-shipping line stays inside the totals summary');
+
+    const stored = buildOrderTelegramMessage({
+      ...ORDER, subtotal: 3200, shippingCost: 0, total: 3200,
+    });
+    ok(stored.includes('• الشحن: مجاني'), 'a stored zero shipping cost is still named as free');
+
+    const below = buildOrderTelegramMessage({
+      ...ORDER, city: 'Cairo', subtotal: 2400, shippingCost: undefined, total: 2465,
+    });
+    ok(below.includes('• الشحن: 65 EGP'), 'below the threshold the real charge still appears');
+    ok(!below.includes('مجاني'), 'below the threshold nothing claims free shipping');
+
+    const noCity = buildOrderTelegramMessage({
+      ...ORDER, city: '', subtotal: 2500, shippingCost: 0, total: 2500,
+    });
+    ok(!noCity.includes('• الشحن:'), 'without a city no free-shipping promise is invented');
   });
 
   await section('[3] Telegram receives plain text plus an inline keyboard', async () => {

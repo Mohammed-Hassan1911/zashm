@@ -139,6 +139,11 @@ export default function TrackOrder() {
   const shippingAmount = currentOrder
     ? Math.max(0, (currentOrder.total || 0) - (currentOrder.subtotal || 0) + (currentOrder.discount || 0))
     : 0;
+  // The totals carry the truth: a real order with a city and a subtotal that
+  // shows no shipping amount reached the free-shipping threshold, so track it
+  // as a named benefit instead of hiding the row.
+  const hasShippingTotals = Boolean(currentOrder && currentOrder.city && Number(currentOrder.subtotal) > 0);
+  const freeShipping = hasShippingTotals && shippingAmount === 0;
 
   // Re-runs the exact same tokenised lookup; the effect already holds the id
   // and credential in state, so no new URL or storage write is needed.
@@ -380,10 +385,14 @@ export default function TrackOrder() {
                 </div>
               )}
 
-              {shippingAmount > 0 && (
+              {hasShippingTotals && (
                 <div className="track-total-row">
                   <span>Shipping</span>
-                  <span>{shippingAmount.toLocaleString()} EGP</span>
+                  {freeShipping ? (
+                    <span className="track-free-shipping">Free shipping</span>
+                  ) : (
+                    <span>{shippingAmount.toLocaleString()} EGP</span>
+                  )}
                 </div>
               )}
 

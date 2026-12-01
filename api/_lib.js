@@ -1981,7 +1981,15 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
 
   lines.push('💰 ملخص الحساب');
   lines.push(`• المجموع الفرعي: ${moneyEGP(subtotal)}${clientLabel}`);
-  if (Number.isFinite(shipping) && shipping > 0) lines.push(`• الشحن: ${moneyEGP(shipping)}`);
+  // Free shipping is a benefit the customer earned, so the summary names it
+  // instead of silently dropping the row. The threshold (subtotal >= 2,500)
+  // is what makes it free; a zero shipping figure on a smaller order (or one
+  // without a city) is not a promise, so it stays omitted as before.
+  if (Number.isFinite(shipping) && shipping > 0) {
+    lines.push(`• الشحن: ${moneyEGP(shipping)}`);
+  } else if (cityText && subtotal >= FREE_SHIPPING_THRESHOLD) {
+    lines.push('• الشحن: مجاني 🎉');
+  }
   if (discountCodeText) lines.push(`• كود الخصم: ${discountCodeText}`);
   if (discount > 0) lines.push(`• قيمة الخصم: ${moneyEGP(discount)}${clientLabel}`);
   lines.push(`• الإجمالي: ${moneyEGP(total)}${clientLabel}`);

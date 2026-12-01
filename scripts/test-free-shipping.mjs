@@ -78,6 +78,7 @@ const header = read('src/components/shop/Header.js');
 const product = read('src/pages/ProductPage.js');
 const cart = read('src/pages/CartPage.js');
 const drawer = read('src/components/shop/CartDrawer.js');
+const track = read('src/pages/TrackOrder.js');
 const bar = read('src/components/shop/FreeShippingBar.js');
 const marquee = read('src/components/shop/FreeShippingMarquee.js');
 const css = read('src/index.css');
@@ -163,6 +164,19 @@ ok(/@media \(max-width: 768px\) \{[\s\S]{0,400}?\.cart-drawer \{ width: clamp\(2
 ok(/\.cart-drawer \{ width: clamp\(276px, 79vw, 330px\) !important; \}/.test(css)
   && /\.cart-drawer-price \{ font-size: 16px; \}/.test(css),
   'the phone Shopping Bag rules reach the generated stylesheet');
+ok(/const freeShipping = hasShippingTotals && shippingAmount === 0;/.test(track)
+  && /\{hasShippingTotals && \(/.test(track)
+  && /<span className="track-free-shipping">Free shipping<\/span>/.test(track),
+  'the tracking page names free shipping instead of hiding the row');
+ok(/\.track-free-shipping,/.test(cssSource) && /color: var\(--gold\)/.test(cssSource.slice(cssSource.indexOf('.track-free-shipping,'), cssSource.indexOf('.track-free-shipping,') + 140)),
+  'the free-shipping line is styled as a benefit in the brand gold');
+ok(/\{Number\(success\.shippingCost \|\| 0\) > 0 \? \(/.test(cart)
+  && /<span className="is-free-shipping">\{'Free shipping'\}<\/span>/.test(cart),
+  'the order confirmation invoice names free shipping instead of hiding the row');
+ok(/\.order-invoice-totals \.is-free-shipping \{ color: var\(--gold\); font-weight: 600; \}/.test(cssSource),
+  'the confirmation free-shipping line is gold too');
+ok(/• الشحن: مجاني/.test(read('api/_lib.js')) && /FREE_SHIPPING_THRESHOLD/.test(read('api/_lib.js').slice(read('api/_lib.js').indexOf('• الشحن: مجاني') - 400, read('api/_lib.js').indexOf('• الشحن: مجاني'))),
+  'the Telegram confirmation names free shipping only when the order passed the threshold');
 ok(/padding: tight \? '6px 9px' : compact \? '8px 10px' : '14px 16px'/.test(bar)
   && /fontSize: compact \? 9 : 11/.test(bar),
   'compact bar is visibly smaller than the page version');

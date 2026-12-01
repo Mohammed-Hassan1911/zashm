@@ -240,9 +240,11 @@ console.log('\n[3] the alert carries the same order body a normal notification w
   ok(text.includes('اتصل قبل التسليم'), 'customer notes');
   ok(text.includes('• Jacket (M / Black) × 1 — 2,500 EGP'), 'product, size, colour, quantity and line total');
   ok(text.includes('• المجموع الفرعي: 2,500 EGP (حسب العميل، غير مؤكد)'), 'subtotal, labelled unverified');
-  // EGP 2,500 is the free-shipping threshold, so this order ships free and the
-  // alert honestly drops the shipping line instead of repeating the client's 65.
-  ok(!text.includes('• الشحن:'), 'shipping is waived at the 2,500 EGP free-shipping threshold');
+  // EGP 2,500 is the free-shipping threshold, so this order ships free and
+  // the alert names the benefit instead of hiding the row or repeating the
+  // client's 65.
+  ok(text.includes('• الشحن: مجاني'), 'free shipping is named at the 2,500 EGP threshold');
+  ok(!text.includes('• الشحن: 65'), 'the client shipping figure is not repeated when shipping is free');
   {
     const { buildOrderTelegramMessage } = require('../api/_lib.js');
     const belowThreshold = buildOrderTelegramMessage({

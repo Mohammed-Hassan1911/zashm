@@ -10026,6 +10026,7 @@ main, [role="main"] {
 }
 
 .order-invoice-totals .is-credit { color: #e0806b; }
+.order-invoice-totals .is-free-shipping { color: var(--gold); font-weight: 600; }
 
 .order-invoice-total-row {
   align-items: baseline;
@@ -10500,6 +10501,14 @@ main, [role="main"] {
 }
 
 .track-total-row > span:last-child { color: var(--text2); }
+
+/* Free shipping is an earned benefit, so it is named in gold — not hidden and
+   not confused with the rose-coloured discount line. */
+.track-free-shipping,
+.track-total-row > span.track-free-shipping {
+  color: var(--gold);
+  font-weight: 600;
+}
 
 /* The discount is a deduction, not a success state: rose, never green. */
 .track-discount,

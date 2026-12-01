@@ -75,6 +75,15 @@ const TRACK_ORDER = {
   total: 100,
 };
 
+// Same shape with a real charge, so the tracking summary must keep showing the
+// amount (only a zero charge is named as "Free shipping").
+const TRACK_ORDER_PAID = {
+  ...TRACK_ORDER,
+  id: 'ZSH-E2E-TRACK-PAID',
+  subtotal: 1800,
+  total: 1865,
+};
+
 const PRODUCTS = [
   {
     id: 'e2e-tee',
@@ -152,6 +161,13 @@ function startServer() {
             found: true,
             access: 'full',
             order: TRACK_ORDER,
+          }));
+        }
+        if (url.searchParams.get('track') === TRACK_ORDER_PAID.id) {
+          return send(200, 'application/json', JSON.stringify({
+            found: true,
+            access: 'full',
+            order: TRACK_ORDER_PAID,
           }));
         }
       }
@@ -748,6 +764,34 @@ try {
   eq(trackStyles[0].fg, 'rgb(243, 156, 18)', 'reached labels carry the same colour');
   eq(await evaluate(cdp, 'document.documentElement.scrollWidth <= innerWidth + 1'), true,
     'the tracking page has no horizontal overflow');
+
+  const shippingRow = await evaluate(cdp, `
+    (() => {
+      const row = Array.from(document.querySelectorAll('.track-total-row'))
+        .find((el) => /Shipping/.test(el.textContent));
+      if (!row) return null;
+      const value = row.lastElementChild;
+      return { text: row.textContent.replace(/\\s+/g, ' ').trim(), label: value.textContent.trim(), color: getComputedStyle(value).color };
+    })()
+  `);
+  eq(shippingRow && shippingRow.label, 'Free shipping',
+    'a free-shipping order names the benefit instead of hiding the row');
+  eq(shippingRow && shippingRow.color, 'rgb(201, 168, 76)',
+    'free shipping is shown in the brand gold, not muted as a missing charge');
+
+  await goto(cdp, `/track?track=${TRACK_ORDER_PAID.id}&tk=e2e-token`);
+  await waitFor(cdp, `Array.from(document.querySelectorAll('.track-total-row')).some((el) => /Shipping/.test(el.textContent))`, 'the paid shipping row');
+  const paidShippingRow = await evaluate(cdp, `
+    (() => {
+      const row = Array.from(document.querySelectorAll('.track-total-row'))
+        .find((el) => /Shipping/.test(el.textContent));
+      return row ? { text: row.textContent.replace(/\\s+/g, ' ').trim(), label: row.lastElementChild.textContent.trim(), color: getComputedStyle(row.lastElementChild).color } : null;
+    })()
+  `);
+  eq(paidShippingRow && paidShippingRow.label, '65 EGP',
+    'a charged shipping fee still shows its amount');
+  eq(paidShippingRow && paidShippingRow.color !== 'rgb(201, 168, 76)', true,
+    'a charged shipping fee is not painted as a free-shipping benefit');
 
   console.log('\n[8] unknown routes are real 404s');
   await goto(cdp, '/this-route-does-not-exist');
