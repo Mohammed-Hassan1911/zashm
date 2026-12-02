@@ -998,3 +998,27 @@ omits required columns); the owner approved and ran
 `support`, pinned `search_path`, clean grants and the single auth trigger intact.
 The owner confirmed the current counts are expected, so the SQL gate is complete. No secret value, production
 data, DNS, Vercel alias or Supabase setting was changed.
+
+## Real 404 for unknown products (2026-12-02)
+
+- `/product/<id>` now answers a real HTTP 404 for a confirmed miss, a
+  malformed id, or `/product/` itself, for shoppers and crawlers alike; the
+  body is the shipped `public/404.html` with `X-Robots-Tag: noindex` and the
+  normal CSP/security headers. Previously only crawler user agents were
+  verified and everyone else got a 200 SPA shell (a soft 404).
+- The check reads the build manifest `/prerendered-products.json` from
+  `env.ASSETS` first, so a live product costs no database round trip; anything
+  not in the manifest is resolved through the public `products_public` view.
+  Answers are cached per isolate (5 min positive / 1 min miss / 10 s unknown)
+  with one in-flight lookup per id.
+- Fail-open is deliberate: a missing Supabase binding, a timeout or a database
+  error leaves the request to the SPA, so an outage can never 404 a real
+  product. No service-role key, customer row or new query surface is involved —
+  only `products_public` with the public anon key, which the browser already
+  uses.
+- Stale-exists caveat: the manifest is fixed per deploy, so a product
+  deactivated after a build keeps its shell (200) until the next build. New
+  products are never 404'd.
+- Release and live evidence: see `docs/production-remediation-handoff.md`
+  §13.32 (Worker `aee1eab0-1187-41c0-b64e-9e9326be3d52`, rollback target
+  `53ca6443-0d13-438a-b171-29682a6adbdb`).

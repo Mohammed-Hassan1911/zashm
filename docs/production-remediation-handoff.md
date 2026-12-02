@@ -1761,3 +1761,79 @@ browser EXECUTE; last-admin + coupon-delete triggers enabled;
 secrets were read. This closes the "no DB access" blocker for RLS/grants/view/
 storage/functions/triggers. Still out of scope: live admin login and writes,
 Supabase backups, and an external uptime monitor.
+
+### 13.32 Real 404 for unknown products + a restyled mobile dock (2026-12-02, owner-approved)
+
+Owner instruction: fix item 1 from the final audit (unknown `/product/:id`
+URLs answered HTTP 200 with a “Product not found.” screen) and make the phone
+bottom navigation look more premium, with better label typography. No
+production SQL, no real order, no destructive test.
+
+- Real 404 (`src/lib/product-exists.cjs`, `src/lib/worker-runtime.mjs`,
+  `middleware.ts`): the existence check no longer runs only for crawler user
+  agents. Every `/product/<id>` request verifies the id, and a confirmed miss
+  (or a malformed id, or `/product/` itself) answers **404** with the shipped
+  `public/404.html`, `X-Robots-Tag: noindex` and the normal security headers.
+  The 404 decision is made before the SPA shell is served.
+- Fast path, then the database: `npm run build` writes
+  `/prerendered-products.json`; the Worker reads it from `env.ASSETS` (a
+  same-colo read) and confirms a product that shipped with the deploy without
+  a Supabase round trip. A miss — a product created after the build — asks
+  `products_public` instead of being 404'd. A missing/unreadable manifest only
+  disables the fast path.
+- Caching and fail-open: `createProductExistenceCache` keeps a positive answer
+  for 5 minutes, a confirmed miss for 1 minute, and an unknown answer for 10
+  seconds; it shares one in-flight promise per id so a cold burst cannot fan
+  out into one query per request, and the Worker shares one manifest read per
+  isolate. A missing binding, timeout (2.5 s on the Worker/middleware, 8 s
+  default in the helper) or database error returns `null`, which callers treat
+  as “let the request continue” — a Supabase outage can never 404 a real
+  product. `resetProductExistenceCache()` clears both maps for tests.
+- Known stale-exists window, unchanged in kind from before this release: the
+  manifest is static per deploy, so a product deactivated after a build keeps
+  serving its shell (200) until the next build drops the id. Newly added
+  products are always resolved through Supabase and are never 404'd.
+- Mobile dock (`scripts/lib/css-original.css` → `npm run css:split`): the
+  capsule is 348px max with a hairline gold crown, hairline dividers between
+  items that fade around the active item, a 10px/600/1.1px uppercase caption, a
+  13px gold under-rule plus a soft glow on the active item, and a brighter
+  travelling plate with a visible rim. Icons are 20px at 1.6 stroke weight.
+  Inactive labels use `--text2` at 82% opacity so they clear 4.5:1 on the smoked
+  glass (measured 4.65:1 on the lighter surface; the active gold label is
+  ~14.7:1) instead of the 3.5:1 the first pass produced. Items stay ≥48×54px
+  with the existing keyboard hiding, swipe, plate geometry, badges and
+  safe-area offsets; the dock is still hidden on `/admin` and above 768px.
+  Generator output: 1,501 atomic rules / 1,509 declarations (base 1,060).
+- Tests: `test-routing` [3b] covers positive/negative/unknown TTLs, the
+  in-flight dedupe and `clear()`; `test-cloudflare-worker` [10] covers shopper
+  and crawler 404s, the shipped 404 page, the manifest hit, the manifest miss
+  that reaches Supabase, one shared manifest read for concurrent cold views,
+  malformed ids, negative/positive caching and the outage fail-open;
+  `test-ux-fixes` asserts the new label typography and the opaque phone dock.
+- Gates: `npm test` → **52 suites / 4,728 assertions / 0 failed** (the SQL suite
+  ran on a temporary PostgreSQL 17 cluster); `npm run build` → `READY TO
+  DEPLOY`; production `build-production` with the workers.dev env pattern →
+  `gate:production` → `READY: 0 problem(s)`; `wrangler deploy --dry-run` clean;
+  `git diff --check` clean.
+
+Released 2026-12-02: commits `05253d7`, `dd042ef` on `origin/main`; Worker
+version `aee1eab0-1187-41c0-b64e-9e9326be3d52` (100%). Live verification
+(22/22 scripted checks + 49/49 Playwright dock checks at 320/375/414/768/1440):
+`/`, `/shop`, `/cart`, `/checkout`, `/wishlist`, `/track` → 200;
+`/product/1796085669542921` → 200; `/product/999999999`,
+`/product/not-a-number`, `/product/`, `/product/999999999/extra` and
+`/does-not-exist` → 404 serving the branded 404 page with `noindex` and the
+CSP; the same 404 for a Googlebot user agent; `/api/admin/orders` → 401;
+bogus `?track=` → `{"found":false}`; the live `index-BGPYUpk-.css`,
+`index-D71E5Y7H.js`, `vendor-icons-DkUf85pg.js`,
+`vendor-motion-pshD9z4O.js` and `vendor-react-B4YL4nqf.js` are sha256-identical
+to `build-production`; the live dock shows the 10px caption and the active gold
+rule. Immediately after deploy Cloudflare briefly served the previous version
+(`/product/not-a-number` 200 for a few seconds); every check passed on the
+re-run once the new version was consistent.
+
+Rollback target for this deploy is `53ca6443-0d13-438a-b171-29682a6adbdb`:
+`npx wrangler rollback 53ca6443-0d13-438a-b171-29682a6adbdb --config wrangler.production.toml`.
+Still out of scope/latent: Vercel middleware runtime was not exercised live (the
+Worker is the public origin), live admin writes, Supabase backups, external
+uptime monitoring, and the domain-cutover env changes.
