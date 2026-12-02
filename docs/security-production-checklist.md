@@ -1022,3 +1022,17 @@ data, DNS, Vercel alias or Supabase setting was changed.
 - Release and live evidence: see `docs/production-remediation-handoff.md`
   §13.32 (Worker `75128422-dc42-4cf1-b312-fc31de5fa133`, rollback target
   `aee1eab0-1187-41c0-b64e-9e9326be3d52`).
+
+## Slimmer free-shipping ticker (2026-12-02)
+
+- The home-only moving strip is now a 29px band (6px padding, 9.5–10.5px copy,
+  10.5px brand mark) instead of 43–44px, so the phone header is 90px rather
+  than 104px. It remains purely promotional: shipping is still computed from
+  `FREE_SHIPPING_THRESHOLD` on the server.
+- The seamless loop (two identical groups, 48s `-50%` drift), hover/focus
+  pause, one static screen-reader sentence, `aria-hidden` copies and the
+  reduced-motion fallback are unchanged.
+- Tests/gates and live evidence: `test-free-shipping` 66/0, full `npm test`
+  52/4,732/0, and `docs/production-remediation-handoff.md` §13.33 (Worker
+  `a4492a9b-a11c-4e1a-85f1-a80cac628574`, rollback target
+  `75128422-dc42-4cf1-b312-fc31de5fa133`).

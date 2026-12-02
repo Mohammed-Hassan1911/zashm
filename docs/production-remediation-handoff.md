@@ -1850,3 +1850,45 @@ inactive icons. The rollback target for the current version is
 Still out of scope/latent: Vercel middleware runtime was not exercised live (the
 Worker is the public origin), live admin writes, Supabase backups, external
 uptime monitoring, and the domain-cutover env changes.
+
+### 13.33 Slimmer moving free-shipping ticker (2026-12-02, owner-approved)
+
+Owner request: make the moving free-shipping strip smaller, then push and
+deploy. No production SQL, no real order, no destructive test.
+
+- CSS only (`scripts/lib/css-original.css` → `npm run css:split`): the ticker
+  band drops from 43–44px to **29.2px** with 6px vertical padding (was 12px),
+  copy from `clamp(10.5px, 0.78vw, 12px)` to `clamp(9.5px, 0.62vw, 10.5px)`,
+  tracking from 0.24em to 0.2em, the ZASHM mark from 12.5px to 10.5px, the
+  diamond-tipped hairlines from 14px/4px to 11px/3px, and the separators to
+  6px (5px at ≤380px). The homepage header therefore shrinks from 104px to
+  **90px** on a phone and from 115px to **100px** on desktop; the 60/70px nav
+  row is untouched.
+- Behaviour preserved: five copies per group, two identical groups wider than
+  the viewport (1,899–2,161px), the same 48s linear `-50%` loop with no seam,
+  hover/focus pause, the decorative `aria-hidden` copies plus one static
+  screen-reader sentence, and the reduced-motion fallback (now 7px/12px,
+  single centred line, no animation, clone hidden).
+- Tests: `test-free-shipping` [4] gained four regressions for the 6px band,
+  the smaller copy clamp, the 10.5px brand mark and the slimmed
+  reduced-motion fallback; the suite now passes 66/0.
+- Gates: `npm test` → **52 suites / 4,732 assertions / 0 failed** (temporary
+  PostgreSQL 17 SQL suite included); `npm run build` → `READY TO DEPLOY`;
+  production `build-production` with the workers.dev env pattern →
+  `gate:production` → `READY`; `wrangler deploy --dry-run` clean;
+  `git diff --check` clean. A Playwright pass at 320/375/414/768/1440 checked
+  height, font size, equal loop groups, viewport coverage, animation and
+  header height (35/35).
+
+Released 2026-12-02: commit `ee10a3f` on `origin/main`; Worker version
+`a4492a9b-a11c-4e1a-85f1-a80cac628574` (100%). Live assets
+`index-DZi7fPXW.css` and `index-CnCfGnsh.js` (plus the vendor bundles) are
+sha256-identical to `build-production`; the 22/22 scripted live checks still
+pass (home/shop/cart/checkout/wishlist/track 200, unknown product 404, API
+guards, CSP/robots), and the live ticker measures 29.2px at every width.
+Rollback target for this version is
+`75128422-dc42-4cf1-b312-fc31de5fa133`:
+`npx wrangler rollback 75128422-dc42-4cf1-b312-fc31de5fa133 --config wrangler.production.toml`.
+Still out of scope/latent: Vercel middleware runtime was not exercised live (the
+Worker is the public origin), live admin writes, Supabase backups, external
+uptime monitoring, and the domain-cutover env changes.
