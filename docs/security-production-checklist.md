@@ -411,6 +411,14 @@ idempotent (`ADD COLUMN IF NOT EXISTS` + guarded constraint) and never
 modifies an existing row. Rollback drops the column and forgets the paths; the
 files stay in the bucket and can be deleted manually.
 
+**Rejection cleanup (2026-12-02).** Rejecting a review now clears
+`product_reviews."photoPath"` and deletes the public Storage object in the same
+moderation request. The bucket is public, so a rejected unmoderated image must
+not stay downloadable forever. Re-approving a rejected review therefore does
+not restore its photo; the moderator can ask the customer to resubmit. A failed
+Storage delete is logged without the path and leaves only an orphan object,
+never a broken public page.
+
 The deployed code stays safe if the column is ever missing: the API probes it
 and answers `photosEnabled: false`, so the form keeps working without the
 picker and a submission that still carries a photo saves the review without it
@@ -706,7 +714,7 @@ appear.
 | SEC-07 | Mitigated | `/api/coupons/validate` still returns the discount value so the cart can show it. It is rate-limited (10/min/IP) and lockout-protected (5 failures/15 min per IP+code), and the server recomputes the discount at checkout. |
 | Public coupon metadata | Accepted | The endpoint reveals whether a code exists and its value. This is required for the cart UX and is bounded by the limits above. |
 | `/api/errors` | Accepted | Unauthenticated by design (the browser reports its own crashes). Served by `api/_errors.js` through an `api/auth` rewrite (Hobby 12-function cap). 30 reports/10 min/IP, 8 KB body cap, every field sanitised and truncated, one log line per report, one Telegram alert per distinct error (6/hour/instance, 30-min dedupe). No storage, no echo, no PII. |
-| Login budget | Hardened | `api/auth.js` keeps per-IP (20) and per-IP+email (5) budgets and adds per-account (12/15 min) so rotating IPs cannot brute-force one account. A successful login clears the IP+email and account budgets. |
+| Login budget | Hardened | `api/auth.js` keeps per-IP (20) and per-IP+email (5) budgets and adds per-account (12/15 min) so rotating IPs cannot brute-force one account. Owner decision 2026-12-02: exhausting the account budget is now a **hard 429 lock** plus one Telegram owner alert, not alert-only. A successful login clears the IP+email and account budgets. |
 
 ---
 
