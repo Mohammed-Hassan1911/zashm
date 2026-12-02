@@ -44,6 +44,32 @@ export const VERCEL_TELEMETRY_SHIMS = new Set([
   '/_vercel/speed-insights/script.js',
 ]);
 
+// The API helpers read process.env, while Workers deliver configuration on the
+// env binding. Copy only the string bindings the handlers actually read: a
+// blind copy would put every binding (including future secrets) into a
+// process-global map for the life of the isolate.
+export const WORKER_ENV_KEYS = new Set([
+  'ALLOWED_ORIGINS',
+  'PUBLIC_BASE_URL',
+  'REACT_APP_SUPABASE_ANON_KEY',
+  'REACT_APP_SUPABASE_URL',
+  'SESSION_SECRET',
+  'SITEMAP_ALLOWED_ORIGINS',
+  'SUPABASE_ANON_KEY',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_URL',
+  'TELEGRAM_BOT_TOKEN',
+  'TELEGRAM_CHAT_ID',
+  'TRACKING_TOKEN_TTL_HOURS',
+  'UPSTASH_REDIS_REST_TOKEN',
+  'UPSTASH_REDIS_REST_URL',
+  'VITE_SUPABASE_ANON_KEY',
+  'VITE_SUPABASE_URL',
+  'ZASHM_ENVIRONMENT',
+  'ZASHM_STOREFRONT_NOINDEX',
+  'ZASHM_TEMP_WORKERS_DEV',
+]);
+
 // Handlers cap bodies between 8 KB and 2 MB. A declared body larger than this
 // is rejected by readBody() before parsing, so it never needs to be buffered.
 export const MAX_BUFFERED_BODY_BYTES = 8 * 1024 * 1024;
@@ -504,10 +530,12 @@ export async function handleRequest(request, env, helpers = {}) {
   }
 
   // The API helpers read process.env, while Workers deliver configuration on
-  // the env binding. Copy the string bindings explicitly so the existing
-  // handlers see vars/secrets regardless of process.env compatibility flags.
+  // the env binding. Copy only the bindings the handlers use (see
+  // WORKER_ENV_KEYS) so secrets that are added later are not silently exposed
+  // through a process-global map.
   if (env) {
-    for (const [name, value] of Object.entries(env)) {
+    for (const name of WORKER_ENV_KEYS) {
+      const value = env[name];
       if (typeof value === 'string') process.env[name] = value;
     }
   }

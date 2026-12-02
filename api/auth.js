@@ -112,9 +112,12 @@ module.exports = async function handler(req, res) {
   // Server-side rate limiting (per IP+email and per IP) — cannot be reset by reloading the page.
   // The per-IP keys alone are weak against an attacker who rotates addresses
   // (mobile carriers and CGNAT make that trivial), so the account itself gets
-  // a budget shared across every IP. That budget is an OWNER ALERT, not a hard
-  // lock: a known email must never let a remote caller deny the real admin a
-  // 15-minute login window. Per-IP brute force still returns 429 as before.
+  // a budget shared across every IP. Owner decision 2026-12-02: that budget is
+  // now a HARD lock (429) as well as an owner alert, so a distributed attack
+  // cannot keep checking passwords. The trade-off is deliberate: an attacker
+  // can keep a known admin email blocked for the remainder of the 15-minute
+  // window, but cannot guess credentials, and the lock clears automatically.
+  // Per-IP limits stay in force, so one source is stopped even sooner.
   const emailKey = `login:${ip}:${email}`;
   const ipKey = `login:${ip}`;
   const accountKey = `login:acct:${email}`;
@@ -134,12 +137,13 @@ module.exports = async function handler(req, res) {
       // The email is already format-validated; bound it anyway so the alert
       // stays on one line if the validator is ever relaxed.
       const alertEmail = String(email).replace(/[\r\n]+/g, ' ').slice(0, 120);
-      console.warn('Distributed login attempts detected for an admin account; owner alerted');
+      console.warn('Distributed login attempts blocked for an admin account; owner alerted');
       void sendTelegramNotification(
-        `ZASHM security alert: distributed login attempts for ${alertEmail} from ${ip}. Per-IP limits are still enforced.`,
+        `ZASHM security alert: distributed login attempts for ${alertEmail} from ${ip}. The account is locked for the rest of the rate-limit window.`,
         { timeoutMs: 3000 }
       ).catch(() => {});
     }
+    return tooMany(res, accountCheck.resetIn);
   }
 
   try {

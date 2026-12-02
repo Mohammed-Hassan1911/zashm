@@ -45,6 +45,14 @@ function orderRev(order) {
   return Number.isInteger(n) && n >= 0 ? n : 0;
 }
 
+// The dashboard/analytics callers still fetch without `page`/`pageSize`, so
+// they need more than one page. They must not receive an unbounded order book:
+// a single stolen manager session would otherwise exfiltrate every customer
+// row in one response (owner decision 2026-12-02). 500 keeps the current
+// dashboard correct for launch while bounding the blast radius; real
+// server-side analytics aggregation is the follow-up once orders exceed it.
+const UNPAGED_ORDER_LIMIT = 500;
+
 // Explicit allow-list: the admin list must return every field the dashboard /
 // edit form / CSV export uses, but must never be a blanket `select('*')` that
 // silently exposes a future PII or internal column.
@@ -247,6 +255,10 @@ async function listOrders(req, res) {
     if (paging) {
       const offset = (page - 1) * pageSize;
       query = query.range(offset, offset + pageSize - 1);
+    } else {
+      // Unpaged callers (dashboard/analytics) need a bounded snapshot. Fetch one
+      // extra row so we can report truncation without a second count query.
+      query = query.limit(UNPAGED_ORDER_LIMIT + 1);
     }
     const { data, error } = await query;
     if (error) {
@@ -254,7 +266,13 @@ async function listOrders(req, res) {
       return json(res, 500, { error: 'Could not load orders' });
     }
     const support = String(session && session.role) === 'support';
-    const orders = (data || []).map((row) => {
+    let rows = data || [];
+    let truncated = false;
+    if (!paging && rows.length > UNPAGED_ORDER_LIMIT) {
+      truncated = true;
+      rows = rows.slice(0, UNPAGED_ORDER_LIMIT);
+    }
+    const orders = rows.map((row) => {
       const order = parseOrderRow(row);
       order.tracking_url = trackingUrlFor(row.id);
       return support ? maskSupportPii(order) : order;
@@ -264,6 +282,11 @@ async function listOrders(req, res) {
       body.success = true;
       body.count = total;
       body.pagination = paginationMeta(page, pageSize, total);
+    } else if (truncated) {
+      // Explicit signal: the caller got a safe bounded snapshot, not the whole
+      // order book. The dashboard should move to server-side aggregates once hit.
+      body.truncated = true;
+      body.limit = UNPAGED_ORDER_LIMIT;
     }
     return json(res, 200, body);
   } catch (err) {

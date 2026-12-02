@@ -4,9 +4,11 @@
  *   node scripts/test-admin-pagination.mjs
  *
  * The dashboard, 10s poll, analytics, unread badge and CSV export still need
- * complete snapshots, so BOTH endpoints must keep their legacy "no params →
- * every row" response. When `page`/`pageSize` are supplied, the response must
- * contain exactly one bounded page plus a total count and pager metadata.
+ * wide snapshots, so BOTH endpoints must keep their legacy "no params" list
+ * response — but the order list is now bounded (500 rows) instead of
+ * unbounded, and signals `truncated` when it hits the ceiling. When
+ * `page`/`pageSize` are supplied, the response must contain exactly one
+ * bounded page plus a total count and pager metadata.
  *
  * Drives the REAL handlers against a fake Supabase client that records
  * range()/head-count calls. Nothing here touches Supabase or production.
@@ -71,6 +73,7 @@ function makeQuery(table) {
     _filters: [],
     _orders: [],
     _range: null,
+    _limit: null,
     _head: false,
     select(_columns, options) {
       if (options && options.count) q._countRequested = true;
@@ -87,6 +90,7 @@ function makeQuery(table) {
       state.rangeCalls[table] = (state.rangeCalls[table] || 0) + 1;
       return q;
     },
+    limit(n) { q._limit = Number(n); return q; },
     maybeSingle() { return run().then((r) => ({ data: (r.data || [])[0] || null, error: r.error })); },
     single() { return run().then((r) => ({ data: (r.data || [])[0] || null, error: r.error })); },
     then(onOk, onErr) { return run().then(onOk, onErr); },
@@ -116,6 +120,7 @@ function makeQuery(table) {
       return { data: [], count: rows.length, error: null };
     }
     if (q._range) rows = rows.slice(q._range[0], q._range[1] + 1);
+    if (q._limit !== null) rows = rows.slice(0, q._limit);
     return { data: rows, error: null };
   }
 
@@ -280,6 +285,32 @@ console.log('\n[5] order legacy full-list response');
   eq(res.body.count, undefined, 'legacy orders response shape is unchanged');
   eq(state.rangeCalls.orders, 0, 'legacy order mode never calls range()');
   eq(state.countCalls.orders, 0, 'legacy order mode never issues a separate count query');
+}
+
+// ─── [5b] unpaged order list is bounded ──────────────────────────────────────
+console.log('\n[5b] unbounded order snapshot is capped');
+{
+  const original = state.orders;
+  state.orders = Array.from({ length: 501 }, (_, i) => ({
+    id: `ZSH-CAP-${String(i + 1).padStart(4, '0')}`,
+    customer: `Customer ${i + 1}`,
+    phone: '01000000000',
+    items: '[]',
+    timestamps: '{}',
+    date: '2026-01-01',
+    total: 100,
+    status: 'Pending',
+  }));
+  try {
+    const res = await call(ordersHandler);
+    eq(res.statusCode, 200, 'an oversized unpaged order list still succeeds');
+    eq(res.body.orders.length, 500, 'the response stops at the 500-row ceiling');
+    eq(res.body.truncated, true, 'the caller is told the snapshot was truncated');
+    eq(res.body.limit, 500, 'the ceiling is explicit in the response');
+    eq(res.body.pagination, undefined, 'truncation is not reported as paging');
+  } finally {
+    state.orders = original;
+  }
 }
 
 // ─── [6] count failures stay generic ────────────────────────────────────────

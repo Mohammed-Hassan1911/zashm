@@ -634,12 +634,13 @@ console.log('\n[12] no-store');
   eq(unauthorized.headers['cache-control'], 'no-store', 'error responses are not cacheable');
 }
 
-console.log('\n[13] distributed login attempts alert without locking the account');
+console.log('\n[13] distributed login attempts hard-lock the account and alert the owner');
 {
   // Per-IP keys are weak against an attacker who rotates addresses (mobile
   // carriers and CGNAT make that trivial), so the account also has a budget
-  // shared across every IP. That budget raises an owner alert; it must never
-  // become a remote 15-minute lock on a known admin email.
+  // shared across every IP. Owner decision 2026-12-02: that budget is a hard
+  // lock (429) AND an owner alert. It deliberately trades temporary account
+  // lockout for blocking distributed credential guessing.
   resetUsers([{ id: 1, name: 'Owner', email: 'owner@example.com', role: 'admin', passwordhash: adminHash }]);
   const target = 'bruteforce-target@example.com';
   const codes = [];
@@ -650,11 +651,13 @@ console.log('\n[13] distributed login attempts alert without locking the account
   ok(codes.every((code) => code === 401), '12 failures from 12 different IPs all stay 401');
 
   const afterBudget = await login(target, 'WrongPassword12', { 'cf-connecting-ip': '198.18.1.99' });
-  eq(afterBudget.status, 401, 'exhausting the shared budget does not hard-lock the account');
+  eq(afterBudget.status, 429, 'exhausting the shared budget hard-locks the account');
+  ok(Number(afterBudget.headers['retry-after']) > 0, 'the account lock carries Retry-After');
+  eq(afterBudget.body.rateLimited, true, 'the account lock is flagged as rate limiting');
   const alertKey = crypto.createHash('sha256').update(`login:alert:${target}`).digest('hex');
   ok(rateCounters.has(alertKey), 'one owner alert is armed for the account');
   const repeated = await login(target, 'WrongPassword12', { 'cf-connecting-ip': '198.18.1.98' });
-  eq(repeated.status, 401, 'further attempts still reach the normal credential check');
+  eq(repeated.status, 429, 'further attempts stay locked for the account window');
 
   // A single IP is still hard-limited, so brute force from one source is stopped.
   const singleIp = '198.18.1.200';
@@ -707,7 +710,9 @@ console.log('\n[13] distributed login attempts alert without locking the account
   ok(/rateLimitShared(?:Strict)?\(accountKey, 12, LOGIN_WINDOW_MS\)/.test(src), 'the account budget is 12 per window');
   ok(/resetRateLimitShared\(accountKey\)/.test(src), 'a successful login resets the account budget');
   ok(/login:alert:\$\{email\}/.test(src) && /sendTelegramNotification\(/.test(src),
-    'an exhausted account budget sends one owner alert instead of a hard lock');
+    'an exhausted account budget sends one owner alert');
+  ok(/The account is locked for the rest of the rate-limit window/.test(src),
+    'the owner alert explains the hard lock');
 }
 
 // ─── Atomic session revocation ───────────────────────────────────────────────

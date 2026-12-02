@@ -190,10 +190,14 @@ async function updateReview(req, res) {
 
   try {
     const sb = supabaseAdmin();
+    const photosEnabled = await reviewPhotosEnabled(sb);
 
+    const existingCols = photosEnabled
+      ? 'id, status, "publishedAt", "photoPath"'
+      : 'id, status, "publishedAt"';
     const { data: existing, error } = await sb
       .from('product_reviews')
-      .select('id, status, "publishedAt"')
+      .select(existingCols)
       .eq('id', id)
       .maybeSingle();
     if (error) throw error;
@@ -205,6 +209,13 @@ async function updateReview(req, res) {
         ? (existing.publishedAt || new Date().toISOString())
         : null,
     };
+    // Owner decision 2026-12-02: a rejected review loses its photo. The bucket
+    // is public, so an unmoderated image must not stay downloadable forever.
+    // Re-approving a rejected review therefore no longer restores its photo.
+    const rejectedPhotoPath = status === 'rejected' && existing.photoPath
+      ? String(existing.photoPath)
+      : '';
+    if (status === 'rejected' && photosEnabled) write.photoPath = null;
 
     const { data: fresh, error: updateError } = await sb
       .from('product_reviews')
@@ -213,6 +224,16 @@ async function updateReview(req, res) {
       .select('id, "productId", name, rating, comment, status, "createdAt", "publishedAt"')
       .maybeSingle();
     if (updateError) throw updateError;
+
+    if (rejectedPhotoPath) {
+      try {
+        await removeReviewPhoto(sb, rejectedPhotoPath);
+      } catch (removeError) {
+        // The review is already rejected; a failed object delete leaves only an
+        // orphan, never a broken public page. Log the code, not the path owner.
+        logReviewError('Rejected review photo cleanup failed:', removeError);
+      }
+    }
 
     return json(res, 200, { success: true, review: fresh });
   } catch (err) {

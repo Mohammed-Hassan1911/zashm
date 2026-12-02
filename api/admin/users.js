@@ -38,6 +38,10 @@ async function countAdmins(sb) {
 
 const LAST_ADMIN_MESSAGE = 'Cannot remove the last admin. Promote another admin first.';
 
+// Explicit allow-list instead of `select('*')`: the console never needs a
+// password hash or a future internal column in the browser payload.
+const USER_PUBLIC_COLUMNS = 'id, name, email, role, createdate, lastlogin';
+
 async function insertUserWithFallback(sb, baseRecord) {
   const attempts = [
     { ...baseRecord },
@@ -73,7 +77,7 @@ async function listUsers(req, res) {
 
   try {
     const sb = supabaseAdmin();
-    const { data, error } = await sb.from('users').select('*').order('createdate', { ascending: false });
+    const { data, error } = await sb.from('users').select(USER_PUBLIC_COLUMNS).order('createdate', { ascending: false });
     if (error) return json(res, 500, { error: 'Could not load users' });
     return json(res, 200, { users: (data || []).map(toPublicUser) });
   } catch (err) {
@@ -148,7 +152,7 @@ async function updateUser(req, res) {
 
   try {
     const sb = supabaseAdmin();
-    const { data: existing, error } = await sb.from('users').select('*').eq('id', id).maybeSingle();
+    const { data: existing, error } = await sb.from('users').select(USER_PUBLIC_COLUMNS).eq('id', id).maybeSingle();
     if (error) return json(res, 500, { error: 'Could not load user' });
     if (!existing) return json(res, 404, { error: 'User not found' });
 
@@ -193,7 +197,7 @@ async function updateUser(req, res) {
       console.warn('Session revocation skipped: session_version migration is not applied');
     }
 
-    const { data: fresh } = await sb.from('users').select('*').eq('id', id).maybeSingle();
+    const { data: fresh } = await sb.from('users').select(USER_PUBLIC_COLUMNS).eq('id', id).maybeSingle();
     return json(res, 200, { success: true, user: toPublicUser(fresh) });
   } catch (err) {
     safeLogError('User update failed', err);
@@ -228,7 +232,7 @@ async function deleteUser(req, res) {
 
   try {
     const sb = supabaseAdmin();
-    const { data: target, error } = await sb.from('users').select('*').eq('id', id).maybeSingle();
+    const { data: target, error } = await sb.from('users').select('id, role').eq('id', id).maybeSingle();
     if (error) return json(res, 500, { error: 'Could not load user' });
     if (!target) return json(res, 404, { error: 'User not found' });
 

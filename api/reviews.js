@@ -33,7 +33,7 @@ const {
   enforceMutationOrigin,
   readBody,
   clientIp,
-  rateLimitShared,
+  rateLimitSharedStrict,
   tooMany,
   supabaseAdmin,
   detectImageType,
@@ -266,7 +266,10 @@ async function submitReview(req, res) {
   if (!enforceMutationOrigin(req, res)) return;
 
   const ip = clientIp(req);
-  const check = await rateLimitShared(`reviewsubmit:${ip}`, RATE_MAX_ATTEMPTS, RATE_WINDOW_MS);
+  // Strict: a submission must fail closed while the shared limiter providers
+  // are unavailable instead of silently falling back to a per-instance bucket
+  // (owner decision 2026-12-02).
+  const check = await rateLimitSharedStrict(`reviewsubmit:${ip}`, RATE_MAX_ATTEMPTS, RATE_WINDOW_MS);
   if (!check.allowed) return tooMany(res, check.resetIn);
 
   let body;

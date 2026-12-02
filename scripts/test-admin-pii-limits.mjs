@@ -47,6 +47,8 @@ function makeQuery(table) {
     select() { return q; },
     eq(col, val) { q._filters.push([col, val]); return q; },
     order(col, opts) { q._order = { col, ascending: !(opts && opts.ascending === false) }; return q; },
+    limit() { return q; },
+    range() { return q; },
     maybeSingle() { return run().then((r) => ({ data: (r.data || [])[0] || null, error: r.error })); },
     single() { return run().then((r) => ({ data: (r.data || [])[0] || null, error: r.error })); },
     then(onOk, onErr) { return run().then(onOk, onErr); },

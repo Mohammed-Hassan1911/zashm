@@ -24,6 +24,14 @@ function logCouponError(action, err) {
   console.error(action, (err && err.code) || 'unknown');
 }
 
+// Explicit allow-list instead of `select('*')`: a coupon row has no secret
+// column today, but the console only needs these fields and a future internal
+// column must not leak by default.
+const COUPON_COLUMNS = [
+  'id', 'code', 'type', 'value', 'discountValue', 'active', 'description',
+  'startDate', 'endDate', 'usageLimit', 'usageCount', 'minOrderAmount', 'maxDiscount',
+].join(', ');
+
 // ─── GET /api/admin/coupons ──────────────────────────────────────────────────
 // The only way the console can list coupons. It requires a signed session with
 // discounts.read, so the coupon table never has to be readable with the anon key.
@@ -39,7 +47,7 @@ async function listCoupons(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const sb = supabaseAdmin();
-    const { data, error } = await sb.from('coupons').select('*');
+    const { data, error } = await sb.from('coupons').select(COUPON_COLUMNS);
     if (error) throw error;
     return json(res, 200, { discounts: Array.isArray(data) ? data : [] });
   } catch (err) {
@@ -132,7 +140,7 @@ async function updateCoupon(req, res) {
 
   try {
     const sb = supabaseAdmin();
-    const { data: existing, error } = await sb.from('coupons').select('*').eq('id', id).maybeSingle();
+    const { data: existing, error } = await sb.from('coupons').select(COUPON_COLUMNS).eq('id', id).maybeSingle();
     if (error) return json(res, 500, { error: 'Could not load discount' });
     if (!existing) return json(res, 404, { error: 'Discount not found' });
 
@@ -161,7 +169,7 @@ async function updateCoupon(req, res) {
     const { error: updErr } = await sb.from('coupons').update(write).eq('id', id);
     if (updErr) throw updErr;
 
-    const { data: fresh } = await sb.from('coupons').select('*').eq('id', id).maybeSingle();
+    const { data: fresh } = await sb.from('coupons').select(COUPON_COLUMNS).eq('id', id).maybeSingle();
     return json(res, 200, { success: true, discount: fresh });
   } catch (err) {
     logCouponError('Coupon update failed:', err);

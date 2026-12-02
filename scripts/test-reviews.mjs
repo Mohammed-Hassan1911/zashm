@@ -200,6 +200,10 @@ lib.rateLimitShared = async () => ({
   allowed: limiterAllowed,
   resetIn: limiterAllowed ? 0 : 42,
 });
+lib.rateLimitSharedStrict = async () => ({
+  allowed: limiterAllowed,
+  resetIn: limiterAllowed ? 0 : 42,
+});
 lib.requirePerm = async () => ({ id: 1, role: 'admin', permissions: ['reviews.read', 'reviews.write'] });
 const { resetReviewPhotoSupportCache } = lib;
 
@@ -490,12 +494,21 @@ console.log('\n[6] admin moderation + photos');
 
   const hide = await callAdmin('PATCH', { body: { id: 1, status: 'rejected' } });
   eq(hide.status, 200, 'a review can be hidden');
-  ok(state.storage.has(photoPath), 'hiding a review keeps its photo for a later re-approval');
+  ok(!state.storage.has(photoPath), 'hiding a review deletes its stored photo');
+  ok(state.storageRemoved.includes(photoPath), 'the rejected photo is removed through the storage API');
+  eq(state.reviews.find((r) => r.id === 1).photoPath, null, 'the rejected row no longer references a photo');
+
+  // Re-approving cannot restore the deleted object; the review simply has no
+  // photo. That is intentional: rejected images must not survive in a public
+  // bucket waiting for a later approval.
+  const reapprove = await callAdmin('PATCH', { body: { id: 1, status: 'approved' } });
+  eq(reapprove.status, 200, 'a rejected review can be approved again');
+  eq(reapprove.body.review.status, 'approved', 'the review returns to the public list');
+  eq(state.reviews.find((r) => r.id === 1).photoPath, null, 're-approval does not resurrect the photo');
 
   const del = await callAdmin('DELETE', { body: { id: 1 } });
   eq(del.status, 200, 'a review can be deleted');
-  ok(!state.storage.has(photoPath), 'deleting a review removes its stored photo');
-  ok(state.storageRemoved.includes(photoPath), 'the removal goes through the storage API');
+  eq(state.storageRemoved.length, 1, 'deleting a review without a photo makes no extra storage call');
   ok(!state.reviews.some((r) => r.id === 1), 'the row is gone from the table');
 
   const delPlain = await callAdmin('DELETE', { body: { id: 2 } });
@@ -538,7 +551,7 @@ console.log('\n[8] static wiring');
 
   ok(publicApi.includes("status: 'pending'"), 'public submissions are forced to pending');
   ok(publicApi.includes('website'), 'the honeypot field is read server-side');
-  ok(publicApi.includes('rateLimitShared'), 'public submissions are rate limited');
+  ok(publicApi.includes('rateLimitSharedStrict'), 'public submissions use the strict shared limiter');
 
   ok(adminApi.includes("requirePerm(req, res, 'reviews.read')"), 'listing requires reviews.read');
   ok(typeof require('../api/admin/reviews.js') === 'function', 'the moderation handler parses and loads');
