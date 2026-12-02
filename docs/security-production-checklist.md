@@ -1020,5 +1020,5 @@ data, DNS, Vercel alias or Supabase setting was changed.
   deactivated after a build keeps its shell (200) until the next build. New
   products are never 404'd.
 - Release and live evidence: see `docs/production-remediation-handoff.md`
-  §13.32 (Worker `aee1eab0-1187-41c0-b64e-9e9326be3d52`, rollback target
-  `53ca6443-0d13-438a-b171-29682a6adbdb`).
+  §13.32 (Worker `75128422-dc42-4cf1-b312-fc31de5fa133`, rollback target
+  `aee1eab0-1187-41c0-b64e-9e9326be3d52`).

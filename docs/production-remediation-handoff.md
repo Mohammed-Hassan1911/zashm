@@ -1794,16 +1794,18 @@ production SQL, no real order, no destructive test.
   serving its shell (200) until the next build drops the id. Newly added
   products are always resolved through Supabase and are never 404'd.
 - Mobile dock (`scripts/lib/css-original.css` → `npm run css:split`): the
-  capsule is 348px max with a hairline gold crown, hairline dividers between
-  items that fade around the active item, a 10px/600/1.1px uppercase caption, a
-  13px gold under-rule plus a soft glow on the active item, and a brighter
-  travelling plate with a visible rim. Icons are 20px at 1.6 stroke weight.
-  Inactive labels use `--text2` at 82% opacity so they clear 4.5:1 on the smoked
-  glass (measured 4.65:1 on the lighter surface; the active gold label is
-  ~14.7:1) instead of the 3.5:1 the first pass produced. Items stay ≥48×54px
-  with the existing keyboard hiding, swipe, plate geometry, badges and
-  safe-area offsets; the dock is still hidden on `/admin` and above 768px.
-  Generator output: 1,501 atomic rules / 1,509 declarations (base 1,060).
+  capsule is 292px max with a hairline gold crown, a faint gloss and no item
+  dividers, so it reads as one small piece of jewellery rather than a toolbar.
+  Items are 48px tall (≥44px touch target) with 18px icons at 1.5 stroke, and
+  the labels are the brand display serif (Cormorant Garamond) at 9.5px / 600 /
+  1.15px tracking in uppercase, with a 10px gold under-rule and a soft glow on
+  the active item. Inactive labels use `--text2` at 85% opacity so they clear
+  4.5:1 on the smoked glass (measured 4.91:1 on the lighter surface; the active
+  gold label and inactive icons measure 10.99:1) instead of the 3.5:1 the first
+  pass produced. The existing keyboard hiding, swipe, plate geometry, badges and
+  safe-area offsets are unchanged; the dock is still hidden on `/admin` and
+  above 768px. Generator output: 1,499 atomic rules / 1,507 declarations
+  (base 1,336).
 - Tests: `test-routing` [3b] covers positive/negative/unknown TTLs, the
   in-flight dedupe and `clear()`; `test-cloudflare-worker` [10] covers shopper
   and crawler 404s, the shipped 404 page, the manifest hit, the manifest miss
@@ -1832,8 +1834,19 @@ rule. Immediately after deploy Cloudflare briefly served the previous version
 (`/product/not-a-number` 200 for a few seconds); every check passed on the
 re-run once the new version was consistent.
 
-Rollback target for this deploy is `53ca6443-0d13-438a-b171-29682a6adbdb`:
-`npx wrangler rollback 53ca6443-0d13-438a-b171-29682a6adbdb --config wrangler.production.toml`.
+Rollback target for the original deploy was `53ca6443-0d13-438a-b171-29682a6adbdb`
+(`npx wrangler rollback 53ca6443-0d13-438a-b171-29682a6adbdb --config wrangler.production.toml`).
+
+Follow-up the same day (commit `7e7b0d5` on `origin/main`), after the owner
+asked for a smaller dock and finer label face: Worker version
+`75128422-dc42-4cf1-b312-fc31de5fa133` (100%). Live assets
+`index-BBYKDUnu.css` and `index-u7WG9KRW.js` (plus the vendor bundles) are
+sha256-identical to `build-production`; 22/22 scripted checks and 49/49
+Playwright dock checks passed again (320/375/414/768/1440), and the contrast
+probe measured 4.91:1 for inactive labels and 10.99:1 for the active label and
+inactive icons. The rollback target for the current version is
+`aee1eab0-1187-41c0-b64e-9e9326be3d52`:
+`npx wrangler rollback aee1eab0-1187-41c0-b64e-9e9326be3d52 --config wrangler.production.toml`.
 Still out of scope/latent: Vercel middleware runtime was not exercised live (the
 Worker is the public origin), live admin writes, Supabase backups, external
 uptime monitoring, and the domain-cutover env changes.
