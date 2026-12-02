@@ -1690,3 +1690,56 @@ secret or Telegram token in the 36-file artifact.
 - Rollback target for this deploy is `25d08278-14f9-4fdd-81de-6cd51cd11176`:
   `npx wrangler rollback 25d08278-14f9-4fdd-81de-6cd51cd11176 --config wrangler.production.toml`
   (that version carries the storefront split, not the reverted message copy).
+
+### 13.31 Launch hardening release: login lock, review photos, bounded orders (2026-12-02, owner-approved)
+
+Owner-approved follow-up to the pre-launch audit. Scope excluded catalogue
+data quality, inventory accuracy and domain acquisition. No production SQL,
+no real order, no destructive test.
+
+- `api/auth.js`: the per-account failed-login budget (12 failures / 15 min) is
+  now a **hard `429`** lock instead of alert-only; it still sends one Telegram
+  owner alert. Per-IP (20) and per-IP+email (5) budgets are unchanged, and a
+  successful login clears the IP+email and account budgets.
+- `api/admin/reviews.js`: rejecting a review clears `product_reviews."photoPath"`
+  and deletes the public Storage object. Re-approving a rejected review no
+  longer restores the photo; a failed delete logs without the path.
+- `api/reviews.js`: review submission uses `rateLimitSharedStrict`.
+- `api/admin/orders.js`: the unpaged (dashboard/analytics) response is bounded
+  to `UNPAGED_ORDER_LIMIT = 500` and returns `truncated` / `limit`; it fetches
+  501 rows to detect truncation. Paged callers are unchanged.
+- `api/admin/users.js`, `api/admin/coupons.js`, `api/auth.js`: explicit column
+  lists replace `select('*')` (no password hash or future internal column in a
+  payload). Optional-column fallbacks are preserved.
+- `src/lib/worker-runtime.mjs`: Worker env bindings are copied to
+  `process.env` through `WORKER_ENV_KEYS`, not every string binding.
+- `src/lib/seo.js`: an explicitly `noindex` page drops the public canonical; a
+  global temporary shell noindex keeps the product canonical.
+- Small mobile type raised in `scripts/lib/css-original.css` (buttons/labels/
+  eyebrows/card meta) and regenerated with `npm run css:split` (1,497 rules /
+  1,505 declarations).
+- `config/catalogue-snapshot.json` refreshed to the live catalogue: one product
+  `1796085669542921` (ZIP JACKET, 18 units), replacing deleted IDs.
+
+Gates: `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → **5,131 assertions / 0 failed**
+(SQL suite ran); `npm run build` → `READY TO DEPLOY`; `build-production` with
+`ZASHM_TEMP_WORKERS_DEV=1` / `ZASHM_STOREFRONT_NOINDEX=1` →
+`gate:production` `READY: 0 problem(s)` and `artifact:assert-deployable`
+`READY TO DEPLOY`.
+
+Released 2026-12-02: commits `81382a6`, `70cb188`, `108af5a` on `origin/main`;
+Worker version `53ca6443-0d13-438a-b171-29682a6adbdb` (100%).
+Live checks: `/`, `/shop`, `/product/1796085669542921`, `/cart`, `/checkout` →
+200; unknown path → 404; unauthenticated `/api/admin/orders` → 401; bogus
+`?track=` → `{"found":false}`; `X-Robots-Tag: noindex, nofollow, noarchive` and
+CSP unchanged; live `index-CiHKTm9g.js` / `index-fFxzl65H.css` /
+`ProductCard-sBe8qKek.js` byte-identical (sha256) to `build-production`;
+product canonical + JSON-LD and the sitemap list the live product only.
+
+Rollback target for this deploy is the prior message-copy version
+`3503280b-b758-4492-8852-bafaf6a64f3a`:
+`npx wrangler rollback 3503280b-b758-4492-8852-bafaf6a64f3a --config wrangler.production.toml`.
+Pre-domain launch still requires removing `ZASHM_STOREFRONT_NOINDEX` /
+`ZASHM_TEMP_WORKERS_DEV`, pointing `PUBLIC_BASE_URL`/`ALLOWED_ORIGINS` at the
+final domain, adding uptime monitoring, confirming Supabase backups, and one
+approved real test order.
