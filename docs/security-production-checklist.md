@@ -1048,3 +1048,17 @@ data, DNS, Vercel alias or Supabase setting was changed.
 - Release and live evidence: `docs/production-remediation-handoff.md` §13.34
   (Worker `bcff28c3-0655-4ff6-b524-b55d65b2c1b2`, rollback target
   `a4492a9b-a11c-4e1a-85f1-a80cac628574`).
+
+## Launch audit and decorative-icon hardening (2026-12-02)
+
+- A reusable `launch-audit` skill and three read-only probes now cover security,
+  functional journeys, responsive UI, accessibility, performance, SEO, load and
+  resilience (`scripts/audit/`). The full evidence sits in
+  `docs/launch-audit-2026-12-02.md`.
+- Decorative glyphs are `aria-hidden="true"`, so the AX tree no longer exposes
+  unnamed images; the desktop footer wordmark/links meet the 24px pointer-target
+  floor. `test-storefront-a11y-seo-fixes` section [7] guards both.
+- Gates and live evidence: `npm test` 52/4,746/0, live smoke 116/0, browser
+  matrix 572/0 with zero unnamed images; Worker
+  `36016640-0021-4531-9528-e5f8c31d137c`, rollback target
+  `bcff28c3-0655-4ff6-b524-b55d65b2c1b2`.

@@ -8,10 +8,10 @@ Supabase backup/restore, attach uptime + error alerting, and drop the staging
 `noindex` at domain cutover. See “Not verified” for what this environment could
 not prove.
 
-- Commit audited: `d9566d8` (working tree had the audit tooling only)
+- Commit audited: `f342dd2` (audit tooling in `5c2c0bb`)
 - Deployed origin: `https://zashm.za-shm.workers.dev`
-- Worker version: `bcff28c3-0655-4ff6-b524-b55d65b2c1b2` (100%)
-- Rollback: `npx wrangler rollback a4492a9b-a11c-4e1a-85f1-a80cac628574 --config wrangler.production.toml`
+- Worker version: `36016640-0021-4531-9528-e5f8c31d137c` (100%)
+- Rollback: `npx wrangler rollback bcff28c3-0655-4ff6-b524-b55d65b2c1b2 --config wrangler.production.toml`
 
 ## Method
 
@@ -21,10 +21,10 @@ not prove.
 | Build | `npm run build` | `READY TO DEPLOY` |
 | Production gate | `npm run gate:production` | `READY: 0 problem(s)` |
 | Edge smoke (live) | `BASE_URL=https://zashm.za-shm.workers.dev node scripts/audit/smoke.mjs` | 116 passed / 0 failed / 0 skipped |
-| Browser matrix | `VIEWPORTS=320,375,414,768,1024,1440 node scripts/audit/browser.mjs` | 572 passed / 0 failed / 139 warnings |
+| Browser matrix | `VIEWPORTS=320,375,414,768,1024,1440 node scripts/audit/browser.mjs` | 572 passed / 0 failed / 87 warnings |
 | Load (10 × 15s) | `CONCURRENCY=10 DURATION=15 node scripts/audit/load.mjs` | 651 req · 41.2 rps · p95 412ms · 0 errors |
 | Load (50 × 8s) | `CONCURRENCY=50 DURATION=8 node scripts/audit/load.mjs` | 773 req · ~96 rps · p95 1,161ms · 0 errors |
-| Artifact parity | sha256 vs `build-production` | `index-qdT60OEe.js`, `index-DZi7fPXW.css`, vendor bundles identical |
+| Artifact parity | sha256 vs `build-production` | `index-gfPdvkw9.js`, `index-MZEMvcNF.css`, vendor bundles identical |
 
 ## What passed
 
@@ -69,28 +69,27 @@ Verification: re-run `scripts/audit/load.mjs` and the browser matrix after the
 domain cutover.
 Approval: not required (operational).
 
-### [Low] Decorative header icon is exposed as an unnamed image
+### [Low] Decorative icons are exposed as unnamed images — **fixed**
 
-Location: `.zashm-header-search > svg` (button has `aria-label="Search products"`)
-Evidence: `Accessibility.getFullAXTree` lists one `image` node with an empty
-name on the home page.
-Impact: screen readers may announce a nameless “image” inside an already
-labelled button.
-Fix: add `aria-hidden="true"` to the lucide icon in that button (and the same
-pattern elsewhere).
-Verification: re-run the AX pass in `scripts/audit/browser.mjs`.
-Approval: required before editing UI.
+Location: header search/wishlist/bag, empty bag/wishlist illustrations, shop
+filter, product wishlist, admin credential icons.
+Evidence: `Accessibility.getFullAXTree` listed unnamed `image` nodes on every
+route.
+Fix: `aria-hidden="true"` on each decorative glyph (`f342dd2`); the controls
+keep their `aria-label`/text.
+Verification: the full browser matrix now reports **0 unnamed images** (572
+passed / 0 failed / 87 warnings), and the new section [7] of
+`test-storefront-a11y-seo-fixes` guards the attributes (79/0).
 
-### [Low] Desktop footer targets rely on the WCAG 2.5.8 spacing exception
+### [Low] Desktop footer targets sat under the 24px floor — **fixed**
 
 Location: `.footer-wordmark` (23px tall), `.footer-link` (18.2px tall, 10px gap)
-Evidence: measured at 1024/1440px; 24px circles centred on adjacent targets do
-not intersect (28.2px centre distance), so SC 2.5.8 passes via the spacing
-exception. Phone widths already give the links a 44px target.
-Impact: none today; a future layout that tightens the 10px gap would fail.
-Fix (optional hardening): `min-height: 24px` or 4px vertical padding.
-Verification: browser matrix sub-24px check.
-Approval: required before editing UI.
+Evidence: measured at 1024/1440px; the spacing exception applied, but the
+targets themselves were under SC 2.5.8's 24px floor.
+Fix: `min-height: 24px` on both (`f342dd2`); the drawn underline stays centred
+on the text and the phone 44px targets are unchanged.
+Verification: measured 24px at 1024/1440 and covered by section [7] of the a11y
+suite (79/0).
 
 ### [Info] Staging origin is globally `noindex`
 
@@ -109,7 +108,16 @@ Supabase redirect URLs.
 - Payment-provider webhooks (the storefront is cash-on-delivery today).
 - Real-device Safari/Firefox rendering (Chrome DevTools emulation only).
 
-## Tooling installed
+## Fixes released
+
+Both Low findings are fixed in `f342dd2`, deployed as Worker
+`36016640-0021-4531-9528-e5f8c31d137c`. Full gates after the fix:
+`npm test` 52 suites / 4,746 assertions / 0 failed, `npm run build` and
+`gate:production` READY, `wrangler deploy --dry-run` clean, live HTML/JS/CSS
+sha256-identical to `build-production`, live smoke 116/0, live browser matrix
+572/0 (0 unnamed images).
+
+## Tooling installed (commit `5c2c0bb`)
 
 - Skill: `.opencode/skills/launch-audit/` (`SKILL.md`, `AUDIT-MATRIX.md`,
   `LOAD-AND-RESILIENCE.md`, `REPORT-TEMPLATE.md`).

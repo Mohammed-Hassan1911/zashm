@@ -1924,3 +1924,47 @@ Released 2026-12-02: commit `d9566d8` on `origin/main`; Worker version
 tap/Escape at 1280px. Rollback target for this version is
 `a4492a9b-a11c-4e1a-85f1-a80cac628574`:
 `npx wrangler rollback a4492a9b-a11c-4e1a-85f1-a80cac628574 --config wrangler.production.toml`.
+
+### 13.35 Launch audit and its two accessibility fixes (2026-12-02, owner-approved)
+
+Owner request: install skills for a complete pre-launch test of UI/UX,
+frontend, backend, security, performance and resilience, then fix the two Low
+findings and commit/push/deploy.
+
+- Tooling (`5c2c0bb`): `.opencode/skills/launch-audit/` (skill + coverage
+  matrix + load/resilience runbook + report template) and
+  `scripts/audit/{smoke,load,browser}.mjs` plus `lib/cdp.mjs`. No dependency was
+  added: the browser pass uses Node 22's global WebSocket and an installed
+  Chrome/Chromium; the load probe uses `node:http(s)` and refuses non-localhost
+  targets unless `ALLOW_REMOTE=1`. npm: `audit:smoke`, `audit:browser`,
+  `audit:load`, `audit:launch`. The full report is
+  `docs/launch-audit-2026-12-02.md`.
+- Fix (`f342dd2`): decorative glyphs carry `aria-hidden="true"` (header
+  search/wishlist/bag, empty bag and wishlist illustrations, shop filter,
+  product wishlist, admin credential icons). The desktop footer wordmark and
+  links gain `min-height: 24px` for WCAG 2.2 SC 2.5.8; the drawn underline stays
+  centred and phone targets stay 44px. CSS regenerated with `npm run css:split`.
+- Regression coverage: `test-storefront-a11y-seo-fixes` section [7] (12 new
+  assertions, suite 79/0) and the header `aria-hidden` count in
+  `test-final-hardening` (338/0).
+- Gates: `npm test` → **52 suites / 4,746 assertions / 0 failed** (temporary
+  PostgreSQL 17 SQL suite included); `npm run build` → `READY TO DEPLOY`;
+  production `build-production` with the workers.dev env pattern →
+  `gate:production` → `READY`; `wrangler deploy --dry-run` clean.
+- Audit results before the fix: live smoke **116/0**; browser matrix over
+  320/375/414/768/1024/1440 **572/0** with only warnings (cold-start timings,
+  small type by design, sub-44px desktop controls); load at 10×15s **41.2 rps,
+  p95 412ms, 0 errors** and at 50×8s **~96 rps, p95 1,161ms, 0 errors**;
+  CLS 0–0.002; warm LCP 252–544ms.
+
+Released 2026-12-02: commit `f342dd2` on `origin/main` (tooling `5c2c0bb`);
+Worker version `36016640-0021-4531-9528-e5f8c31d137c` (100%). Live
+`index-gfPdvkw9.js` and `index-MZEMvcNF.css` are sha256-identical to
+`build-production`; the live smoke still passes 116/0 and the full browser
+matrix passes 572/0 with **zero unnamed images** and 24px footer targets at
+1024/1440. Rollback target for this version is
+`bcff28c3-0655-4ff6-b524-b55d65b2c1b2`:
+`npx wrangler rollback bcff28c3-0655-4ff6-b524-b55d65b2c1b2 --config wrangler.production.toml`.
+Still unverified: live admin writes, Supabase backup/restore, external
+uptime/alerting, Vercel middleware runtime, real-device Safari/Firefox, and the
+domain-cutover env/noindex changes.
