@@ -39,11 +39,9 @@ const productExistence = createProductExistenceCache();
 // next build drops the id.
 const PRERENDERED_IDS_TTL_MS = 5 * 60 * 1000;
 let prerenderedIdsCache = null;
+let prerenderedIdsInFlight = null;
 
-async function prerenderedProductIds(env, url) {
-  if (prerenderedIdsCache && prerenderedIdsCache.expiresAt > Date.now()) {
-    return prerenderedIdsCache.ids;
-  }
+async function loadPrerenderedProductIds(env, url) {
   if (!env || !env.ASSETS) return null;
   try {
     const response = await env.ASSETS.fetch(
@@ -61,9 +59,23 @@ async function prerenderedProductIds(env, url) {
   }
 }
 
+async function prerenderedProductIds(env, url) {
+  if (prerenderedIdsCache && prerenderedIdsCache.expiresAt > Date.now()) {
+    return prerenderedIdsCache.ids;
+  }
+  // One manifest read at a time per isolate, however many product views land
+  // together on a cold start.
+  if (!prerenderedIdsInFlight) {
+    prerenderedIdsInFlight = loadPrerenderedProductIds(env, url)
+      .finally(() => { prerenderedIdsInFlight = null; });
+  }
+  return prerenderedIdsInFlight;
+}
+
 export function resetProductExistenceCache() {
   productExistence.clear();
   prerenderedIdsCache = null;
+  prerenderedIdsInFlight = null;
 }
 
 const SPA_PATHS = new Set([

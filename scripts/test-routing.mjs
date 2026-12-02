@@ -173,6 +173,27 @@ console.log('\n[3b] product existence cache');
   eq(unknown.size, 1, 'the unknown answer is cached briefly to fail open fast');
   unknown.clear();
   eq(unknown.size, 0, 'clear() empties the cache (used by the Worker tests)');
+
+  // A burst of views for a cold product must produce one database request.
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const slowFetch = fakeFetch(() => gate.then(() => ({
+    ok: true,
+    status: 200,
+    json: async () => [],
+  })));
+  const dedupe = createProductExistenceCache({ now: () => now });
+  const first = dedupe.check('321', { env: ENV, fetchImpl: slowFetch });
+  const second = dedupe.check('321', { env: ENV, fetchImpl: slowFetch });
+  eq(slowFetch.calls.length, 1, 'concurrent checks for one id share a single request');
+  release();
+  eq(await first, false, 'the shared request resolves the first caller');
+  eq(await second, false, 'the shared request resolves the second caller');
+  eq(slowFetch.calls.length, 1, 'the deduplicated burst made one request in total');
+  dedupe.clear();
+  eq(await dedupe.check('321', { env: ENV, fetchImpl: slowFetch }), false,
+    'a cleared cache queries again');
+  eq(slowFetch.calls.length, 2, 'clear() also drops the in-flight map');
 }
 
 // ─── [4] the 404 response ────────────────────────────────────────────────────

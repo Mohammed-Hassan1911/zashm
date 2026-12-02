@@ -551,6 +551,42 @@ try {
   eq(newProduct.status, 404, 'an id absent from the manifest is still checked against the database');
   eq(lookups, 1, 'only the manifest miss reaches Supabase');
 
+  // Concurrent cold-start product views share one manifest read.
+  resetProductExistenceCache();
+  lookups = 0;
+  lookupRows = [];
+  let manifestReads = 0;
+  let releaseManifest;
+  const manifestGate = new Promise((resolve) => { releaseManifest = resolve; });
+  const dedupeBindings = {
+    ...crawlerBindings,
+    ASSETS: {
+      async fetch(input) {
+        const target = String(input && input.url ? input.url : input);
+        if (target.includes('/prerendered-products.json')) {
+          manifestReads += 1;
+          await manifestGate;
+          return new Response(JSON.stringify({ ids: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('<html>spa shell</html>', { status: 200 });
+      },
+    },
+  };
+  const concurrent = Promise.all([
+    handleRequest(new Request('https://zashm-staging.workers.dev/product/616161'), dedupeBindings),
+    handleRequest(new Request('https://zashm-staging.workers.dev/product/626262'), dedupeBindings),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  releaseManifest();
+  const replies = await concurrent;
+  eq(manifestReads, 1, 'concurrent product views read the manifest once');
+  eq(replies.map((reply) => reply.status).join(','), '404,404',
+    'both concurrent unknown ids keep their 404');
+  eq(lookups, 2, 'each unknown id still gets its own existence lookup');
+
   resetProductExistenceCache();
   lookups = 0;
   lookupRows = [];

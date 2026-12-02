@@ -106,6 +106,7 @@ function createProductExistenceCache({
   now = Date.now,
 } = {}) {
   const entries = new Map();
+  const pending = new Map();
 
   const prune = () => {
     const time = now();
@@ -127,19 +128,34 @@ function createProductExistenceCache({
       const hit = entries.get(key);
       if (hit && hit.expiresAt > now()) return hit.exists;
 
-      const exists = await checkProductExists(id, options);
-      entries.delete(key);
-      entries.set(key, {
-        exists,
-        expiresAt: now() + (exists === true
-          ? ttlMs
-          : exists === false ? missingTtlMs : unknownTtlMs),
-      });
-      if (entries.size > maxEntries) prune();
-      return exists;
+      // One in-flight request per id: a burst of views for a cold product must
+      // not become a burst of Supabase queries (which is exactly when the
+      // dependency is slow and the timeout would fail open).
+      const inFlight = pending.get(key);
+      if (inFlight) return inFlight;
+
+      const promise = (async () => {
+        try {
+          const exists = await checkProductExists(id, options);
+          entries.delete(key);
+          entries.set(key, {
+            exists,
+            expiresAt: now() + (exists === true
+              ? ttlMs
+              : exists === false ? missingTtlMs : unknownTtlMs),
+          });
+          if (entries.size > maxEntries) prune();
+          return exists;
+        } finally {
+          pending.delete(key);
+        }
+      })();
+      pending.set(key, promise);
+      return promise;
     },
     clear() {
       entries.clear();
+      pending.clear();
     },
     get size() {
       return entries.size;
