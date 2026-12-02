@@ -1147,7 +1147,7 @@ export function CheckoutPage() {
           {/* The bag only empties when the shopper removes a line themselves.
               A server-side rejection still needs its reason visible here. */}
           <StockFeedback notice={stockNotice} errors={stockErrors} title={orderOutage ? 'Couldn’t place the order:' : undefined} />
-          <ShoppingBag size={64} color="var(--border)" style={{ margin: '0 auto 20px', display: 'block' }} />
+          <ShoppingBag size={64} aria-hidden="true" color="var(--border)" style={{ margin: '0 auto 20px', display: 'block' }} />
           <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, marginBottom: 8, color: 'var(--gold-1)' }}>Your bag is empty</h1>
           <p style={{ color: 'var(--text3)', fontSize: 13, marginBottom: 24 }}>
             Add a piece to your bag before checking out.
@@ -1521,7 +1521,7 @@ export function WishlistPage() {
             {wished.length === 0 ? (
               productsLoadStatus === 'success' ? (
                 <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }} style={{ textAlign: 'center', padding: '60px 0' }}>
-                  <Heart size={80} color="var(--border)" style={{ margin: '0 auto 24px', display: 'block' }} />
+                  <Heart size={80} aria-hidden="true" color="var(--border)" style={{ margin: '0 auto 24px', display: 'block' }} />
                   <p style={{ fontFamily: 'var(--font-display)', fontSize: 24, marginBottom: 8, color: 'var(--text2)' }}>{'Nothing saved yet'}</p>
                   <p style={{ color: 'var(--text3)', marginBottom: 32 }}>{'Save your favourite pieces for later'}</p>
                   <button className="gold-btn" onClick={() => setPage('shop')}>{'Explore Collection'}</button>

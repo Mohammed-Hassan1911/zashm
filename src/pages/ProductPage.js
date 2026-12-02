@@ -677,7 +677,7 @@ export default function ProductPage() {
                   toast(isWished ? 'Removed from wishlist' : 'Added to wishlist', isWished ? 'error' : 'success');
                 }}
                 whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }}>
-                <Heart size={18} fill={isWished ? 'currentColor' : 'none'} />
+                <Heart size={18} aria-hidden="true" fill={isWished ? 'currentColor' : 'none'} />
               </motion.button>
             </div>
 

@@ -382,7 +382,7 @@ export default function ShopPage() {
                 : 'inset 0 1px 0 rgba(255, 255, 255, 0.05)'
             }}
           >
-            <SlidersHorizontal size={14} />
+            <SlidersHorizontal size={14} aria-hidden="true" />
             {filterOpen ? 'Close Filters' : 'Filter'}
           </button>
 

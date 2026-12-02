@@ -1016,6 +1016,9 @@ select option { background: var(--bg3); }
   position: relative;
   isolation: isolate;
   width: fit-content;
+  /* WCAG 2.2 SC 2.5.8 wants a 24px minimum pointer target. The 23px line box
+     sat one pixel under it; the extra pixel costs nothing visually. */
+  min-height: 24px;
   margin: 0 0 14px;
   padding: 0;
   border: 0;
@@ -1062,6 +1065,9 @@ select option { background: var(--bg3); }
   gap: 9px;
   width: fit-content;
   max-width: 100%;
+  /* 18.2px of text is a comfortable click but under the 24px pointer-target
+     floor; the phone layout already raises it to 44px. */
+  min-height: 24px;
   margin: 0 0 10px;
   padding: 0;
   border: 0;

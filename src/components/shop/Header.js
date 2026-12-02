@@ -212,7 +212,7 @@ export default function Header() {
               aria-label="Search products"
               aria-expanded={searchOpen}
             >
-              <Search size={20} />
+              <Search size={20} aria-hidden="true" />
             </motion.button>
 
             {!isMobile && (
@@ -227,7 +227,7 @@ export default function Header() {
                     : 'Wishlist'}
                 >
                   <span style={iconWrapStyle}>
-                    <Heart size={20} />
+                    <Heart size={20} aria-hidden="true" />
                     {(wishlist?.length > 0) && (
                       <span style={badgeStyle} aria-hidden="true">
                         {wishlist.length}
@@ -246,7 +246,7 @@ export default function Header() {
                     : 'Shopping bag'}
                 >
                   <span style={iconWrapStyle}>
-                    <ShoppingBag size={20} />
+                    <ShoppingBag size={20} aria-hidden="true" />
                     {cartCount > 0 && (
                       <span style={badgeStyle} aria-hidden="true">
                         {cartCount}

@@ -117,7 +117,7 @@ export default function AdminLogin({ onSuccess }) {
                 role="alert"
                  style={{ background: 'rgba(192,57,43,0.1)', border: '1px solid rgba(192,57,43,0.3)', borderRadius: 6, padding: '10px 14px', marginBottom: 20, display: 'flex', gap: 8, alignItems: 'flex-start' }}
               >
-                <AlertTriangle size={14} color="var(--red)" style={{ flexShrink: 0, marginTop: 1 }} />
+                <AlertTriangle size={14} aria-hidden="true" color="var(--red)" style={{ flexShrink: 0, marginTop: 1 }} />
                 <p style={{ color: 'var(--red)', fontSize: 12 }}>{serverError}</p>
               </motion.div>
             )}
@@ -135,7 +135,7 @@ export default function AdminLogin({ onSuccess }) {
             <div style={{ marginBottom: 16 }}>
               <label htmlFor="admin-email" style={{ display: 'block', fontSize: 11, color: 'var(--text3)', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 }}>Email Address</label>
               <div style={{ position: 'relative' }}>
-                <Mail size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: errors.email ? 'var(--red)' : 'var(--text3)' }} />
+                <Mail size={14} aria-hidden="true" style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: errors.email ? 'var(--red)' : 'var(--text3)' }} />
                 <input
                   type="email"
                   id="admin-email"
@@ -154,7 +154,7 @@ export default function AdminLogin({ onSuccess }) {
             <div style={{ marginBottom: 24 }}>
               <label htmlFor="admin-password" style={{ display: 'block', fontSize: 11, color: 'var(--text3)', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 }}>Password</label>
               <div style={{ position: 'relative' }}>
-                <Lock size={14} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: errors.password ? 'var(--red)' : 'var(--text3)' }} />
+                <Lock size={14} aria-hidden="true" style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: errors.password ? 'var(--red)' : 'var(--text3)' }} />
                 <input
                   id="admin-password"
                   type={showPwd ? 'text' : 'password'}
@@ -170,7 +170,7 @@ export default function AdminLogin({ onSuccess }) {
                   aria-label={showPwd ? 'Hide password' : 'Show password'}
                   aria-pressed={showPwd}
                   style={{ position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)', width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer' }}>
-                  {showPwd ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showPwd ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                 </button>
               </div>
               {errors.password && <p id="admin-password-error" role="alert" style={{ color: 'var(--red)', fontSize: 11, marginTop: 4 }}>{errors.password}</p>}

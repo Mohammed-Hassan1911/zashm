@@ -781,8 +781,8 @@ console.log('\n[12] badge proximity and governorate copy');
     'header badges sit at the upper-right corner of the glyph');
   ok(!/top: isMobile \? -3 : -2/.test(header) && !/right: isMobile \? -2 : 0/.test(header),
     'the bag badge no longer overrides the shared position');
-  eq((header.match(/aria-hidden="true"/g) || []).length, 3,
-    'both header badges and the search field glyph are decorative for screen readers');
+  eq((header.match(/aria-hidden="true"/g) || []).length, 6,
+    'both header badges, the search field glyph and the three action icons are decorative for screen readers');
   ok(/aria-label=\{wishlist\?\.length > 0/.test(header),
     'the wishlist button announces its count');
   ok(/cartCount === 1 \? '' : 's'/.test(header),

@@ -170,5 +170,25 @@ console.log('\n[6] Product stock and size-guide modal focus');
   ok(/document\.body\.style\.overflow = 'hidden'/.test(product) && /document\.body\.style\.overflow = previousOverflow/.test(product), 'product modal scroll lock and restore are preserved');
 }
 
+// ─── [7] Decorative icons and pointer targets ───────────────────────────────
+console.log('\n[7] Decorative icons are hidden; footer targets meet 24px');
+{
+  const header = read('src/components/shop/Header.js');
+  const shop = read('src/pages/ShopPage.js');
+  const adminLogin = read('src/components/admin/AdminLogin.js');
+  ok(/<Search size=\{20\} aria-hidden="true" \/>/.test(header), 'header search glyph is decorative');
+  ok(/<Heart size=\{20\} aria-hidden="true" \/>/.test(header), 'header wishlist glyph is decorative');
+  ok(/<ShoppingBag size=\{20\} aria-hidden="true" \/>/.test(header), 'header bag glyph is decorative');
+  ok(/<ShoppingBag size=\{64\} aria-hidden="true"/.test(cart), 'empty-bag illustration is decorative');
+  ok(/<Heart size=\{80\} aria-hidden="true"/.test(cart), 'empty-wishlist illustration is decorative');
+  ok(/<SlidersHorizontal size=\{14\} aria-hidden="true"/.test(shop), 'filter glyph is decorative');
+  ok(/<Heart size=\{18\} aria-hidden="true"/.test(product), 'product wishlist glyph is decorative');
+  ok(/<Mail size=\{14\} aria-hidden="true"/.test(adminLogin), 'admin email glyph is decorative');
+  ok(/<Lock size=\{14\} aria-hidden="true"/.test(adminLogin), 'admin password glyph is decorative');
+  ok(/<EyeOff size=\{14\} aria-hidden="true"/.test(adminLogin) && /<Eye size=\{14\} aria-hidden="true"/.test(adminLogin), 'password-toggle glyphs are decorative');
+  ok(/\.footer-wordmark\s*\{[^}]*min-height:\s*24px/s.test(css), 'footer wordmark meets the 24px target floor');
+  ok(/\.footer-link\s*\{[^}]*min-height:\s*24px/s.test(css), 'footer links meet the 24px target floor');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
