@@ -884,8 +884,10 @@ try {
       // the stylesheet that now owns them.
       assert.ok(/\.mobile-nav-item\s*\{[^}]*min-width:\s*(4[4-9]|[5-9]\d)px;[^}]*min-height:\s*(4[4-9]|[5-9]\d)px/.test(css),
         'mobile nav items are at least 44px');
-      assert.ok(/\.mobile-nav-label\s*\{[^}]*font-size:\s*10px;[^}]*font-weight:\s*600[^}]*letter-spacing:\s*1\.1px/.test(css),
-        'mobile nav labels are a small, widely tracked 10px caption');
+      assert.ok(/\.mobile-nav-inner\s*\{[^}]*width:\s*min\(100%,\s*292px\)/.test(css),
+        'the dock stays a compact capsule on every phone width');
+      assert.ok(/\.mobile-nav-label\s*\{[^}]*font-family:\s*var\(--font-display\);[^}]*font-size:\s*9\.5px;[^}]*font-weight:\s*600[^}]*letter-spacing:\s*1\.15px/.test(css),
+        'mobile nav labels are the brand serif in a small, widely tracked caption');
       assert.ok(/mobile-nav--keyboard-open/.test(nav),
         'the keyboard-open state still hides the bottom nav');
       assert.ok(/padding:\s*\n\s*'0 max\(14px, calc\(env\(safe-area-inset-right, 0px\) \+ 14px\)\) calc\(6px \+ env\(safe-area-inset-bottom, 0px\)\) max\(14px, calc\(env\(safe-area-inset-left, 0px\) \+ 14px\)\)'/.test(nav) &&

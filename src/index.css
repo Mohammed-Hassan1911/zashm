@@ -2211,17 +2211,17 @@ div[style*="position: 'sticky'"],
   display: none;
   pointer-events: none;
 }
-/* The capsule itself: smoked glass with a hairline gold rim. The extra width
-   and the tighter rhythm give the four labels room to breathe, so the dock
-   reads as a piece of jewellery rather than a toolbar. */
+/* The capsule itself: a compact piece of smoked glass with a hairline gold rim.
+   Narrow and low on purpose — it should read as a jewel resting on the page,
+   not as a toolbar, and it must never compete with the product photo above it. */
 .mobile-nav-inner {
   position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
-  width: min(100%, 348px);
+  width: min(100%, 292px);
   margin: 0 auto;
-  padding: 5px;
+  padding: 4px;
   box-sizing: border-box;
   border-radius: 999px;
   pointer-events: auto;
@@ -2237,10 +2237,10 @@ div[style*="position: 'sticky'"],
   -webkit-backdrop-filter: blur(12px) saturate(140%);
   backdrop-filter: blur(12px) saturate(140%);
   box-shadow:
-    0 20px 44px rgba(0, 0, 0, 0.58),
-    0 0 28px rgba(201, 168, 76, 0.06),
-    0 0 0 1px rgba(0, 0, 0, 0.36),
-    inset 0 1px 0 rgba(255, 250, 234, 0.18);
+    0 16px 32px rgba(0, 0, 0, 0.56),
+    0 0 22px rgba(201, 168, 76, 0.05),
+    0 0 0 1px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 250, 234, 0.16);
 }
 /* The gloss: a faint band of light on the crown, nothing more. */
 .mobile-nav-inner::before {
@@ -2261,14 +2261,14 @@ div[style*="position: 'sticky'"],
 .mobile-nav-inner::after {
   content: '';
   position: absolute;
-  inset: 0 14% auto;
+  inset: 0 24% auto;
   height: 1px;
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(232, 200, 112, 0.38) 22%,
-    rgba(255, 240, 200, 0.62) 50%,
-    rgba(232, 200, 112, 0.38) 78%,
+    rgba(232, 200, 112, 0.34) 24%,
+    rgba(255, 240, 200, 0.56) 50%,
+    rgba(232, 200, 112, 0.34) 76%,
     transparent
   );
   pointer-events: none;
@@ -2281,10 +2281,10 @@ div[style*="position: 'sticky'"],
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-width: 48px;
-  min-height: 54px;
-  padding: 7px 6px 6px;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 48px;
+  padding: 5px 4px 4px;
   border: 0;
   border-radius: 999px;
   background: none;
@@ -2293,43 +2293,19 @@ div[style*="position: 'sticky'"],
   -webkit-tap-highlight-color: transparent;
   transition: color 0.25s ease;
 }
-/* A whisper-thin divider between the four items. It disappears around the
-   active item so the travelling plate reads as one continuous piece. */
-.mobile-nav-item + .mobile-nav-item::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 1px;
-  height: 17px;
-  transform: translateY(-50%);
-  background: linear-gradient(
-    180deg,
-    transparent,
-    rgba(247, 232, 188, 0.11) 24%,
-    rgba(247, 232, 188, 0.11) 76%,
-    transparent
-  );
-  pointer-events: none;
-  transition: opacity 0.25s ease;
-}
-.mobile-nav-item.is-active::before,
-.mobile-nav-item.is-active + .mobile-nav-item::before {
-  opacity: 0;
-}
-.mobile-nav-item.is-active { color: var(--gold-1); }
-/* A short gold rule under the active label: the smallest possible signature,
-   and the only decorative mark that is always visible. */
+.mobile-nav-item.is-active { color: var(--gold-light); }
+/* The active signature: one short gold rule under the label. No dividers, no
+   extra chrome — the plate and the rule are enough to say where you are. */
 .mobile-nav-item.is-active::after {
   content: '';
   position: absolute;
   left: 50%;
-  bottom: 5px;
-  width: 13px;
+  bottom: 3px;
+  width: 10px;
   height: 1px;
   transform: translateX(-50%);
-  background: linear-gradient(90deg, transparent, var(--gold-1), transparent);
-  box-shadow: 0 0 8px rgba(232, 200, 112, 0.4);
+  background: linear-gradient(90deg, transparent, var(--gold-light), transparent);
+  box-shadow: 0 0 7px rgba(232, 200, 112, 0.45);
   pointer-events: none;
 }
 /* The travelling plate: a lens of gold-tinted glass that settles under the
@@ -2337,8 +2313,8 @@ div[style*="position: 'sticky'"],
    it can also follow a finger across the dock before snapping into place. */
 .mobile-nav-plate {
   position: absolute;
-  top: 5px;
-  bottom: 5px;
+  top: 4px;
+  bottom: 4px;
   left: 0;
   z-index: 0;
   width: 0;
@@ -2346,15 +2322,16 @@ div[style*="position: 'sticky'"],
   background:
     radial-gradient(
       120% 130% at 50% 0%,
-      rgba(247, 232, 188, 0.16) 0%,
-      rgba(247, 232, 188, 0.045) 46%,
+      rgba(247, 232, 188, 0.15) 0%,
+      rgba(247, 232, 188, 0.04) 46%,
       rgba(247, 232, 188, 0) 76%
     ),
-    linear-gradient(180deg, rgba(247, 232, 188, 0.09) 0%, rgba(201, 168, 76, 0.03) 100%);
-  border: 1px solid rgba(247, 232, 188, 0.2);
+    linear-gradient(180deg, rgba(247, 232, 188, 0.085) 0%, rgba(201, 168, 76, 0.028) 100%);
+  border: 1px solid rgba(247, 232, 188, 0.19);
   box-shadow:
     inset 0 1px 0 rgba(255, 252, 240, 0.22),
-    0 4px 14px rgba(0, 0, 0, 0.28);
+    0 0 16px rgba(232, 200, 112, 0.08),
+    0 3px 10px rgba(0, 0, 0, 0.26);
   pointer-events: none;
 }
 .mobile-nav-icon {
@@ -2366,22 +2343,23 @@ div[style*="position: 'sticky'"],
 }
 .mobile-nav-item.is-active .mobile-nav-icon {
   transform: translateY(-1px);
-  filter: drop-shadow(0 0 6px rgba(232, 200, 112, 0.35));
+  filter: drop-shadow(0 0 5px rgba(232, 200, 112, 0.32));
 }
-/* The label is a caption, not a second headline: small, widely tracked and
-   set in Montserrat so it stays crisp under the thinner icons. */
+/* The label is a caption, not a second headline: the brand's display serif in
+   wide, small caps. Cormorant has a small cap height, so at 9.5px it reads
+   visibly lighter than the old 10px sans while staying crisp at 3x. */
 .mobile-nav-label {
   position: relative;
   z-index: 1;
-  font-family: var(--font-body);
-  font-size: 10px;
+  font-family: var(--font-display);
+  font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 1.1px;
+  letter-spacing: 1.15px;
   line-height: 1;
   text-transform: uppercase;
-  /* 82% of --text2 stays above the 4.5:1 contrast floor on the smoked glass;
-     the active label is full-strength gold. */
-  opacity: 0.82;
+  /* 85% of --text2 still clears the 4.5:1 floor on the smoked glass; the
+     active label is full-strength gold. */
+  opacity: 0.85;
   transition: opacity 0.25s ease;
 }
 .mobile-nav-item.is-active .mobile-nav-label {
