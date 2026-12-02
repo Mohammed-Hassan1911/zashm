@@ -1104,10 +1104,89 @@ const REMOTE_CITIES = [
 // MUST stay in sync with FREE_SHIPPING_THRESHOLD in src/lib/egyptCities.js.
 const FREE_SHIPPING_THRESHOLD = 2500;
 
+// The order is prepared only after an advance payment. When shipping is
+// charged, that advance is the shipping fee; once shipping is free
+// (subtotal >= 2,500) it becomes a confirmation deposit deducted from the
+// total, so the largest orders are not the only unfiltered ones.
+// MUST stay in sync with CONFIRMATION_DEPOSIT in src/lib/payment.mjs.
+const CONFIRMATION_DEPOSIT = 100;
+
+// Cash-in line shown to the customer for the advance payment (Vodafone Cash or
+// InstaPay). Same line as the support WhatsApp, so the receipt lands in the
+// same conversation the team already answers.
+const ADVANCE_PAYMENT_NUMBER = '01013380313';
+
 function getShippingCost(city, subtotal) {
   if (!city) return 0;
   if (Number(subtotal) >= FREE_SHIPPING_THRESHOLD) return 0;
   return REMOTE_CITIES.includes(city) ? 100 : 65;
+}
+
+/**
+ * The shipping fee an order actually carries.
+ *
+ * Stored totals are authoritative: `total = subtotal + shipping - discount`,
+ * and `orders` has no shipping column, so the fee has to be read back from the
+ * totals. Deriving it matters for orders created before free shipping shipped
+ * (2026-12-01): their stored total still includes 65 / 100, and calling those
+ * "free" while asking for a 100 EGP deposit would contradict the tracking page.
+ * An explicit `shippingCost` wins; only an order without usable totals falls
+ * back to the city table.
+ */
+function resolveShippingCost(order = {}) {
+  const city = str(order.city).trim();
+  const subtotal = Number(order.subtotal);
+  const total = Number(order.total);
+  const discount = Number(order.discount) || 0;
+  if (order.shippingCost != null && Number.isFinite(Number(order.shippingCost))) {
+    return Math.max(0, Number(order.shippingCost));
+  }
+  if (Number.isFinite(total) && total > 0 && Number.isFinite(subtotal) && subtotal >= 0) {
+    return Math.max(0, Math.round(total - subtotal + discount));
+  }
+  return getShippingCost(city, Number.isFinite(subtotal) ? subtotal : 0);
+}
+
+/**
+ * Split an order into what the customer pays before we prepare it and what is
+ * left for cash on delivery. The advance is never added on top of the total:
+ * it is part of it, so `dueNow + dueOnDelivery === total`.
+ *
+ * A missing city or a zero total cannot promise an advance payment; in that
+ * case both figures stay zero and the message omits the payment block.
+ * MUST stay in sync with advancePaymentSplit() in src/lib/payment.mjs.
+ */
+function advancePaymentSplit(order = {}) {
+  const city = str(order.city).trim();
+  const subtotal = Number(order.subtotal);
+  const total = Number(order.total);
+  const orderTotal = Number.isFinite(total) && total > 0 ? total : 0;
+  const shipping = resolveShippingCost(order);
+  const freeShipping = Boolean(city) && Number.isFinite(subtotal) && subtotal >= FREE_SHIPPING_THRESHOLD;
+
+  let kind = 'none';
+  let dueNow = 0;
+  // A city is required before any money is requested: without an address the
+  // order cannot be verified or shipped, so the customer is never asked to pay.
+  if (orderTotal > 0 && Boolean(city) && shipping > 0) {
+    kind = 'shipping';
+    dueNow = shipping;
+  } else if (orderTotal > 0 && freeShipping) {
+    kind = 'deposit';
+    dueNow = CONFIRMATION_DEPOSIT;
+  }
+
+  // Keep the invariant exact for a fractional total: the UI prints the stored
+  // total as-is, so rounding here would leave a <1 EGP visible mismatch.
+  dueNow = Math.max(0, Math.min(Math.round(dueNow), orderTotal));
+  return {
+    kind,
+    dueNow,
+    dueOnDelivery: Math.max(0, orderTotal - dueNow),
+    shipping,
+    freeShipping,
+    total: orderTotal,
+  };
 }
 
 function str(v) {
@@ -1949,9 +2028,16 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
   const subtotal = Number.isFinite(Number(order.subtotal)) ? Number(order.subtotal) : 0;
   const discount = Number.isFinite(Number(order.discount)) ? Number(order.discount) : 0;
   const total = Number.isFinite(Number(order.total)) ? Number(order.total) : 0;
-  const shipping = Number(
-    order.shippingCost != null ? order.shippingCost : getShippingCost(order.city, subtotal)
-  );
+  // One split drives both the totals summary and the payment block, so the
+  // figure the customer is asked to transfer is the same fee printed above.
+  const split = advancePaymentSplit({
+    city: cityText,
+    subtotal,
+    total,
+    discount,
+    shippingCost: order.shippingCost,
+  });
+  const shipping = split.shipping;
   const track = String(order.tracking_url || order.trackingUrl || trackingUrl || '').trim();
   const wa = phoneText ? waNumber(phoneText) : '';
   const firstName = nameText.split(/\s+/)[0];
@@ -1987,13 +2073,42 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
   // without a city) is not a promise, so it stays omitted as before.
   if (Number.isFinite(shipping) && shipping > 0) {
     lines.push(`• الشحن: ${moneyEGP(shipping)}`);
-  } else if (cityText && subtotal >= FREE_SHIPPING_THRESHOLD) {
+  } else if (split.freeShipping) {
     lines.push('• الشحن: مجاني 🎉');
   }
   if (discountCodeText) lines.push(`• كود الخصم: ${discountCodeText}`);
   if (discount > 0) lines.push(`• قيمة الخصم: ${moneyEGP(discount)}${clientLabel}`);
   lines.push(`• الإجمالي: ${moneyEGP(total)}${clientLabel}`);
   lines.push('');
+
+  // The customer is asked to pay the shipping (or the confirmation deposit)
+  // before we prepare the order, then the rest on delivery. This is the same
+  // text the owner forwards on WhatsApp, so the request must name the amount
+  // and the cash-in line. An unrecorded pending order (skipPayment) and a
+  // client-priced alert must not ask for money that the team cannot verify.
+  // A status-change re-send (Processing / Shipped / Delivered / Cancelled) is
+  // not a new order: it must never ask an already-collected order to pay again.
+  const advanceStatus = String(order.status || '').trim().toLowerCase();
+  const statusAllowsAdvance = advanceStatus === ''
+    || advanceStatus === 'pending'
+    || advanceStatus === 'confirmed';
+  const askForAdvance = options.skipPayment !== true
+    && !amountsFromClient
+    && statusAllowsAdvance
+    && split.dueNow > 0;
+  if (askForAdvance) {
+    lines.push('💳 الدفع قبل التجهيز');
+    lines.push(split.kind === 'deposit'
+      ? `• المطلوب الآن: ${moneyEGP(split.dueNow)} (عربون تأكيد — يتخصم من الإجمالي)`
+      : `• المطلوب الآن: ${moneyEGP(split.dueNow)} (الشحن مقدمًا)`);
+    if (split.dueOnDelivery > 0) {
+      lines.push(`• المتبقي عند الاستلام: ${moneyEGP(split.dueOnDelivery)}`);
+    }
+    lines.push(`• فودافون كاش / إنستاباي: ${ADVANCE_PAYMENT_NUMBER}`);
+    lines.push('• بعد التحويل ابعت صورة الإيصال هنا على نفس الواتساب.');
+    lines.push('• المبلغ المقدم غير مسترد لو رفضت الاستلام بدون سبب، ومسترد بالكامل لو إحنا لغينا الأوردر.');
+    lines.push('');
+  }
 
   if (track) {
     lines.push('🚚 تتبع الأوردر');
@@ -2002,8 +2117,13 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
   if (orderId) lines.push(`• رقم الطلب: ${orderId}`);
   lines.push('');
 
-  lines.push('لو البيانات دي مظبوطة، ردّ علينا بـ ✅ ونكمّل التجهيز والشحن.');
-  lines.push('✏️ ولو حابب تعدل أي حاجة أو تضيف منتج زيادة قولنا قبل شحن الأوردر وإحنا هنعدلها.');
+  if (askForAdvance) {
+    lines.push('لو البيانات دي مظبوطة، حوّل المبلغ المطلوب الآن وابعت الإيصال هنا ✅ وبعد التحقق نبدأ التجهيز والشحن.');
+    lines.push('✏️ ولو حابب تعدل أي حاجة أو تضيف منتج زيادة قولنا قبل الدفع.');
+  } else {
+    lines.push('لو البيانات دي مظبوطة، ردّ علينا بـ ✅ ونكمّل التجهيز والشحن.');
+    lines.push('✏️ ولو حابب تعدل أي حاجة أو تضيف منتج زيادة قولنا قبل شحن الأوردر وإحنا هنعدلها.');
+  }
 
   return lines.join('\n');
 }
@@ -2417,7 +2537,9 @@ function buildPendingOrderMessage(order = {}, options = {}) {
   lines.push('');
   lines.push('━━━━━━━━━━━━━━━━');
   lines.push('');
-  lines.push(buildOrderTelegramMessage(order, '', { amountsFromClient }));
+  // There is no stored row yet: never ask the customer to transfer money for an
+  // order the team cannot verify in the database.
+  lines.push(buildOrderTelegramMessage(order, '', { amountsFromClient, skipPayment: true }));
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -2855,6 +2977,9 @@ module.exports = {
   EGYPT_GOVERNORATES,
   getShippingCost,
   FREE_SHIPPING_THRESHOLD,
+  CONFIRMATION_DEPOSIT,
+  ADVANCE_PAYMENT_NUMBER,
+  advancePaymentSplit,
   generateOrderId,
   parseOrderRow,
   maskOrderForLimitedAccess,

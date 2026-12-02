@@ -5,7 +5,7 @@ import ProductCard from '../components/shop/ProductCard';
 
 const HOUSE_PROMISES = [
   { Icon: Truck, title: 'Delivery across Egypt', copy: 'Every governorate, straight to your door.' },
-  { Icon: Banknote, title: 'Cash on delivery', copy: 'Inspect the piece before you pay.' },
+  { Icon: Banknote, title: 'Cash on delivery', copy: 'Pay the balance when the piece arrives.' },
   { Icon: Gem, title: '7-day exchanges', copy: 'Unworn, with tags and original packaging.' },
 ];
 

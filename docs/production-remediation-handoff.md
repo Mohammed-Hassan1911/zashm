@@ -1527,3 +1527,105 @@ secret or Telegram token in the 36-file artifact.
   `npx wrangler rollback d5a2c40e-64ae-493e-8694-bff312635e7c --config wrangler.production.toml`.
 - Status: **READY**, temporary workers.dev URL and full HTTP-level noindex
   unchanged.
+
+### 13.29 Advance payment before preparation (2026-12-02, owner-approved)
+
+- Owner decision: the customer must see, at the moment of ordering, that the
+  order is prepared only after an advance payment. Shipping (65 / 100 EGP) is
+  paid first; once shipping is free (subtotal >= 2,500 EGP) a 100 EGP
+  confirmation deposit replaces it and is **deducted** from the total. The rest
+  stays cash on delivery. Collection stays manual on **Vodafone Cash / InstaPay
+  `01013380313`** with the receipt sent to the support WhatsApp — still no
+  gateway, no webhook, no auto-confirmation, and no new database column.
+- One rule, two mirrors. `advancePaymentSplit()` in `api/_lib.js` and the new
+  `src/lib/payment.mjs` return `{ kind, dueNow, dueOnDelivery }` with
+  `dueNow + dueOnDelivery === total`; the advance is never added on top.
+  `kind` is `shipping` when the order carries a fee, `deposit` when shipping is
+  free, `none` when there is no city or no real total. `dueNow` is clamped to
+  the order total, so a large coupon cannot produce a negative balance, and the
+  total is not rounded (a fractional total keeps an exact split).
+  Constants: `CONFIRMATION_DEPOSIT = 100`, `ADVANCE_PAYMENT_NUMBER`,
+  `ADVANCE_PAYMENT_METHODS`.
+- Confirmation message (`api/_lib.js`, `buildOrderTelegramMessage`): a
+  `💳 الدفع قبل التجهيز` block after the totals — amount now (shipping or
+  deposit), the balance on delivery (only when > 0), the cash-in line, the
+  receipt request, and the refund rule (not refunded on an unjustified refusal,
+  fully refunded if the store cancels). The closing lines now ask for the
+  transfer and the receipt, and still offer edits before paying. The same
+  builder feeds Telegram and the `?wa=1` WhatsApp hand-off, so those two stay
+  identical; the outage alert reuses it with `skipPayment: true`, so an order
+  that was never stored never asks for money.
+- One shipping figure, read back from the totals: `orders` has no shipping
+  column, so `resolveShippingCost()` derives the fee from the authoritative
+  `total = subtotal + shipping - discount` and uses the city table only as a
+  fallback. An order created before free shipping shipped (2026-12-01) still
+  carries 65 / 100 inside its total, so it is now named with that fee instead of
+  being called free while a 100 EGP deposit is requested — the message and the
+  tracking page quote the same amount. An explicit `shippingCost` still wins
+  (fresh orders pass the server-computed fee).
+- Only an order awaiting confirmation asks for money: the block renders for
+  `Pending`, `Confirmed`, or an order whose status is not yet set (the
+  just-placed message). A status-change re-send (`Processing` / `Shipped` /
+  `Delivered` / `Cancelled`) keeps the ordinary confirmation closing line, so no
+  shipped or closed order is ever asked to pay again. A missing city never
+  requests an advance.
+- Outage alert (`buildPendingOrderMessage`): passes `skipPayment: true` — an
+  order the database never received never asks the customer for money.
+- Checkout (`src/pages/CartPage.js`): the Shipping row reads
+  `Shipping (in advance)` when a fee is charged, and a split under the total
+  names the `Confirmation deposit (deducted)` (free-shipping orders) and the
+  `Cash on delivery` balance. The payment section becomes `Advance payment +
+  Cash on Delivery` and states the amount, the cash-in line and the balance,
+  plus "We never ask for card details". No card form, no disabled row.
+- Confirmation invoice (`src/pages/CartPage.js`): same split rows plus an
+  `order-invoice-payment-note`; the eyebrow reads `Order received` because the
+  order is stored as `Pending` until the team verifies the advance and confirms
+  it.
+- Tracking (`src/pages/TrackOrder.js`): the same split inside `.track-totals`,
+  with the deposit row in brand gold, and a `track-payment-note` (amount,
+  cash-in line, refund rule) only while the order is `Pending` / `Confirmed`.
+  `Delivered` / `Cancelled` orders render no split at all — a closed sale must
+  not read like money still owed — and the Shipping row only says
+  `(in advance)` while the advance is outstanding. The pay-now note follows the
+  advance itself, so a full discount that leaves only the shipping fee still
+  tells the customer how to transfer it even though nothing remains on delivery.
+- Styling: `.checkout-split`, `.checkout-payment-note`,
+  `.order-invoice-totals .is-advance`, `.order-invoice-payment-note`,
+  `.track-payment-note`, `.track-total-row.track-split-row` added to
+  `scripts/lib/css-original.css` and regenerated with `npm run css:split`
+  (1,505 rules / 1,513 declarations in, out and checksummed).
+- Tests: new `scripts/test-advance-payment.mjs` (122 assertions: constants,
+  server/browser parity over twelve inputs including legacy and fractional
+  totals, clamping, message block, legacy fee recovery, status gating, outage
+  suppression, storefront markup + CSS); `test-notifications` `[2b]`/`[2c]`
+  expect the shipping advance and the deposit, `[2d]` proves a legacy fee inside
+  the stored total is never called free, and `[2e]` proves only `Pending` /
+  `Confirmed` re-sends ask for money; `test-order-outage` asserts the alert asks
+  for nothing; `test-free-shipping`/`test-ux-fixes` track the new labels and the
+  fee derivation; `test-e2e` drives `/track` for a Processing free order (deposit
+  + `2,500 EGP` COD, no repeat prompt), a paid order (`Shipping (in advance)`
+  `65 EGP`, `1,800 EGP` COD, no deposit), a Pending order (advance note with the
+  number and method), a shipping-only order (full discount, `65 EGP` note with
+  no split rows) and a Delivered order (no split, no note, plain Shipping
+  row). 72 e2e assertions.
+- Gates: `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 52 suites / 4,727 assertions /
+  0 failed (SQL suite actually ran, e2e included); `git diff --check` clean;
+  production build with the workers.dev env pattern → `READY TO DEPLOY`
+  (`build-production`, assets `index-C51Tu8Xd.css` / `index-PL52Y7Z0.js`);
+  `npm run gate:production` → `READY: 0 problem(s)`; Wrangler
+  `deploy --dry-run --config wrangler.production.toml` → 51 asset files,
+  1183.31 KiB / gzip 217.47 KiB, unchanged bindings, and the generated
+  `worker.js` contains `resolveShippingCost`, `statusAllowsAdvance`,
+  `advancePaymentSplit`, `CONFIRMATION_DEPOSIT`, `01013380313`, the escaped
+  `💳 الدفع قبل التجهيز` block and `skipPayment: true` for the outage alert;
+  the lazy chunks contain `track-payment-note`, the shipping-only note
+  (`refunded in full if we cancel it`) and `Advance + cash on delivery`.
+- Docs: `docs/launch-returns-and-payments-playbook-ar.md` §3.2.1 now documents
+  the payment block, and §4 marks the current implementation as manual
+  Vodafone Cash / InstaPay collection, with the gateway + webhooks as the next
+  stage — not a substitute.
+- Rollback: this replaced `055e4886-e4b7-436b-9762-97bdb9cdb3bb` (the §13.28
+  free-shipping message release):
+  `npx wrangler rollback 055e4886-e4b7-436b-9762-97bdb9cdb3bb --config wrangler.production.toml`.
+- Status: **READY** pending owner approval to commit, push and deploy; the
+  deployment tag/version and live verification are recorded after the deploy.

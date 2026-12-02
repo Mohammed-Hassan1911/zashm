@@ -70,18 +70,44 @@ const TRACK_ORDER = {
   city: 'Cairo',
   date: '2026-11-24',
   items: [],
-  subtotal: 100,
+  subtotal: 2600,
   discount: 0,
-  total: 100,
+  total: 2600,
 };
 
 // Same shape with a real charge, so the tracking summary must keep showing the
-// amount (only a zero charge is named as "Free shipping").
+// amount (only a free-shipping order carries the confirmation deposit).
 const TRACK_ORDER_PAID = {
   ...TRACK_ORDER,
   id: 'ZSH-E2E-TRACK-PAID',
   subtotal: 1800,
   total: 1865,
+};
+
+// Pre-confirmation order: the tracking page may ask for the advance payment.
+const TRACK_ORDER_AWAITING = {
+  ...TRACK_ORDER,
+  id: 'ZSH-E2E-TRACK-AWAIT',
+  status: 'Pending',
+};
+
+// Closed order: no advance or cash-on-delivery balance is outstanding, so the
+// split must disappear even though the totals still carry a deposit shape.
+const TRACK_ORDER_CLOSED = {
+  ...TRACK_ORDER,
+  id: 'ZSH-E2E-TRACK-CLOSED',
+  status: 'Delivered',
+};
+
+// A full discount can leave only the shipping fee to collect: the split rows
+// collapse to nothing, but the customer must still be told how to pay it.
+const TRACK_ORDER_SHIPPING_ONLY = {
+  ...TRACK_ORDER,
+  id: 'ZSH-E2E-TRACK-SHIP-ONLY',
+  status: 'Pending',
+  subtotal: 1200,
+  discount: 1200,
+  total: 65,
 };
 
 const PRODUCTS = [
@@ -168,6 +194,27 @@ function startServer() {
             found: true,
             access: 'full',
             order: TRACK_ORDER_PAID,
+          }));
+        }
+        if (url.searchParams.get('track') === TRACK_ORDER_AWAITING.id) {
+          return send(200, 'application/json', JSON.stringify({
+            found: true,
+            access: 'full',
+            order: TRACK_ORDER_AWAITING,
+          }));
+        }
+        if (url.searchParams.get('track') === TRACK_ORDER_CLOSED.id) {
+          return send(200, 'application/json', JSON.stringify({
+            found: true,
+            access: 'full',
+            order: TRACK_ORDER_CLOSED,
+          }));
+        }
+        if (url.searchParams.get('track') === TRACK_ORDER_SHIPPING_ONLY.id) {
+          return send(200, 'application/json', JSON.stringify({
+            found: true,
+            access: 'full',
+            order: TRACK_ORDER_SHIPPING_ONLY,
           }));
         }
       }
@@ -765,33 +812,79 @@ try {
   eq(await evaluate(cdp, 'document.documentElement.scrollWidth <= innerWidth + 1'), true,
     'the tracking page has no horizontal overflow');
 
-  const shippingRow = await evaluate(cdp, `
-    (() => {
-      const row = Array.from(document.querySelectorAll('.track-total-row'))
-        .find((el) => /Shipping/.test(el.textContent));
-      if (!row) return null;
-      const value = row.lastElementChild;
-      return { text: row.textContent.replace(/\\s+/g, ' ').trim(), label: value.textContent.trim(), color: getComputedStyle(value).color };
-    })()
+  const trackRows = await evaluate(cdp, `
+    (() => Array.from(document.querySelectorAll('.track-total-row')).map((row) => ({
+      label: (row.firstElementChild ? row.firstElementChild.textContent : '').replace(/\\s+/g, ' ').trim(),
+      value: (row.lastElementChild ? row.lastElementChild.textContent : '').replace(/\\s+/g, ' ').trim(),
+      color: row.lastElementChild ? getComputedStyle(row.lastElementChild).color : '',
+    })))()
   `);
-  eq(shippingRow && shippingRow.label, 'Free shipping',
+  const shippingRow = trackRows.find((row) => row.label === 'Shipping');
+  eq(shippingRow && shippingRow.value, 'Free shipping',
     'a free-shipping order names the benefit instead of hiding the row');
   eq(shippingRow && shippingRow.color, 'rgb(201, 168, 76)',
     'free shipping is shown in the brand gold, not muted as a missing charge');
+  const depositRow = trackRows.find((row) => /Confirmation deposit/.test(row.label));
+  eq(depositRow && depositRow.value, '100 EGP',
+    'a free-shipping order asks for the 100 EGP confirmation deposit');
+  eq(depositRow && depositRow.color, 'rgb(201, 168, 76)',
+    'the deposit is painted as the next action, in gold');
+  const freeCodRow = trackRows.find((row) => row.label === 'Cash on delivery');
+  eq(freeCodRow && freeCodRow.value, '2,500 EGP',
+    'the deposit is deducted from the cash-on-delivery balance');
+  eq(await evaluate(cdp, 'document.querySelector(".track-payment-note") ? document.querySelector(".track-payment-note").textContent : ""'),
+    '', 'a Processing order does not ask for the payment again');
 
   await goto(cdp, `/track?track=${TRACK_ORDER_PAID.id}&tk=e2e-token`);
   await waitFor(cdp, `Array.from(document.querySelectorAll('.track-total-row')).some((el) => /Shipping/.test(el.textContent))`, 'the paid shipping row');
-  const paidShippingRow = await evaluate(cdp, `
-    (() => {
-      const row = Array.from(document.querySelectorAll('.track-total-row'))
-        .find((el) => /Shipping/.test(el.textContent));
-      return row ? { text: row.textContent.replace(/\\s+/g, ' ').trim(), label: row.lastElementChild.textContent.trim(), color: getComputedStyle(row.lastElementChild).color } : null;
-    })()
+  const paidRows = await evaluate(cdp, `
+    (() => Array.from(document.querySelectorAll('.track-total-row')).map((row) => ({
+      label: (row.firstElementChild ? row.firstElementChild.textContent : '').replace(/\\s+/g, ' ').trim(),
+      value: (row.lastElementChild ? row.lastElementChild.textContent : '').replace(/\\s+/g, ' ').trim(),
+      color: row.lastElementChild ? getComputedStyle(row.lastElementChild).color : '',
+    })))()
   `);
-  eq(paidShippingRow && paidShippingRow.label, '65 EGP',
+  const paidShippingRow = paidRows.find((row) => row.label === 'Shipping (in advance)');
+  eq(paidShippingRow && paidShippingRow.value, '65 EGP',
     'a charged shipping fee still shows its amount');
   eq(paidShippingRow && paidShippingRow.color !== 'rgb(201, 168, 76)', true,
     'a charged shipping fee is not painted as a free-shipping benefit');
+  const paidCodRow = paidRows.find((row) => row.label === 'Cash on delivery');
+  eq(paidCodRow && paidCodRow.value, '1,800 EGP',
+    'the cash-on-delivery balance excludes the shipping advance');
+  ok(!paidRows.some((row) => /Confirmation deposit/.test(row.label)),
+    'a paid-shipping order never shows a deposit');
+
+  await goto(cdp, `/track?track=${TRACK_ORDER_AWAITING.id}&tk=e2e-token`);
+  await waitFor(cdp, '!!document.querySelector(".track-payment-note")', 'the advance-payment note');
+  const advanceNote = await evaluate(cdp, 'document.querySelector(".track-payment-note").textContent.replace(/\\s+/g, " ").trim()');
+  ok(/01013380313/.test(advanceNote), 'the note names the cash-in line');
+  ok(/100 EGP/.test(advanceNote), 'the note names the deposit amount');
+  ok(/Vodafone Cash \/ InstaPay/.test(advanceNote), 'the note names the payment method');
+
+  await goto(cdp, `/track?track=${TRACK_ORDER_SHIPPING_ONLY.id}&tk=e2e-token`);
+  await waitFor(cdp, '!!document.querySelector(".track-payment-note")', 'the shipping-only payment note');
+  const shipOnlyNote = await evaluate(cdp, 'document.querySelector(".track-payment-note").textContent.replace(/\\s+/g, " ").trim()');
+  ok(/65 EGP/.test(shipOnlyNote), 'a shipping-only order still names the amount to transfer');
+  ok(/01013380313/.test(shipOnlyNote), 'the shipping-only note names the cash-in line');
+  eq(await evaluate(cdp, 'document.querySelector(".track-split") === null'), true,
+    'nothing is listed as due on delivery when the fee is the whole total');
+  const shipOnlyRows = await evaluate(cdp, `
+    (() => Array.from(document.querySelectorAll('.track-total-row')).map((row) => (row.firstElementChild ? row.firstElementChild.textContent : '').trim()))()
+  `);
+  ok(shipOnlyRows.includes('Shipping (in advance)'), 'the shipping row says it is paid in advance');
+
+  await goto(cdp, `/track?track=${TRACK_ORDER_CLOSED.id}&tk=e2e-token`);
+  await waitFor(cdp, 'document.querySelectorAll(".track-total-row").length > 0', 'the closed order totals');
+  eq(await evaluate(cdp, 'document.querySelector(".track-split") === null'), true,
+    'a delivered order shows no outstanding advance or cash-on-delivery balance');
+  eq(await evaluate(cdp, 'document.querySelector(".track-payment-note") === null'), true,
+    'a delivered order asks for no transfer');
+  const closedRows = await evaluate(cdp, `
+    (() => Array.from(document.querySelectorAll('.track-total-row')).map((row) => (row.firstElementChild ? row.firstElementChild.textContent : '').replace(/\\s+/g, ' ').trim()))()
+  `);
+  ok(closedRows.includes('Shipping'), 'the delivered order keeps a plain Shipping row');
+  ok(!closedRows.includes('Shipping (in advance)'), 'a delivered order is not described as pre-paid');
 
   console.log('\n[8] unknown routes are real 404s');
   await goto(cdp, '/this-route-does-not-exist');

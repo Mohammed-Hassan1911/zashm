@@ -1614,8 +1614,10 @@ try {
     await step('Cash on Delivery carries no "Available" badge', () => {
       assert.ok(!/checkout-payment-badge/.test(cartPage),
         'the unused availability badge is gone from the checkout summary');
-      assert.ok(/Cash on Delivery[\s\S]{0,240}?Pay in cash when it arrives\./.test(cartPage),
-        'the payment row still names the method and explains it');
+      assert.ok(/Advance payment \+ Cash on Delivery[\s\S]{0,700}?is paid in cash when it arrives\./.test(cartPage),
+        'the payment row names the advance and explains the cash-on-delivery balance');
+      assert.ok(/Pay in cash when it arrives\./.test(cartPage),
+        'the no-city fallback still explains cash on delivery');
     });
 
     await step('the receipt opens on the confirmation, not a letterhead', () => {

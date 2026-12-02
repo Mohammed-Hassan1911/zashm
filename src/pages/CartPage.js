@@ -15,6 +15,7 @@ import { effectivePrice } from '../lib/pricing';
 import { clearOrderConfirmation, readOrderConfirmation, saveOrderConfirmation } from '../lib/orderConfirmation.mjs';
 import { itemVariationLabel } from '../lib/cart-variant';
 import { safeSameOriginPath } from '../lib/safe-url.mjs';
+import { advancePaymentSplit, ADVANCE_PAYMENT_NUMBER, ADVANCE_PAYMENT_METHODS } from '../lib/payment.mjs';
 
 // يطابق المحافظة المكتوبة (عربي/إنجليزي، بأي حالة أحرف) مع القائمة الرسمية،
 // ويعيد '' لو مفيش تطابق — يمنع إرسال مدينة حرة يرفضها السيرفر.
@@ -457,7 +458,7 @@ export function CartPage() {
 
               <div className="bag-trust">
                 <span><Truck size={14} aria-hidden="true" />{'Delivery across Egypt'}</span>
-                <span><Banknote size={14} aria-hidden="true" />{'Cash on delivery'}</span>
+                <span><Banknote size={14} aria-hidden="true" />{'Advance + cash on delivery'}</span>
               </div>
             </aside>
           </div>
@@ -498,6 +499,15 @@ export function CheckoutPage() {
 
   const shippingCost = getShippingCost(form.city, subtotal);
   const finalTotal = subtotal + shippingCost - discountAmount;
+  // What the customer transfers before we prepare the order (the shipping fee,
+  // or the confirmation deposit once shipping is free) and what stays cash on
+  // delivery. Both figures come from one rule shared with the server message.
+  const advance = advancePaymentSplit({
+    city: form.city,
+    subtotal,
+    total: finalTotal,
+    shippingCost,
+  });
   // Same proactive check as the bag: the shopper sees an unorderable line before
   // filling the form, not only after pressing Place Order.
   const liveIssues = cartLineIssues();
@@ -716,7 +726,7 @@ export function CheckoutPage() {
         toast(
           result.pending
             ? 'We received your order, but this browser could not save the reference for refresh. Please keep the temporary reference shown below.'
-            : 'Order confirmed, but this browser could not save the confirmation for refresh. Please keep your order ID.',
+            : 'Order received, but this browser could not save the confirmation for refresh. Please keep your order ID.',
           'warning'
         );
       }
@@ -804,6 +814,14 @@ export function CheckoutPage() {
     })();
     const invoiceItems = Array.isArray(success.items) ? success.items : [];
     const invoiceCount = invoiceItems.reduce((n, item) => n + (Number(item.qty) || 0), 0);
+    // The confirmation screen quotes the same split as the checkout and the
+    // WhatsApp message: an advance now, the rest cash on delivery.
+    const successAdvance = advancePaymentSplit({
+      city: success.city,
+      subtotal: success.subtotal,
+      total: success.total,
+      shippingCost: success.shippingCost,
+    });
 
     const copyOrderId = async () => {
       try {
@@ -914,7 +932,7 @@ export function CheckoutPage() {
 
             <div className="order-invoice-status-copy">
               <p className="order-invoice-eyebrow">
-                {success.pending ? 'Received — awaiting confirmation' : 'Order confirmed'}
+                {success.pending ? 'Received — awaiting confirmation' : 'Order received'}
               </p>
               <h1 className="order-invoice-title">
                 {success.pending ? 'We will confirm your order shortly' : 'Thank you for your order'}
@@ -960,7 +978,11 @@ export function CheckoutPage() {
             </div>
             <div>
               <dt>{'Payment'}</dt>
-              <dd className="order-invoice-meta-payment">{'Cash on delivery'}</dd>
+              <dd className="order-invoice-meta-payment">
+                {success.pending || successAdvance.dueNow <= 0
+                  ? 'Cash on delivery'
+                  : `${ADVANCE_PAYMENT_METHODS} + cash on delivery`}
+              </dd>
             </div>
             <div>
               <dt>{'Delivery'}</dt>
@@ -1028,7 +1050,7 @@ export function CheckoutPage() {
               )}
               {Number(success.subtotal || 0) > 0 && (
                 <div>
-                  <span>{'Shipping'}</span>
+                  <span>{successAdvance.kind === 'shipping' && !success.pending ? 'Shipping (in advance)' : 'Shipping'}</span>
                   {Number(success.shippingCost || 0) > 0 ? (
                     <span>{Number(success.shippingCost).toLocaleString()} EGP</span>
                   ) : (
@@ -1037,10 +1059,31 @@ export function CheckoutPage() {
                 </div>
               )}
               <div className="order-invoice-total-row">
-                <span>{success.pending ? 'Estimated total' : 'Total paid on delivery'}</span>
+                <span>{success.pending ? 'Estimated total' : 'Order total'}</span>
                 <strong>{Number(success.total || 0).toLocaleString()} EGP</strong>
               </div>
+              {!success.pending && successAdvance.dueNow > 0 && (successAdvance.kind === 'deposit' || successAdvance.dueOnDelivery > 0) && (
+                <>
+                  {successAdvance.kind === 'deposit' && (
+                    <div className="order-invoice-split-row is-advance">
+                      <span>{'Confirmation deposit (deducted)'}</span>
+                      <span>{successAdvance.dueNow.toLocaleString()} EGP</span>
+                    </div>
+                  )}
+                  {successAdvance.dueOnDelivery > 0 && (
+                    <div className="order-invoice-split-row">
+                      <span>{'Cash on delivery'}</span>
+                      <span>{successAdvance.dueOnDelivery.toLocaleString()} EGP</span>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
+            {!success.pending && successAdvance.dueNow > 0 && (
+              <p className="order-invoice-payment-note">
+                {`Transfer ${successAdvance.dueNow.toLocaleString()} EGP by ${ADVANCE_PAYMENT_METHODS} to ${ADVANCE_PAYMENT_NUMBER} on WhatsApp and send us the receipt.${successAdvance.dueOnDelivery > 0 ? ` The remaining ${successAdvance.dueOnDelivery.toLocaleString()} EGP is paid in cash on delivery.` : ''} The advance is refunded in full if we cancel the order.`}
+              </p>
+            )}
           </div>
 
           {/* Uniform actions */}
@@ -1416,7 +1459,7 @@ export function CheckoutPage() {
                 </span>
               </div>
               <div className="checkout-total-row">
-                <span>{'Shipping'}</span>
+                <span>{advance.kind === 'shipping' ? 'Shipping (in advance)' : 'Shipping'}</span>
                 <span className={shippingCost === 0 ? 'is-muted' : undefined}>
                   {!form.city ? 'Select city' : shippingCost === 0 ? 'Free' : `${shippingCost} EGP`}
                 </span>
@@ -1425,13 +1468,30 @@ export function CheckoutPage() {
                 <span>{'Total'}</span>
                 <strong>{(finalTotal ?? 0).toLocaleString()} EGP</strong>
               </div>
+              {advance.dueNow > 0 && (advance.kind === 'deposit' || advance.dueOnDelivery > 0) && (
+                <div className="checkout-split">
+                  {advance.kind === 'deposit' && (
+                    <div className="checkout-total-row checkout-split-row">
+                      <span>{'Confirmation deposit (deducted)'}</span>
+                      <span>{advance.dueNow.toLocaleString()} EGP</span>
+                    </div>
+                  )}
+                  {advance.dueOnDelivery > 0 && (
+                    <div className="checkout-total-row">
+                      <span>{'Cash on delivery'}</span>
+                      <span>{advance.dueOnDelivery.toLocaleString()} EGP</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             <section className="checkout-summary-block checkout-summary-payment" aria-labelledby="checkout-payment-title">
               <h3 id="checkout-payment-title" className="checkout-mini-title">{'Payment method'}</h3>
-              {/* Cash on Delivery is the only payment method the store accepts.
-                  There is deliberately no second, disabled "coming soon" row:
-                  a control the shopper cannot use is a placeholder. */}
+              {/* The advance payment is collected on WhatsApp (Vodafone Cash /
+                  InstaPay) before the order is prepared. There is no card form
+                  and no disabled "coming soon" row: the copy names the exact
+                  amount, the cash-in line and the balance due on delivery. */}
               <div className="checkout-payment-option is-live is-static">
                 <span className="checkout-payment-icon" aria-hidden="true">
                   <Banknote size={17} color="var(--gold)" />
@@ -1439,12 +1499,19 @@ export function CheckoutPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="checkout-payment-head">
                     <span className="checkout-payment-name">
-                      Cash on Delivery
+                      {advance.dueNow > 0 ? 'Advance payment + Cash on Delivery' : 'Cash on Delivery'}
                     </span>
                   </div>
                   <p className="checkout-payment-copy">
-                    Pay in cash when it arrives.
+                    {advance.dueNow > 0
+                      ? `Transfer ${advance.dueNow.toLocaleString()} EGP by ${ADVANCE_PAYMENT_METHODS} to ${ADVANCE_PAYMENT_NUMBER} on WhatsApp to confirm your order${advance.kind === 'deposit' ? ' — the deposit is deducted from your total' : ''}.${advance.dueOnDelivery > 0 ? ` The remaining ${advance.dueOnDelivery.toLocaleString()} EGP is paid in cash when it arrives.` : ''}`
+                      : 'Pay in cash when it arrives.'}
                   </p>
+                  {advance.dueNow > 0 && (
+                    <p className="checkout-payment-note">
+                      {'We never ask for card details. If we cancel the order, the advance is refunded in full.'}
+                    </p>
+                  )}
                 </div>
               </div>
             </section>

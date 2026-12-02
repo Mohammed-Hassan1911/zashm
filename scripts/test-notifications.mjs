@@ -156,12 +156,19 @@ const EXPECTED_CUSTOMER_MESSAGE = [
   '• قيمة الخصم: 250 EGP',
   '• الإجمالي: 1,615 EGP',
   '',
+  '💳 الدفع قبل التجهيز',
+  '• المطلوب الآن: 65 EGP (الشحن مقدمًا)',
+  '• المتبقي عند الاستلام: 1,550 EGP',
+  '• فودافون كاش / إنستاباي: 01013380313',
+  '• بعد التحويل ابعت صورة الإيصال هنا على نفس الواتساب.',
+  '• المبلغ المقدم غير مسترد لو رفضت الاستلام بدون سبب، ومسترد بالكامل لو إحنا لغينا الأوردر.',
+  '',
   '🚚 تتبع الأوردر',
   TRACKING_URL,
   '• رقم الطلب: ZSH-MW30TEST-ABC123',
   '',
-  'لو البيانات دي مظبوطة، ردّ علينا بـ ✅ ونكمّل التجهيز والشحن.',
-  '✏️ ولو حابب تعدل أي حاجة أو تضيف منتج زيادة قولنا قبل شحن الأوردر وإحنا هنعدلها.',
+  'لو البيانات دي مظبوطة، حوّل المبلغ المطلوب الآن وابعت الإيصال هنا ✅ وبعد التحقق نبدأ التجهيز والشحن.',
+  '✏️ ولو حابب تعدل أي حاجة أو تضيف منتج زيادة قولنا قبل الدفع.',
 ].join('\n');
 
 // An order the database never received, in the shape /api/orders builds it.
@@ -235,23 +242,30 @@ try {
     ok(minimal.includes('• المدينة: غير محدد'), 'missing city is explicit');
     ok(minimal.includes('لا توجد منتجات'), 'empty cart is explicit');
     ok(minimal.includes('• الإجمالي: 0 EGP'), 'zero total still renders');
+    ok(!minimal.includes('💳'), 'no payment request without a city and a real total');
     ok(!minimal.includes('رسوم الشحن'), 'no shipping payment request when shipping is not charged');
   });
 
-  await section('[2b] the customer message no longer asks for the shipping fee', async () => {
-    const cairo = buildOrderTelegramMessage({ ...ORDER, city: 'Cairo', shippingCost: undefined });
-    ok(!cairo.includes('💳'), 'no payment block');
-    ok(!cairo.includes('فودافون كاش'), 'no Vodafone Cash line');
-    ok(!cairo.includes('المتبقي عند الاستلام'), 'no amount-due-on-delivery line');
-    ok(!cairo.includes('رسوم الشحن'), 'no shipping-fee request');
-    ok(cairo.includes('• الشحن: 65 EGP'), 'the shipping cost still appears in the summary');
-    ok(cairo.trimEnd().endsWith('وإحنا هنعدلها.'), 'the message ends on the edit offer');
+  await section('[2b] the customer message asks for the shipping advance and names the balance', async () => {
+    const cairo = buildOrderTelegramMessage({ ...ORDER, shippingCost: undefined });
+    ok(cairo.includes('💳 الدفع قبل التجهيز'), 'the payment block is present');
+    ok(cairo.includes('• المطلوب الآن: 65 EGP (الشحن مقدمًا)'), 'the shipping fee is the advance');
+    ok(cairo.includes('• المتبقي عند الاستلام: 1,550 EGP'), 'the balance after the advance is stated');
+    ok(cairo.includes('• فودافون كاش / إنستاباي: 01013380313'), 'the cash-in line is named');
+    ok(cairo.includes('ابعت صورة الإيصال هنا'), 'the receipt goes to the same WhatsApp');
+    ok(cairo.includes('غير مسترد لو رفضت الاستلام'), 'the refusal policy is explicit');
+    ok(cairo.includes('مسترد بالكامل لو إحنا لغينا'), 'the cancellation refund is explicit');
+    ok(cairo.trimEnd().endsWith('قولنا قبل الدفع.'), 'the message ends on the edit offer before payment');
 
-    const aswan = buildOrderTelegramMessage({ ...ORDER, city: 'Aswan', shippingCost: undefined });
+    const aswan = buildOrderTelegramMessage({ ...ORDER, city: 'Aswan', shippingCost: undefined, total: 1650 });
     ok(aswan.includes('• الشحن: 100 EGP'), 'remote governorate shipping is still summarised');
+    ok(aswan.includes('• المطلوب الآن: 100 EGP (الشحن مقدمًا)'), 'the remote advance is the remote shipping');
+    ok(aswan.includes('• المتبقي عند الاستلام: 1,550 EGP'), 'the remote balance is recomputed');
 
     const stored = buildOrderTelegramMessage({ ...ORDER, city: 'Cairo', shippingCost: 120 });
     ok(stored.includes('• الشحن: 120 EGP'), 'the stored shipping cost is used when present');
+    ok(stored.includes('• المطلوب الآن: 120 EGP (الشحن مقدمًا)'), 'the advance follows the stored cost');
+    ok(stored.includes('• المتبقي عند الاستلام: 1,495 EGP'), 'the balance follows the stored cost');
   });
 
   await section('[2c] an order over the free-shipping threshold says shipping is free', async () => {
@@ -264,22 +278,65 @@ try {
     ok(!derived.includes('• الشحن: 0'), 'a zero amount is never printed as if it were a charge');
     ok(derived.indexOf('• المجموع الفرعي:') < derived.indexOf('• الشحن: مجاني'),
       'the free-shipping line stays inside the totals summary');
+    ok(derived.includes('• المطلوب الآن: 100 EGP (عربون تأكيد — يتخصم من الإجمالي)'),
+      'free shipping swaps the advance for a confirmation deposit');
+    ok(derived.includes('• المتبقي عند الاستلام: 2,150 EGP'), 'the deposit is deducted, never added');
 
     const stored = buildOrderTelegramMessage({
       ...ORDER, subtotal: 3200, shippingCost: 0, total: 3200,
     });
     ok(stored.includes('• الشحن: مجاني'), 'a stored zero shipping cost is still named as free');
+    ok(stored.includes('• المتبقي عند الاستلام: 3,100 EGP'), 'the deposit comes off the stored total');
 
     const below = buildOrderTelegramMessage({
-      ...ORDER, city: 'Cairo', subtotal: 2400, shippingCost: undefined, total: 2465,
+      ...ORDER, city: 'Cairo', subtotal: 2400, discount: 0, shippingCost: undefined, total: 2465,
     });
     ok(below.includes('• الشحن: 65 EGP'), 'below the threshold the real charge still appears');
     ok(!below.includes('مجاني'), 'below the threshold nothing claims free shipping');
+    ok(below.includes('• المطلوب الآن: 65 EGP (الشحن مقدمًا)'), 'below the threshold the advance is the fee');
 
     const noCity = buildOrderTelegramMessage({
       ...ORDER, city: '', subtotal: 2500, shippingCost: 0, total: 2500,
     });
     ok(!noCity.includes('• الشحن:'), 'without a city no free-shipping promise is invented');
+    ok(!noCity.includes('• المطلوب الآن:'), 'without a city no advance is requested');
+  });
+
+  await section('[2d] a legacy order keeps the fee inside its stored total', async () => {
+    // `orders` has no shipping column: the fee is read back from
+    // total = subtotal + shipping - discount. An order created before free
+    // shipping shipped (2026-12-01) still carries 65 / 100 in its total, so it
+    // must never be described as free while asking for the deposit.
+    const legacy = buildOrderTelegramMessage({
+      ...ORDER, city: 'Cairo', subtotal: 2500, discount: 0, shippingCost: undefined, total: 2565,
+    });
+    ok(legacy.includes('• الشحن: 65 EGP'), 'the legacy fee is named, not hidden as free');
+    ok(!legacy.includes('مجاني'), 'a stored fee is never called free shipping');
+    ok(legacy.includes('• المطلوب الآن: 65 EGP (الشحن مقدمًا)'), 'the advance is the fee that was charged');
+    ok(legacy.includes('• المتبقي عند الاستلام: 2,500 EGP'), 'the balance is the stored subtotal');
+    ok(legacy.indexOf('• المجموع الفرعي: 2,500') < legacy.indexOf('• الإجمالي: 2,565'),
+      'the legacy summary still reconciles');
+
+    const legacyRemote = buildOrderTelegramMessage({
+      ...ORDER, city: 'Aswan', subtotal: 2500, discount: 200, shippingCost: undefined, total: 2400,
+    });
+    ok(legacyRemote.includes('• الشحن: 100 EGP'), 'the legacy remote fee is named');
+    ok(legacyRemote.includes('• المطلوب الآن: 100 EGP (الشحن مقدمًا)'), 'the legacy remote advance is 100');
+    ok(legacyRemote.includes('• المتبقي عند الاستلام: 2,300 EGP'), 'the legacy remote balance is correct');
+  });
+
+  await section('[2e] only an order awaiting confirmation asks for the advance', async () => {
+    for (const status of ['Processing', 'Shipped', 'Delivered', 'Cancelled']) {
+      const resent = buildOrderTelegramMessage({ ...ORDER, status });
+      ok(!resent.includes('💳'), `${status} re-send has no payment block`);
+      ok(!resent.includes('المطلوب الآن:'), `${status} re-send asks for no advance`);
+      ok(resent.includes('ردّ علينا بـ ✅'), `${status} re-send keeps the ordinary confirmation line`);
+      ok(resent.trimEnd().endsWith('وإحنا هنعدلها.'), `${status} re-send keeps the edit offer`);
+    }
+    const confirmed = buildOrderTelegramMessage({ ...ORDER, status: 'Confirmed' });
+    ok(confirmed.includes('💳 الدفع قبل التجهيز'), 'a Confirmed order still asks for the advance');
+    const fresh = buildOrderTelegramMessage({ ...ORDER, status: undefined });
+    ok(fresh.includes('💳 الدفع قبل التجهيز'), 'a just-placed order without a status still asks');
   });
 
   await section('[3] Telegram receives plain text plus an inline keyboard', async () => {
@@ -482,6 +539,8 @@ try {
     ok(body.text.includes('• Silk Abaya (M / Black) × 1 — 1,300 EGP'), 'carries the known items');
     ok(body.text.includes('• الإجمالي: 1,865 EGP'), 'carries the server total');
     ok(!body.text.includes('حسب العميل'), 'server-priced amounts are not labelled unverified');
+    ok(!body.text.includes('💳 الدفع قبل التجهيز'), 'an unrecorded order never asks the customer to transfer money');
+    ok(!body.text.includes('المطلوب الآن:'), 'no advance amount for an order the database never received');
     ok(!body.text.includes('fetch failed'), 'no raw error leaks into Telegram');
     ok(calls[0].init.signal, 'the alert path is time-bounded');
 

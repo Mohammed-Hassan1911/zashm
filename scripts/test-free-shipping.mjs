@@ -66,8 +66,10 @@ ok(/getShippingCost\(\s*dupOrder\.city\s*,\s*dupOrder\.subtotal\s*\)/.test(order
   'idempotent duplicate replay passes the stored subtotal');
 ok(/getShippingCost\(\s*validated\.customer\.city\s*,\s*subtotal\s*\)/.test(adminOrdersSrc),
   'admin order edit passes the recomputed subtotal');
-ok(/getShippingCost\(\s*order\.city\s*,\s*subtotal\s*\)/.test(libSrc),
-  'Telegram/WhatsApp confirmation derives shipping from the subtotal');
+ok(/getShippingCost\(\s*city\s*,\s*Number\.isFinite\(subtotal\)\s*\?\s*subtotal\s*:\s*0\s*\)/.test(libSrc),
+  'Telegram/WhatsApp confirmation falls back to the city table only without usable totals');
+ok(/total - subtotal \+ discount/.test(libSrc),
+  'the confirmation reads the fee back from the stored totals');
 ok(/getShippingCost\(\s*before\.city\s*,\s*before\.subtotal\s*\)/.test(libSrc)
   && /getShippingCost\(\s*after\.city\s*,\s*after\.subtotal\s*\)/.test(libSrc),
   'order-edit diff derives both shipping figures from their subtotals');
@@ -175,8 +177,10 @@ ok(/\{Number\(success\.shippingCost \|\| 0\) > 0 \? \(/.test(cart)
   'the order confirmation invoice names free shipping instead of hiding the row');
 ok(/\.order-invoice-totals \.is-free-shipping \{ color: var\(--gold\); font-weight: 600; \}/.test(cssSource),
   'the confirmation free-shipping line is gold too');
-ok(/• الشحن: مجاني/.test(read('api/_lib.js')) && /FREE_SHIPPING_THRESHOLD/.test(read('api/_lib.js').slice(read('api/_lib.js').indexOf('• الشحن: مجاني') - 400, read('api/_lib.js').indexOf('• الشحن: مجاني'))),
-  'the Telegram confirmation names free shipping only when the order passed the threshold');
+ok(/• الشحن: مجاني/.test(read('api/_lib.js'))
+  && /else if \(split\.freeShipping\) \{/.test(read('api/_lib.js'))
+  && /subtotal >= FREE_SHIPPING_THRESHOLD/.test(read('api/_lib.js')),
+  'the Telegram confirmation names free shipping only when the split says it is free');
 ok(/padding: tight \? '6px 9px' : compact \? '8px 10px' : '14px 16px'/.test(bar)
   && /fontSize: compact \? 9 : 11/.test(bar),
   'compact bar is visibly smaller than the page version');
