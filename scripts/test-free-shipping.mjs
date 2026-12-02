@@ -108,6 +108,17 @@ ok(!/<style[\s>]/.test(marquee) && !/<style[\s>]/.test(drawer),
   'ticker and bag styles ship in the external sheet, not an inline <style> the CSP would block');
 ok(/\.zashm-fs-marquee \{/.test(cssSource) && /\.zashm-fs-marquee \{/.test(css),
   'the ticker styles are in the checksummed CSS source and the generated sheet');
+ok(/\.zashm-fs-group \{[\s\S]*?padding: 6px 0;/.test(cssSource)
+  && /\.zashm-fs-group \{[\s\S]*?padding: 6px 0;/.test(css),
+  'the moving strip is a slim 6px band, not a second header row');
+ok(/\.zashm-fs-item \{[\s\S]*?font-size: clamp\(9\.5px, 0\.62vw, 10\.5px\);/.test(cssSource)
+  && /\.zashm-fs-item \{[\s\S]*?font-size: clamp\(9\.5px, 0\.62vw, 10\.5px\);/.test(css),
+  'the ticker copy stays a small caption at every width');
+ok(/\.zashm-fs-brand-word \{[\s\S]*?font-size: 10\.5px;/.test(cssSource)
+  && /\.zashm-fs-brand-word \{[\s\S]*?font-size: 10\.5px;/.test(css),
+  'the ZASHM brand mark shrinks with the strip');
+ok(/prefers-reduced-motion: reduce[\s\S]*?\.zashm-fs-group \{[\s\S]*?padding: 7px 12px;/.test(css),
+  'the static reduced-motion fallback is just as slim');
 ok(/prefers-reduced-motion: reduce/.test(css) && /animation: none/.test(css),
   'the ticker stops moving when reduced motion is requested');
 ok(/\.zashm-fs-group \.zashm-fs-brand \{ display: none; \}/.test(css),

@@ -6221,41 +6221,41 @@ html {
   align-items: center;
   justify-content: space-around;
   min-width: 100vw;
-  padding: 12px 0;
+  padding: 6px 0;
 }
 .zashm-fs-item {
   display: inline-flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
   white-space: nowrap;
   font-family: var(--font-body);
-  font-size: clamp(10.5px, 0.78vw, 12px);
+  font-size: clamp(9.5px, 0.62vw, 10.5px);
   font-weight: 500;
-  letter-spacing: 0.24em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--text3);
 }
 .zashm-fs-item strong {
   font-weight: 700;
-  letter-spacing: 0.26em;
+  letter-spacing: 0.22em;
   color: var(--gold-2);
 }
 .zashm-fs-amount {
   color: var(--text1);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
 }
 .zashm-fs-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: 0 0 auto;
-  margin: 0 clamp(16px, 2.2vw, 30px);
+  margin: 0 clamp(12px, 1.8vw, 22px);
 }
 .zashm-fs-brand-line {
   position: relative;
   display: block;
-  width: 14px;
+  width: 11px;
   height: 1px;
   background: linear-gradient(90deg, transparent, rgba(201, 168, 76, 0.55));
 }
@@ -6266,8 +6266,8 @@ html {
   content: '';
   position: absolute;
   top: -2px;
-  width: 4px;
-  height: 4px;
+  width: 3px;
+  height: 3px;
   border: 1px solid rgba(201, 168, 76, 0.55);
   transform: rotate(45deg);
 }
@@ -6275,13 +6275,13 @@ html {
 .zashm-fs-brand-line:last-child::after { left: -2px; }
 .zashm-fs-brand-word {
   font-family: var(--font-display);
-  font-size: 12.5px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.34em;
+  letter-spacing: 0.28em;
   line-height: 1;
   text-transform: uppercase;
   color: var(--gold-light);
-  padding-left: 0.34em;
+  padding-left: 0.28em;
   text-shadow: 0 0 10px rgba(201, 168, 76, 0.18);
 }
 @keyframes zashm-fs-scroll {
@@ -6289,11 +6289,11 @@ html {
   to { transform: translate3d(-50%, 0, 0); }
 }
 @media (max-width: 380px) {
-.zashm-fs-item { letter-spacing: 0.18em; gap: 6px; }
-.zashm-fs-item strong { letter-spacing: 0.2em; }
-.zashm-fs-brand { gap: 6px; margin: 0 12px; }
-.zashm-fs-brand-line { width: 10px; }
-.zashm-fs-brand-word { font-size: 12px; letter-spacing: 0.26em; padding-left: 0.26em; }
+.zashm-fs-item { letter-spacing: 0.16em; gap: 5px; }
+.zashm-fs-item strong { letter-spacing: 0.18em; }
+.zashm-fs-brand { gap: 5px; margin: 0 9px; }
+.zashm-fs-brand-line { width: 8px; }
+.zashm-fs-brand-word { font-size: 10px; letter-spacing: 0.22em; padding-left: 0.22em; }
 }
 @media (prefers-reduced-motion: reduce) {
 .zashm-fs-track {
@@ -6306,8 +6306,8 @@ html {
     width: 100%;
     justify-content: center;
     flex-wrap: wrap;
-    row-gap: 6px;
-    padding: 11px 16px;
+    row-gap: 4px;
+    padding: 7px 12px;
   }
 .zashm-fs-group[data-clone="true"] { display: none; }
 .zashm-fs-group .zashm-fs-item:not(:first-child),
