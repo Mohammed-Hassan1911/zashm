@@ -460,15 +460,18 @@ ok(finder.includes('aria-hidden={sizeGuideOpen ? \'true\' : undefined}') &&
    /onClick=\{\(\) => \{[\s\S]{0,220}onOpenSizeGuide\(\);/.test(finder) &&
    !/onClick=\{\(\) => \{[\s\S]{0,120}close\(\);[\s\S]{0,80}onOpenSizeGuide\(\)/.test(finder),
   'the size guide opens above the finder and never closes it');
-ok(finder.includes('if (sizeGuideOpenRef.current) return;') &&
-   finder.includes("event.key !== 'Escape'"),
-  'Escape belongs to the size guide while it is open');
+ok(finder.includes('if (sizeGuideOpenRef.current) return;'),
+  'while the size guide is stacked above, the finder leaves focus handling to it');
+ok(!/className="size-finder-overlay"[\s\S]{0,260}?onClick/.test(finder),
+  'tapping the scrim cannot dismiss the flow');
+ok(!finder.includes("event.key !== 'Escape'") && !finder.includes("event.key === 'Escape'"),
+  'Escape is not a second exit either: only the X or a chosen size closes');
+ok(/className="size-finder-close" onClick=\{close\}/.test(finder),
+  'the X button is the sole dismissal control');
 ok(finder.includes('guideButtonRef.current?.focus?.({ preventScroll: true })'),
   'closing the guide returns focus to the Size guide button');
 ok(finder.includes('role="dialog"') && finder.includes('aria-modal="true"'),
   'the flow is a modal dialog');
-ok(finder.includes("event.key !== 'Escape'") && finder.includes('event.stopPropagation();'),
-  'Escape closes the dialog');
 ok(finder.includes("body.style.overflow = 'hidden'"), 'the page behind the dialog is locked');
 ok(finder.includes("html.style.overflow = 'hidden'") && finder.includes("body.style.position = 'fixed'") &&
    finder.includes('window.scrollTo(0, scrollY)') && finder.includes("body.classList.add('size-finder-open')") &&

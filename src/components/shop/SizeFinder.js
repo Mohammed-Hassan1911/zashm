@@ -609,9 +609,10 @@ export default function SizeFinder({
     }
   }, []);
 
-  // Lock the page behind the dialog and let Escape close it. The page's exact
-  // scroll position is restored on exit. While the size guide is open on top,
-  // Escape belongs to the guide, not to the finder.
+  // Lock the page behind the dialog. The page's exact scroll position is
+  // restored on exit. The scrim and Escape deliberately do not dismiss the
+  // flow: a stray tap must not throw away four answers mid-way, so the X
+  // button (or choosing a size) is the only exit.
   useEffect(() => {
     if (!open) return undefined;
 
@@ -647,16 +648,6 @@ export default function SizeFinder({
     body.style.overflow = 'hidden';
     body.classList.add('size-finder-open');
 
-    const onKeyDown = (event) => {
-      if (event.key !== 'Escape') return;
-      // The guide is stacked above the finder and owns Escape while it is open.
-      // Do not stop propagation, so the product page can close the guide.
-      if (sizeGuideOpenRef.current) return;
-      event.stopPropagation();
-      close();
-    };
-
-    document.addEventListener('keydown', onKeyDown);
     return () => {
       html.style.overflow = previous.htmlOverflow;
       // The site uses smooth scrolling globally. Keep it disabled until the
@@ -676,9 +667,8 @@ export default function SizeFinder({
       window.requestAnimationFrame?.(() => window.scrollTo(0, scrollY));
       html.style.scrollBehavior = previous.htmlScrollBehavior;
       body.classList.remove('size-finder-open');
-      document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, close]);
+  }, [open]);
 
   // Focus moves into the dialog on open and onto the question title on each
   // step, so a screen reader hears the new question instead of the old one.
@@ -900,7 +890,6 @@ export default function SizeFinder({
             animate={{ opacity: 1 }}
             exit={reduceMotion ? undefined : { opacity: 0 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
-            onClick={close}
           >
             <motion.div
               ref={dialogRef}
@@ -912,7 +901,6 @@ export default function SizeFinder({
               data-size-guide-open={sizeGuideOpen ? 'true' : 'false'}
               tabIndex={-1}
               onKeyDown={onDialogKeyDown}
-              onClick={(event) => event.stopPropagation()}
               initial={reduceMotion ? false : { opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={reduceMotion ? undefined : { opacity: 0 }}
