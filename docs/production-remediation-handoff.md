@@ -1679,3 +1679,14 @@ secret or Telegram token in the 36-file artifact.
   `resolveShippingCost`, `statusAllowsAdvance`, `advancePaymentSplit`,
   `skipPayment: true`, the new `بعد التحويل ابعت صورة للدفع` and `ف البينات`
   copy, and no `غير مسترد` / `ابعت صورة الإيصال` line.
+- Released 2026-12-02: commit `176086d` on `origin/main`; Worker version
+  `3503280b-b758-4492-8852-bafaf6a64f3a` (tag `message-copy-revert`).
+  Live checks: `/`, `/cart`, `/checkout`, `/track` → 200 and render; unknown
+  path → 404; bad-Origin `POST /api/orders` → 403; `X-Robots-Tag` + CSP
+  unchanged; `/` serves the reverted assets `index-D9O9U-zc.css` /
+  `index-DJDAUhij.js`, byte-identical to `build-production`; the deployed
+  `CartPage` / `TrackOrder` / `HomePage` chunks contain `Cash on delivery` and
+  none of `Vodafone`, `InstaPay`, `track-payment-note` or `ADVANCE_PAYMENT`.
+- Rollback target for this deploy is `25d08278-14f9-4fdd-81de-6cd51cd11176`:
+  `npx wrangler rollback 25d08278-14f9-4fdd-81de-6cd51cd11176 --config wrangler.production.toml`
+  (that version carries the storefront split, not the reverted message copy).
