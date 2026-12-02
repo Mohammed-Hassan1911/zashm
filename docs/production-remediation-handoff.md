@@ -1743,3 +1743,21 @@ Pre-domain launch still requires removing `ZASHM_STOREFRONT_NOINDEX` /
 `ZASHM_TEMP_WORKERS_DEV`, pointing `PUBLIC_BASE_URL`/`ALLOWED_ORIGINS` at the
 final domain, adding uptime monitoring, confirming Supabase backups, and one
 approved real test order.
+
+Post-release database verification (2026-12-02, owner-run): the owner ran
+`supabase/verify_launch_report.sql` (SELECT-only, single result set) in the
+Supabase SQL Editor → **28/28 PASS, 0 failing/MISSING**. Confirmed live: RLS on
+`products`, `users`, `orders`, `coupons`, `product_reviews`,
+`zshm_rate_limits`, `zshm_deploy_flags` and `storage.objects`; no
+anon/authenticated table or column grant on `users/orders/coupons/
+product_reviews` or the base `products`; `products_public` active-only and free
+of `reservedStock`; `products` bucket present/public (5 MB,
+jpeg/png/webp/gif/avif) with no blanket public-listing policy; atomic
+order/coupon/rate-limit functions present with pinned `search_path` and no
+browser EXECUTE; last-admin + coupon-delete triggers enabled;
+`users.session_version` and `product_reviews."photoPath"` present;
+`reservedStock` zero on every product; at least one admin. Counts: 1 product
+(1 active), 5 orders (0 cancelled), 1 coupon (1 active). No customer rows or
+secrets were read. This closes the "no DB access" blocker for RLS/grants/view/
+storage/functions/triggers. Still out of scope: live admin login and writes,
+Supabase backups, and an external uptime monitor.

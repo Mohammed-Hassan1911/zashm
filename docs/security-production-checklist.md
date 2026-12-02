@@ -58,6 +58,33 @@ Current data baseline (owner-run 2026-11-22):
   2-admin / 8-order baseline (2026-11-20) and the audit's 3-admin / 9-order
   figure are historical and superseded. No identities or customer PII are
   copied into this document.
+
+Read-only SQL verification (2026-12-02, owner-run in the Supabase SQL Editor):
+
+- `supabase/verify_launch_report.sql` (SELECT-only, one result set) returned
+  **28/28 PASS, 0 FAIL/MISSING**. Confirmed live:
+  - RLS enabled on `products`, `users`, `orders`, `coupons`,
+    `product_reviews`, `zshm_rate_limits`, `zshm_deploy_flags` and
+    `storage.objects`.
+  - anon/authenticated have no table- or column-level privilege on `users`,
+    `orders`, `coupons`, `product_reviews` or the base `products` table;
+    `products_public` is readable by both.
+  - `products_public` filters `active IS TRUE` and does not expose
+    `reservedStock`.
+  - the `products` bucket exists and is public with a 5 MB limit and
+    jpeg/png/webp/gif/avif MIME types; no storage policy grants anon a blanket
+    listing (`qual IS NULL`).
+  - the order/coupon/rate-limit functions exist, pin `search_path`, and are
+    not executable by anon/authenticated.
+  - the last-admin and coupon-delete guard triggers are enabled;
+    `users.session_version` and `product_reviews."photoPath"` exist.
+  - `reservedStock` is zero on every product and at least one admin remains.
+- Live counts at verification: 1 product (1 active), 5 orders (0 cancelled),
+  1 coupon (1 active). No customer rows or secrets were copied.
+- This closes the earlier "no DB access" blocker for RLS, grants, view,
+  storage, functions, triggers and the critical columns. Still outside this
+  check: live admin login/write, Supabase backups and external uptime
+  monitoring.
 - The owner deleted all orders on 2026-11-22 (pre-deletion count was `9`). Since
   `atomic_delete_order` is the only path that reconciles stock and coupon usage,
   a raw `DELETE FROM public.orders` leaves those values untouched; a read-only
