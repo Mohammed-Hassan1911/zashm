@@ -16,6 +16,7 @@ const requireHelper = createRequire(import.meta.url);
 const {
   buildNotFoundResponse,
   checkProductExists,
+  createProductExistenceCache,
   isCrawler,
   isProductId,
   productIdFromPath,
@@ -127,8 +128,51 @@ console.log('\n[3] products_public lookup');
 
   eq(await checkProductExists('123', { env: { ...ENV, SUPABASE_URL: 'not a url' }, fetchImpl: missingIdFetch }), null,
     'an unparseable Supabase URL fails open');
-  ok(/AbortSignal\.timeout\(8000\)/.test(read('src/lib/product-exists.cjs')),
-    'the lookup timeout leaves headroom for slow Supabase round trips');
+  ok(/timeoutMs = 8000/.test(read('src/lib/product-exists.cjs')) &&
+     /AbortSignal\.timeout\(timeoutMs\)/.test(read('src/lib/product-exists.cjs')),
+    'the lookup timeout is bounded and configurable per runtime');
+}
+
+// ─── [3b] existence cache ────────────────────────────────────────────────────
+console.log('\n[3b] product existence cache');
+{
+  let now = 1_000;
+  let calls = 0;
+  const fetchImpl = fakeFetch(() => {
+    calls += 1;
+    return { ok: true, status: 200, json: async () => [] };
+  });
+  const cache = createProductExistenceCache({ now: () => now, ttlMs: 1000, missingTtlMs: 100 });
+  eq(await cache.check('123', { env: ENV, fetchImpl }), false, 'the first check returns the database answer');
+  eq(calls, 1, 'the first check queries once');
+  eq(await cache.check('123', { env: ENV, fetchImpl }), false, 'the cached answer is reused');
+  eq(calls, 1, 'a repeated check makes no extra request');
+  now += 101;
+  eq(await cache.check('123', { env: ENV, fetchImpl }), false, 'a negative answer expires quickly');
+  eq(calls, 2, 'the expired negative answer is refreshed');
+
+  let found = false;
+  const foundFetch = fakeFetch(() => ({
+    ok: true,
+    status: 200,
+    json: async () => (found ? [{ id: 123 }] : []),
+  }));
+  const positive = createProductExistenceCache({ now: () => now, ttlMs: 1000, missingTtlMs: 100 });
+  eq(await positive.check('456', { env: ENV, fetchImpl: foundFetch }), false, 'a missing row returns false');
+  found = true;
+  eq(await positive.check('456', { env: ENV, fetchImpl: foundFetch }), false, 'the cached negative answer is still used');
+  eq(foundFetch.calls.length, 1, 'a cached negative answer makes no extra request');
+  now += 101;
+  eq(await positive.check('456', { env: ENV, fetchImpl: foundFetch }), true, 'after expiry the new positive answer is read');
+  eq(await positive.check('456', { env: ENV, fetchImpl: foundFetch }), true, 'the positive answer is cached');
+  eq(foundFetch.calls.length, 2, 'a positive answer is not re-queried inside its TTL');
+
+  const unknown = createProductExistenceCache({ now: () => now });
+  eq(await unknown.check('789', { env: {}, fetchImpl: fakeFetch(() => { throw new Error('no'); }) }), null,
+    'an unknown answer stays unknown');
+  eq(unknown.size, 1, 'the unknown answer is cached briefly to fail open fast');
+  unknown.clear();
+  eq(unknown.size, 0, 'clear() empties the cache (used by the Worker tests)');
 }
 
 // ─── [4] the 404 response ────────────────────────────────────────────────────
@@ -158,15 +202,19 @@ console.log('\n[5] middleware wiring and dev server');
      /\/product\/:path\*/.test(middleware),
     'the middleware runs on product detail pages and the SPA shell (Node.js runtime)');
   ok(/from '\.\/src\/lib\/product-exists\.cjs'/.test(middleware), 'the middleware reuses the tested helpers');
-  ok(middleware.indexOf('isCrawler(') < middleware.indexOf('checkProductExists('),
-    'crawlers are detected before any database request');
+  ok(/if \(id !== null\) \{/.test(middleware) &&
+     /if \(!isProductId\(id\)\) return buildNotFoundResponse\(request\)/.test(middleware),
+    'every product path is parsed and malformed ids become a real 404');
+  ok(/productExistence\.check\(id, \{ timeoutMs: PRODUCT_EXISTS_TIMEOUT_MS \}\)/.test(middleware),
+    'the middleware uses the cached existence lookup with a shopper-sized timeout');
   ok(/if \(exists === false\) return buildNotFoundResponse\(request\);/.test(middleware),
     'only a confirmed missing product becomes a 404');
+  ok(!/isCrawler/.test(middleware),
+    'the storefront no longer only tells crawlers the truth');
   ok(/headers\.set\('x-middleware-next', '1'\)/.test(middleware),
     'passthrough returns the documented continuation header');
-  ok(/if \(id !== null && isCrawler\([\s\S]*?\)\)/.test(middleware) &&
-     /return continueRequest\(contentSecurityPolicy\(\)\);/.test(middleware),
-    'non-crawler and non-detail requests continue with the request-time CSP');
+  ok(/return continueRequest\(contentSecurityPolicy\(\)\);/.test(middleware),
+    'requests continue with the request-time CSP');
   ok(!/^\s*return;\s*$/m.test(middleware),
     'the middleware never returns undefined (that drops the response body)');
 

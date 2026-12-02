@@ -884,8 +884,8 @@ try {
       // the stylesheet that now owns them.
       assert.ok(/\.mobile-nav-item\s*\{[^}]*min-width:\s*(4[4-9]|[5-9]\d)px;[^}]*min-height:\s*(4[4-9]|[5-9]\d)px/.test(css),
         'mobile nav items are at least 44px');
-      assert.ok(/\.mobile-nav-label\s*\{[^}]*font-size:\s*11px;[^}]*font-weight:\s*500/.test(css),
-        'mobile nav labels are 11px and lighter, so they read as a caption');
+      assert.ok(/\.mobile-nav-label\s*\{[^}]*font-size:\s*10px;[^}]*font-weight:\s*600[^}]*letter-spacing:\s*1\.1px/.test(css),
+        'mobile nav labels are a small, widely tracked 10px caption');
       assert.ok(/mobile-nav--keyboard-open/.test(nav),
         'the keyboard-open state still hides the bottom nav');
       assert.ok(/padding:\s*\n\s*'0 max\(14px, calc\(env\(safe-area-inset-right, 0px\) \+ 14px\)\) calc\(6px \+ env\(safe-area-inset-bottom, 0px\)\) max\(14px, calc\(env\(safe-area-inset-left, 0px\) \+ 14px\)\)'/.test(nav) &&
@@ -1384,7 +1384,7 @@ try {
     await step('no backdrop blur on phones where it would sample a moving page', () => {
       assert.ok(/\.label-badge,\s*\.product-card-labels \.label-badge,\s*\.product-card-label-row \.label-badge \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;/.test(touch),
         'badges over photos use solid glass');
-      assert.ok(/\.mobile-nav-inner \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;\s*background: linear-gradient\(180deg, rgba\(32, 28, 24, 0\.88\) 0%, rgba\(14, 13, 12, 0\.92\) 100%\);/.test(touch),
+      assert.ok(/\.mobile-nav-inner \{\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;\s*background: linear-gradient\(180deg, rgba\(30, 27, 22, 0\.94\) 0%, rgba\(12, 11, 10, 0\.97\) 100%\);/.test(touch),
         'the mobile dock is lighter glass but still opaque enough to read');
       assert.ok(!/backdropFilter: 'blur\(8px\)'/.test(product),
         'the gallery controls no longer blur the photo they sit on');

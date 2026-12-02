@@ -2211,17 +2211,17 @@ div[style*="position: 'sticky'"],
   display: none;
   pointer-events: none;
 }
-/* The capsule itself: restrained smoked glass. A softer blur, a thinner rim
-   and a much shorter shadow than a full-width bar, so it floats without
-   shouting. */
+/* The capsule itself: smoked glass with a hairline gold rim. The extra width
+   and the tighter rhythm give the four labels room to breathe, so the dock
+   reads as a piece of jewellery rather than a toolbar. */
 .mobile-nav-inner {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
-  width: min(100%, 320px);
+  gap: 2px;
+  width: min(100%, 348px);
   margin: 0 auto;
-  padding: 4px;
+  padding: 5px;
   box-sizing: border-box;
   border-radius: 999px;
   pointer-events: auto;
@@ -2230,15 +2230,17 @@ div[style*="position: 'sticky'"],
   -webkit-user-select: none;
   user-select: none;
   background:
-    linear-gradient(180deg, rgba(38, 34, 29, 0.6) 0%, rgba(18, 16, 14, 0.72) 100%);
-  border: 1px solid rgba(255, 240, 205, 0.1);
+    linear-gradient(180deg, rgba(30, 27, 22, 0.82) 0%, rgba(12, 11, 10, 0.92) 100%);
+  border: 1px solid rgba(247, 232, 188, 0.14);
   /* A 12px blur is visually indistinguishable from 20px at this size, but it
      is a good deal cheaper to recompute while the page scrolls underneath. */
   -webkit-backdrop-filter: blur(12px) saturate(140%);
   backdrop-filter: blur(12px) saturate(140%);
   box-shadow:
-    0 10px 26px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 250, 234, 0.16);
+    0 20px 44px rgba(0, 0, 0, 0.58),
+    0 0 28px rgba(201, 168, 76, 0.06),
+    0 0 0 1px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 250, 234, 0.18);
 }
 /* The gloss: a faint band of light on the crown, nothing more. */
 .mobile-nav-inner::before {
@@ -2249,9 +2251,9 @@ div[style*="position: 'sticky'"],
   border-radius: inherit;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.02) 34%,
-    rgba(255, 255, 255, 0) 56%
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0.025) 32%,
+    rgba(255, 255, 255, 0) 54%
   );
   pointer-events: none;
 }
@@ -2259,14 +2261,14 @@ div[style*="position: 'sticky'"],
 .mobile-nav-inner::after {
   content: '';
   position: absolute;
-  inset: 0 18% auto;
+  inset: 0 14% auto;
   height: 1px;
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(232, 200, 112, 0.34) 24%,
-    rgba(255, 236, 190, 0.5) 50%,
-    rgba(232, 200, 112, 0.34) 76%,
+    rgba(232, 200, 112, 0.38) 22%,
+    rgba(255, 240, 200, 0.62) 50%,
+    rgba(232, 200, 112, 0.38) 78%,
     transparent
   );
   pointer-events: none;
@@ -2279,33 +2281,80 @@ div[style*="position: 'sticky'"],
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-width: 46px;
-  min-height: 50px;
-  padding: 5px 6px 4px;
+  gap: 4px;
+  min-width: 48px;
+  min-height: 54px;
+  padding: 7px 6px 6px;
   border: 0;
   border-radius: 999px;
   background: none;
   cursor: pointer;
-  color: var(--text3);
+  color: var(--text2);
   -webkit-tap-highlight-color: transparent;
   transition: color 0.25s ease;
 }
-.mobile-nav-item.is-active { color: var(--gold-light); }
+/* A whisper-thin divider between the four items. It disappears around the
+   active item so the travelling plate reads as one continuous piece. */
+.mobile-nav-item + .mobile-nav-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 17px;
+  transform: translateY(-50%);
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(247, 232, 188, 0.11) 24%,
+    rgba(247, 232, 188, 0.11) 76%,
+    transparent
+  );
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.mobile-nav-item.is-active::before,
+.mobile-nav-item.is-active + .mobile-nav-item::before {
+  opacity: 0;
+}
+.mobile-nav-item.is-active { color: var(--gold-1); }
+/* A short gold rule under the active label: the smallest possible signature,
+   and the only decorative mark that is always visible. */
+.mobile-nav-item.is-active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  width: 13px;
+  height: 1px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, transparent, var(--gold-1), transparent);
+  box-shadow: 0 0 8px rgba(232, 200, 112, 0.4);
+  pointer-events: none;
+}
 /* The travelling plate: a lens of gold-tinted glass that settles under the
    active item. It is positioned from the live item boxes (see MobileNav), so
    it can also follow a finger across the dock before snapping into place. */
 .mobile-nav-plate {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
+  top: 5px;
+  bottom: 5px;
   left: 0;
   z-index: 0;
   width: 0;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 247, 224, 0.12) 0%, rgba(232, 200, 112, 0.07) 100%);
-  border: 1px solid rgba(255, 236, 190, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.22);
+  background:
+    radial-gradient(
+      120% 130% at 50% 0%,
+      rgba(247, 232, 188, 0.16) 0%,
+      rgba(247, 232, 188, 0.045) 46%,
+      rgba(247, 232, 188, 0) 76%
+    ),
+    linear-gradient(180deg, rgba(247, 232, 188, 0.09) 0%, rgba(201, 168, 76, 0.03) 100%);
+  border: 1px solid rgba(247, 232, 188, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.22),
+    0 4px 14px rgba(0, 0, 0, 0.28);
   pointer-events: none;
 }
 .mobile-nav-icon {
@@ -2313,18 +2362,30 @@ div[style*="position: 'sticky'"],
   z-index: 1;
   display: flex;
   line-height: 0;
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.3s ease;
 }
 .mobile-nav-item.is-active .mobile-nav-icon {
   transform: translateY(-1px);
+  filter: drop-shadow(0 0 6px rgba(232, 200, 112, 0.35));
 }
+/* The label is a caption, not a second headline: small, widely tracked and
+   set in Montserrat so it stays crisp under the thinner icons. */
 .mobile-nav-label {
   position: relative;
   z-index: 1;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.8px;
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  line-height: 1;
   text-transform: uppercase;
+  /* 82% of --text2 stays above the 4.5:1 contrast floor on the smoked glass;
+     the active label is full-strength gold. */
+  opacity: 0.82;
+  transition: opacity 0.25s ease;
+}
+.mobile-nav-item.is-active .mobile-nav-label {
+  opacity: 1;
 }
 /* A minted badge: the dark ring is a box-shadow so it still reads on the
    gold plate and on the plain pane alike. */
@@ -8440,7 +8501,7 @@ body.is-page-hidden *::after {
 .mobile-nav-inner {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-    background: linear-gradient(180deg, rgba(32, 28, 24, 0.88) 0%, rgba(14, 13, 12, 0.92) 100%);
+    background: linear-gradient(180deg, rgba(30, 27, 22, 0.94) 0%, rgba(12, 11, 10, 0.97) 100%);
   }
 }
 /* The desktop checkout gets real breathing room: a wider shell, a taller

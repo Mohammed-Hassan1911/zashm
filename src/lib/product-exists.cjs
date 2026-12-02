@@ -5,10 +5,12 @@
 // engines only see the status line, so this helper lets the middleware verify
 // the id against `products_public` and answer a real 404.
 //
-// The check is only performed for crawlers: shoppers keep the instant static
-// shell with no extra network round trip, while Googlebot/Bingbot get an
-// honest status. Anything unexpected (missing env, timeout, DB error) fails
-// open so a flaky dependency can never 404 a real product.
+// The check now runs for every product request, not only crawlers: a shopper
+// who mistypes a product URL should also get an honest 404 instead of the SPA
+// shell with a 200. The Worker and the Vercel middleware wrap this helper in a
+// short-lived in-process cache so a live product is not re-queried on every
+// view. Anything unexpected (missing env, timeout, DB error) fails open so a
+// flaky dependency can never 404 a real product.
 //
 // This file is CommonJS on purpose: Vercel compiles `middleware.ts` to a
 // CommonJS function, and a `require()` of an ES module crashes at runtime with
@@ -50,7 +52,10 @@ function productIdFromPath(pathname) {
 // Returns true (exists), false (missing / malformed id) or null (unknown:
 // configuration missing, network error, timeout). Callers must treat null as
 // "let the request continue" rather than as a missing product.
-async function checkProductExists(id, { env = process.env, fetchImpl = fetch } = {}) {
+async function checkProductExists(
+  id,
+  { env = process.env, fetchImpl = fetch, timeoutMs = 8000 } = {},
+) {
   if (!isProductId(id)) return false;
 
   const supabaseUrl = firstEnv(env, ['SUPABASE_URL', 'VITE_SUPABASE_URL', 'REACT_APP_SUPABASE_URL']);
@@ -73,8 +78,8 @@ async function checkProductExists(id, { env = process.env, fetchImpl = fetch } =
       // Measured round trips to Supabase from the dev machine were 0.2–4.7s
       // with occasional spikes past 5s, which produced flaky fail-open 200s.
       // 8s keeps the check bounded without making a crawler 404 depend on the
-      // developer's network; a shopper never waits here.
-      signal: AbortSignal.timeout(8000),
+      // developer's network; the Worker passes a shorter budget for shoppers.
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) return null;
     const rows = await response.json();
@@ -82,6 +87,64 @@ async function checkProductExists(id, { env = process.env, fetchImpl = fetch } =
   } catch {
     return null;
   }
+}
+
+/**
+ * Small per-process cache around checkProductExists.
+ *
+ * Workers reuse an isolate for many requests, and Vercel's Node middleware
+ * reuses a function instance. A positive answer is stable for a few minutes; a
+ * missing id is cached briefly so a bot probing URLs cannot turn one 404 into a
+ * database query every time. An unknown answer (Supabase down or slow) is not
+ * cached for long and every caller still fails open.
+ */
+function createProductExistenceCache({
+  ttlMs = 5 * 60 * 1000,
+  missingTtlMs = 60 * 1000,
+  unknownTtlMs = 10 * 1000,
+  maxEntries = 500,
+  now = Date.now,
+} = {}) {
+  const entries = new Map();
+
+  const prune = () => {
+    const time = now();
+    for (const [key, entry] of entries) {
+      if (entry.expiresAt <= time) entries.delete(key);
+    }
+    // Map preserves insertion order; drop the oldest entries when the cache is
+    // still over the cap after expired rows have been removed.
+    while (entries.size > maxEntries) {
+      const oldest = entries.keys().next();
+      if (oldest.done) break;
+      entries.delete(oldest.value);
+    }
+  };
+
+  return {
+    async check(id, options = {}) {
+      const key = String(id);
+      const hit = entries.get(key);
+      if (hit && hit.expiresAt > now()) return hit.exists;
+
+      const exists = await checkProductExists(id, options);
+      entries.delete(key);
+      entries.set(key, {
+        exists,
+        expiresAt: now() + (exists === true
+          ? ttlMs
+          : exists === false ? missingTtlMs : unknownTtlMs),
+      });
+      if (entries.size > maxEntries) prune();
+      return exists;
+    },
+    clear() {
+      entries.clear();
+    },
+    get size() {
+      return entries.size;
+    },
+  };
 }
 
 async function buildNotFoundResponse(request, { fetchImpl = fetch } = {}) {
@@ -110,6 +173,7 @@ async function buildNotFoundResponse(request, { fetchImpl = fetch } = {}) {
 }
 
 module.exports = {
+  createProductExistenceCache,
   isCrawler,
   isProductId,
   productIdFromPath,

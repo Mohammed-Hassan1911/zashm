@@ -20,6 +20,7 @@ import {
   isPrivatePath,
   MAX_BUFFERED_BODY_BYTES,
   normalizePath,
+  resetProductExistenceCache,
   SECURITY_HEADERS,
   VERCEL_TELEMETRY_SHIMS,
   VercelResponse,
@@ -441,7 +442,7 @@ const unknownTelemetry = await handleRequest(
 );
 eq(unknownTelemetry.status, 404, 'unrecognised Vercel paths still reach the static 404 handler');
 
-section(10, 'crawler product 404 parity');
+section(10, 'product 404 parity for shoppers and crawlers');
 function snapshotEnv(names) {
   return Object.fromEntries(names.map((name) => [name, process.env[name]]));
 }
@@ -478,28 +479,32 @@ try {
     lookups += 1;
     return new Response(JSON.stringify(lookupRows), { status: 200 });
   };
-  const missing = await handleRequest(
-    new Request('https://zashm-staging.workers.dev/product/999999999', {
-      headers: { 'user-agent': 'Googlebot/2.1 (+http://www.google.com/bot.html)' },
-    }),
-    crawlerBindings
-  );
-  eq(missing.status, 404, 'Googlebot gets a real 404 for an unknown product id');
-  eq(await missing.text(), '<html>shipped 404</html>', 'the shipped 404.html is reused');
-  ok((missing.headers.get('x-robots-tag') || '').includes('noindex'),
-    'the crawler 404 is noindexed');
-  eq(lookups, 1, 'one public-view existence lookup is made');
 
+  resetProductExistenceCache();
   lookups = 0;
-  const shopper = await handleRequest(
+  const missing = await handleRequest(
     new Request('https://zashm-staging.workers.dev/product/999999999', {
       headers: { 'user-agent': 'Mozilla/5.0' },
     }),
     crawlerBindings
   );
-  eq(shopper.status, 200, 'shoppers keep the instant SPA shell');
-  eq(lookups, 0, 'shoppers pay no database round trip');
+  eq(missing.status, 404, 'a shopper gets a real 404 for an unknown product id');
+  eq(await missing.text(), '<html>shipped 404</html>', 'the shipped 404.html is reused');
+  ok((missing.headers.get('x-robots-tag') || '').includes('noindex'),
+    'the product 404 is noindexed');
+  eq(lookups, 1, 'one public-view existence lookup is made');
 
+  const cachedMissing = await handleRequest(
+    new Request('https://zashm-staging.workers.dev/product/999999999', {
+      headers: { 'user-agent': 'Googlebot/2.1 (+http://www.google.com/bot.html)' },
+    }),
+    crawlerBindings
+  );
+  eq(cachedMissing.status, 404, 'crawlers get the same 404');
+  eq(lookups, 1, 'the negative answer is cached per isolate');
+
+  resetProductExistenceCache();
+  lookups = 0;
   lookupRows = [{ id: '999999999' }];
   const existing = await handleRequest(
     new Request('https://zashm-staging.workers.dev/product/999999999', {
@@ -507,9 +512,66 @@ try {
     }),
     crawlerBindings
   );
-  eq(existing.status, 200, 'an existing product keeps its 200 for crawlers');
+  eq(existing.status, 200, 'an existing product keeps its 200');
+  eq(lookups, 1, 'an existing product is looked up once');
+  await handleRequest(
+    new Request('https://zashm-staging.workers.dev/product/999999999'),
+    crawlerBindings
+  );
+  eq(lookups, 1, 'the positive answer is cached too');
+
+  resetProductExistenceCache();
+  lookups = 0;
+  lookupRows = [];
+  const manifestBindings = {
+    ...crawlerBindings,
+    ASSETS: {
+      async fetch(input) {
+        const target = String(input && input.url ? input.url : input);
+        if (target.includes('/prerendered-products.json')) {
+          return new Response(JSON.stringify({ ids: ['424242'] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('<html>spa shell</html>', { status: 200 });
+      },
+    },
+  };
+  const fromManifest = await handleRequest(
+    new Request('https://zashm-staging.workers.dev/product/424242'),
+    manifestBindings
+  );
+  eq(fromManifest.status, 200, 'a product in the build manifest keeps its 200');
+  eq(lookups, 0, 'a product in the build manifest needs no database lookup');
+  const newProduct = await handleRequest(
+    new Request('https://zashm-staging.workers.dev/product/525252'),
+    manifestBindings
+  );
+  eq(newProduct.status, 404, 'an id absent from the manifest is still checked against the database');
+  eq(lookups, 1, 'only the manifest miss reaches Supabase');
+
+  resetProductExistenceCache();
+  lookups = 0;
+  lookupRows = [];
+  const malformed = await handleRequest(
+    new Request('https://zashm-staging.workers.dev/product/not-a-number'),
+    crawlerBindings
+  );
+  eq(malformed.status, 404, 'a malformed product id is a real 404');
+  eq(lookups, 0, 'a malformed id never reaches the database');
+
+  resetProductExistenceCache();
+  lookupRows = [];
+  globalThis.fetch = async () => { throw new Error('supabase down'); };
+  const failOpen = await handleRequest(
+    new Request('https://zashm-staging.workers.dev/product/123456789'),
+    crawlerBindings
+  );
+  eq(failOpen.status, 200, 'a database outage fails open instead of 404ing a real product');
 } finally {
   globalThis.fetch = fetchBeforeCrawler;
+  resetProductExistenceCache();
   restoreEnv(crawlerEnvBackup);
 }
 
@@ -768,7 +830,11 @@ ok((prerenderedProduct.headers.get('Content-Security-Policy') || '').length > 20
   'prerendered product HTML keeps the CSP');
 ok(prerenderLookups.includes('/product/123/index.html'), 'the build product shell was read from ASSETS');
 prerenderLookups.length = 0;
-await handleRequest(new Request('https://zashm.example/product/not-a-number'), { ASSETS: prerenderAssets });
+const malformedProduct = await handleRequest(
+  new Request('https://zashm.example/product/not-a-number'),
+  { ASSETS: prerenderAssets }
+);
+eq(malformedProduct.status, 404, 'a non-numeric product id answers 404');
 ok(!prerenderLookups.includes('/product/not-a-number/index.html'),
   'a non-numeric product id cannot address a prerendered asset path');
 

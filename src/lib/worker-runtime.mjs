@@ -17,12 +17,54 @@ import { isImageResponse, negotiatedImageFormat, parseImagePath } from './image-
 import { isProductionEnv, productionConfigProblems, productionGuardResponse } from './production-env.mjs';
 
 const {
-  isCrawler,
+  createProductExistenceCache,
   isProductId,
   productIdFromPath,
-  checkProductExists,
   buildNotFoundResponse,
 } = productExists;
+
+// Product pages are the storefront's money pages, so the existence lookup gets
+// a short timeout and a per-isolate cache. A live product is answered from the
+// cache; only an unknown or newly-added id reaches Supabase.
+const PRODUCT_EXISTS_TIMEOUT_MS = 2500;
+const productExistence = createProductExistenceCache();
+
+// `npm run build` writes /prerendered-products.json with the ids that received
+// a static shell. Reading it from ASSETS is a same-colo read, so a product that
+// shipped with this deploy is confirmed without a Supabase round trip — the
+// common case on a product page view. A miss (a product added after the build)
+// falls through to the public view instead of being 404'd. The manifest is
+// static for a deploy, so a product deactivated after the build keeps serving
+// its shell until the next deploy; that is the pre-existing behaviour, and the
+// next build drops the id.
+const PRERENDERED_IDS_TTL_MS = 5 * 60 * 1000;
+let prerenderedIdsCache = null;
+
+async function prerenderedProductIds(env, url) {
+  if (prerenderedIdsCache && prerenderedIdsCache.expiresAt > Date.now()) {
+    return prerenderedIdsCache.ids;
+  }
+  if (!env || !env.ASSETS) return null;
+  try {
+    const response = await env.ASSETS.fetch(
+      new Request(new URL('/prerendered-products.json', url.origin).href)
+    );
+    if (!response.ok) return null;
+    const manifest = await response.json();
+    if (!Array.isArray(manifest && manifest.ids)) return null;
+    const ids = new Set(manifest.ids.map((value) => String(value)));
+    prerenderedIdsCache = { ids, expiresAt: Date.now() + PRERENDERED_IDS_TTL_MS };
+    return ids;
+  } catch {
+    // A missing or unreadable manifest only disables the fast path.
+    return null;
+  }
+}
+
+export function resetProductExistenceCache() {
+  productExistence.clear();
+  prerenderedIdsCache = null;
+}
 
 const SPA_PATHS = new Set([
   '/',
@@ -517,6 +559,15 @@ export async function handleImageRequest(request, env = {}, helpers = {}) {
   return response;
 }
 
+async function productNotFoundResponse(request, path, url, env) {
+  const notFound = await buildNotFoundResponse(request, {
+    fetchImpl: env && env.ASSETS
+      ? (input) => env.ASSETS.fetch(new Request(String(input)))
+      : () => { throw new Error('ASSETS unavailable'); },
+  });
+  return applySecurityHeaders(notFound, path, url, env);
+}
+
 export async function handleRequest(request, env, helpers = {}) {
   const url = new URL(request.url);
   const path = normalizePath(url.pathname);
@@ -612,17 +663,28 @@ export async function handleRequest(request, env, helpers = {}) {
   }
 
   if (path.startsWith('/product/')) {
-    // Mirrors middleware.ts: crawlers get a real 404 for unknown product ids,
-    // shoppers keep the instant static shell with no extra round trip.
+    // Every product deep link gets an honest status, not just crawler traffic:
+    // a mistyped or retired id must answer 404 instead of a 200 SPA shell.
+    // A product that shipped with this deploy is confirmed from the build
+    // manifest; anything else asks the public view. Both answers are cached per
+    // isolate and fail open on a Supabase outage, so a temporary dependency
+    // problem can never hide a real product.
     const id = productIdFromPath(url.pathname);
-    if (id !== null && isCrawler(request.headers.get('user-agent') || '')) {
-      const exists = await checkProductExists(id, { env });
-      if (exists === false) {
-        const notFound = await buildNotFoundResponse(request, {
-          fetchImpl: (input) => env.ASSETS.fetch(new Request(String(input))),
-        });
-        return applySecurityHeaders(notFound, path, url, env);
-      }
+    if (id === null || !isProductId(id)) {
+      return productNotFoundResponse(request, path, url, env);
+    }
+    let exists = null;
+    const prerenderedIds = await prerenderedProductIds(env, url);
+    if (prerenderedIds && prerenderedIds.has(id)) {
+      exists = true;
+    } else {
+      exists = await productExistence.check(id, {
+        env,
+        timeoutMs: PRODUCT_EXISTS_TIMEOUT_MS,
+      });
+    }
+    if (exists === false) {
+      return productNotFoundResponse(request, path, url, env);
     }
     // npm run build writes build/product/<id>/index.html with product-specific
     // metadata, JSON-LD and a noscript shell. Vercel serves that file directly;
