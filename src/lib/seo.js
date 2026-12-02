@@ -102,7 +102,18 @@ export function setPageMeta({ title, description, image, url, robots, preserveTi
   const robotsDirective = robotsForPage(robots);
   if (robotsDirective) setNamed('robots', robotsDirective);
 
-  if (canonical) {
+  // A private page must not advertise a canonical URL: the shell's canonical
+  // points at the public origin, and leaving it on /cart, /checkout or /admin
+  // sends mixed signals even though the robots tag wins. A global temporary
+  // noindex (shell policy) must NOT drop a product's canonical: that page is
+  // still the one URL the catalogue would use after the noindex is removed.
+  const explicitNoindex = /noindex/i.test(String(robots || ''));
+  if (explicitNoindex) {
+    if (typeof document !== 'undefined') {
+      const existing = document.head.querySelector('link[rel="canonical"]');
+      if (existing) existing.remove();
+    }
+  } else if (canonical) {
     const link = upsert('link[rel="canonical"]', () => {
       const l = document.createElement('link');
       l.setAttribute('rel', 'canonical');

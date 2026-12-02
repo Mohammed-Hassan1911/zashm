@@ -103,6 +103,8 @@ heading(2, 'noindex shell stays authoritative for home, shop and product');
 
   seo.setPageMeta({ title: 'Cart', robots: 'noindex, nofollow' });
   eq(robotsOf(dom), expected, 'a private page cannot weaken noarchive while the shell is noindex');
+  eq(dom.window.document.querySelector('link[rel="canonical"]'), null,
+    'an explicitly noindex private page drops the public canonical');
 
   seo.setPageMeta({ title: 'Attempted index', robots: 'index, follow' });
   eq(robotsOf(dom), expected, 'an explicit index, follow call cannot remove noindex');

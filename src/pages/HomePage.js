@@ -111,7 +111,7 @@ export default function HomePage() {
 
           <p
             className="hero-tagline"
-            style={{ fontSize: 'clamp(9px, 1.4vw, 11px)', letterSpacing: 'clamp(2px, 0.7vw, 8px)', textTransform: 'uppercase', marginBottom: 'clamp(14px, 3vw, 24px)', fontWeight: 500 }}
+            style={{ fontSize: 'clamp(10.5px, 1.4vw, 12px)', letterSpacing: 'clamp(2px, 0.7vw, 8px)', textTransform: 'uppercase', marginBottom: 'clamp(14px, 3vw, 24px)', fontWeight: 500 }}
           >EST. 2026 · EGYPT</p>
 
           <p

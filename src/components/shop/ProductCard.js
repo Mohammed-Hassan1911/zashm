@@ -273,7 +273,7 @@ export default function ProductCard({ product, index = 0, priority = false }) {
             <span
               className="product-card-price-was"
               style={{
-                fontSize: 'clamp(10px, 2.8vw, 12px)',
+                fontSize: 'clamp(11px, 2.8vw, 12px)',
                 overflowWrap: 'anywhere',
               }}
             >
