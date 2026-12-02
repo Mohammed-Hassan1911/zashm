@@ -1624,8 +1624,18 @@ secret or Telegram token in the 36-file artifact.
   the payment block, and §4 marks the current implementation as manual
   Vodafone Cash / InstaPay collection, with the gateway + webhooks as the next
   stage — not a substitute.
-- Rollback: this replaced `055e4886-e4b7-436b-9762-97bdb9cdb3bb` (the §13.28
-  free-shipping message release):
+- Released 2026-12-02 with owner approval: commit `f67197a` pushed to
+  `origin/main`, Worker version `25d08278-14f9-4fdd-81de-6cd51cd11176`
+  (tag `advance-payment`) at `https://zashm.za-shm.workers.dev`.
+- Live verification after deploy: `/`, `/cart`, `/checkout`, `/track` → 200 and
+  render; unknown path → 404; `POST /api/orders` with a bad Origin → 403;
+  `X-Robots-Tag: noindex, nofollow, noarchive`, CSP/HSTS/nosniff present; `/`
+  references `index-C51Tu8Xd.css` / `index-PL52Y7Z0.js`, and those files plus
+  `TrackOrder-DgPehuoQ.js`, `CartPage-CuvI0Lgr.js`, `payment-CdCJjujr.js` and
+  `HomePage-C_VYNiBn.js` are byte-identical (sha256) to `build-production`;
+  the deployed chunks contain the tracking payment note, the shipping-only
+  note, `Advance + cash on delivery` and `Pay the balance when the piece
+  arrives.`.
+- Status: **LIVE**. Rollback target is the §13.28 release
+  `055e4886-e4b7-436b-9762-97bdb9cdb3bb`:
   `npx wrangler rollback 055e4886-e4b7-436b-9762-97bdb9cdb3bb --config wrangler.production.toml`.
-- Status: **READY** pending owner approval to commit, push and deploy; the
-  deployment tag/version and live verification are recorded after the deploy.
