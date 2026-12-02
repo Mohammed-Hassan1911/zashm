@@ -160,15 +160,13 @@ const EXPECTED_CUSTOMER_MESSAGE = [
   '• المطلوب الآن: 65 EGP (الشحن مقدمًا)',
   '• المتبقي عند الاستلام: 1,550 EGP',
   '• فودافون كاش / إنستاباي: 01013380313',
-  '• بعد التحويل ابعت صورة الإيصال هنا على نفس الواتساب.',
-  '• المبلغ المقدم غير مسترد لو رفضت الاستلام بدون سبب، ومسترد بالكامل لو إحنا لغينا الأوردر.',
+  '• بعد التحويل ابعت صورة للدفع',
   '',
   '🚚 تتبع الأوردر',
   TRACKING_URL,
   '• رقم الطلب: ZSH-MW30TEST-ABC123',
   '',
-  'لو البيانات دي مظبوطة، حوّل المبلغ المطلوب الآن وابعت الإيصال هنا ✅ وبعد التحقق نبدأ التجهيز والشحن.',
-  '✏️ ولو حابب تعدل أي حاجة أو تضيف منتج زيادة قولنا قبل الدفع.',
+  '✏️ ولو حابب تعدل أي حاجة ف البينات أو تضيف منتج زيادة قولنا قبل شحن الأوردر وإحنا هنعدلها.',
 ].join('\n');
 
 // An order the database never received, in the shape /api/orders builds it.
@@ -211,7 +209,6 @@ try {
       'ملخص الحساب',
       'تتبع الأوردر',
       'رقم الطلب: ZSH-MW30TEST-ABC123',
-      'لو البيانات دي مظبوطة',
       'ولو حابب تعدل أي حاجة',
     ]) {
       ok(message.includes(fragment), `message contains ${fragment}`);
@@ -252,10 +249,12 @@ try {
     ok(cairo.includes('• المطلوب الآن: 65 EGP (الشحن مقدمًا)'), 'the shipping fee is the advance');
     ok(cairo.includes('• المتبقي عند الاستلام: 1,550 EGP'), 'the balance after the advance is stated');
     ok(cairo.includes('• فودافون كاش / إنستاباي: 01013380313'), 'the cash-in line is named');
-    ok(cairo.includes('ابعت صورة الإيصال هنا'), 'the receipt goes to the same WhatsApp');
-    ok(cairo.includes('غير مسترد لو رفضت الاستلام'), 'the refusal policy is explicit');
-    ok(cairo.includes('مسترد بالكامل لو إحنا لغينا'), 'the cancellation refund is explicit');
-    ok(cairo.trimEnd().endsWith('قولنا قبل الدفع.'), 'the message ends on the edit offer before payment');
+    ok(cairo.includes('• بعد التحويل ابعت صورة للدفع'), 'the receipt instruction asks for a payment photo');
+    ok(!cairo.includes('غير مسترد'), 'the customer message carries no refund policy');
+    ok(!cairo.includes('لو البيانات دي مظبوطة، حوّل'), 'no separate transfer-request closing line');
+    ok(cairo.includes('✏️ ولو حابب تعدل أي حاجة ف البينات أو تضيف منتج زيادة'),
+      'the message still offers edits');
+    ok(cairo.trimEnd().endsWith('وإحنا هنعدلها.'), 'the payment message ends on the edit offer');
 
     const aswan = buildOrderTelegramMessage({ ...ORDER, city: 'Aswan', shippingCost: undefined, total: 1650 });
     ok(aswan.includes('• الشحن: 100 EGP'), 'remote governorate shipping is still summarised');

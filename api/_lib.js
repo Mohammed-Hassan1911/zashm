@@ -2105,8 +2105,7 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
       lines.push(`• المتبقي عند الاستلام: ${moneyEGP(split.dueOnDelivery)}`);
     }
     lines.push(`• فودافون كاش / إنستاباي: ${ADVANCE_PAYMENT_NUMBER}`);
-    lines.push('• بعد التحويل ابعت صورة الإيصال هنا على نفس الواتساب.');
-    lines.push('• المبلغ المقدم غير مسترد لو رفضت الاستلام بدون سبب، ومسترد بالكامل لو إحنا لغينا الأوردر.');
+    lines.push('• بعد التحويل ابعت صورة للدفع');
     lines.push('');
   }
 
@@ -2118,8 +2117,7 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
   lines.push('');
 
   if (askForAdvance) {
-    lines.push('لو البيانات دي مظبوطة، حوّل المبلغ المطلوب الآن وابعت الإيصال هنا ✅ وبعد التحقق نبدأ التجهيز والشحن.');
-    lines.push('✏️ ولو حابب تعدل أي حاجة أو تضيف منتج زيادة قولنا قبل الدفع.');
+    lines.push('✏️ ولو حابب تعدل أي حاجة ف البينات أو تضيف منتج زيادة قولنا قبل شحن الأوردر وإحنا هنعدلها.');
   } else {
     lines.push('لو البيانات دي مظبوطة، ردّ علينا بـ ✅ ونكمّل التجهيز والشحن.');
     lines.push('✏️ ولو حابب تعدل أي حاجة أو تضيف منتج زيادة قولنا قبل شحن الأوردر وإحنا هنعدلها.');

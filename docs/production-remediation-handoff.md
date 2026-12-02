@@ -1530,6 +1530,10 @@ secret or Telegram token in the 36-file artifact.
 
 ### 13.29 Advance payment before preparation (2026-12-02, owner-approved)
 
+> Superseded in part by §13.30: the storefront split was reverted (the website
+> is plain cash on delivery again) and the customer message copy changed. The
+> server rule, the status gate and the legacy-fee derivation below still apply.
+
 - Owner decision: the customer must see, at the moment of ordering, that the
   order is prepared only after an advance payment. Shipping (65 / 100 EGP) is
   paid first; once shipping is free (subtotal >= 2,500 EGP) a 100 EGP
@@ -1639,3 +1643,39 @@ secret or Telegram token in the 36-file artifact.
 - Status: **LIVE**. Rollback target is the §13.28 release
   `055e4886-e4b7-436b-9762-97bdb9cdb3bb`:
   `npx wrangler rollback 055e4886-e4b7-436b-9762-97bdb9cdb3bb --config wrangler.production.toml`.
+
+### 13.30 Advance-payment message polish; website stays cash on delivery (2026-12-02)
+
+- Owner revision of §13.29: the advance-payment wording is for the
+  **Telegram/WhatsApp confirmation only**. The storefront goes back to plain
+  **cash on delivery** — no Vodafone Cash / InstaPay instructions, no
+  checkout/invoice/tracking split, no deposit note.
+- Storefront reverted to the §13.28 state: `CartPage.js`, `TrackOrder.js` and
+  `HomePage.js` restored; `src/lib/payment.mjs` deleted; the
+  `.checkout-split*`, `.order-invoice-*`, `.track-split*` /
+  `.track-payment-note` rules and their `src/index.css` output removed via
+  `npm run css:split` (1,497 rules / 1,505 declarations).
+- Customer message (`buildOrderTelegramMessage`): the payment block keeps the
+  amount now, the delivery balance and the cash-in line, but the refund-policy
+  line and the separate "حوّل المبلغ…" closing line are gone. The receipt
+  instruction is now `• بعد التحويل ابعت صورة للدفع`, and the message ends on
+  the edit offer
+  `✏️ ولو حابب تعدل أي حاجة ف البينات أو تضيف منتج زيادة قولنا قبل شحن الأوردر وإحنا هنعدلها.`
+  Status gating is unchanged: only `Pending`/`Confirmed`/just-placed asks.
+- The refund rule (full refund if the store cancels, none on an unjustified
+  refusal) stays an internal SOP rule in the playbook; it is no longer printed
+  to the customer.
+- Tests: `test-advance-payment.mjs` rewritten server-side (95 assertions:
+  constants, split/clamping/legacy/fractional/null cases, new message copy,
+  status gate, outage, and a guard that the website carries no cash-in or
+  split wording); `test-notifications` exact fixtures and `[2b]` updated;
+  `test-e2e` / `test-ux-fixes` reverted to the §13.28 storefront expectations.
+- Gates: `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 52 suites / 4,683 assertions /
+  0 failed (SQL suite ran, e2e included); `git diff --check` clean; production
+  build (`build-production`) → `READY TO DEPLOY`, back to the §13.28 storefront
+  assets `index-D9O9U-zc.css` / `index-DJDAUhij.js`; `gate:production` →
+  `READY: 0 problem(s)`; Wrangler dry-run → 50 asset files, 1182.35 KiB /
+  gzip 217.33 KiB; the generated `worker.js` contains
+  `resolveShippingCost`, `statusAllowsAdvance`, `advancePaymentSplit`,
+  `skipPayment: true`, the new `بعد التحويل ابعت صورة للدفع` and `ف البينات`
+  copy, and no `غير مسترد` / `ابعت صورة الإيصال` line.

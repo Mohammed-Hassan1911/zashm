@@ -9510,20 +9510,6 @@ main, [role="main"] {
 .checkout-total-row .is-credit { color: #e0806b; }
 .checkout-total-row .is-muted { color: var(--text3); }
 
-/* The advance payment is part of the total, never an extra on top of it: the
-   split rows separate what is transferred now from what is paid on delivery. */
-.checkout-split {
-  margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.1);
-}
-
-.checkout-split-row,
-.checkout-split-row > span:last-child {
-  color: var(--gold);
-  font-weight: 600;
-}
-
 .checkout-grand-row {
   display: flex;
   justify-content: space-between;
@@ -9579,9 +9565,8 @@ main, [role="main"] {
     0 12px 28px rgba(0, 0, 0, 0.42);
 }
 
-/* Payment is an advance collected on WhatsApp plus a balance on delivery, so the
-   row is information rather than a control: no pointer cursor and no hover lift
-   that invites a click. */
+/* Cash on Delivery is the only method, so the row is information rather than a
+   control: no pointer cursor and no hover lift that invites a click. */
 .checkout-payment-option.is-static {
   cursor: default;
 }
@@ -9644,13 +9629,6 @@ main, [role="main"] {
   line-height: 1.5;
   color: var(--text3);
   margin-top: 3px;
-}
-
-.checkout-payment-note {
-  margin-top: 6px;
-  font-size: 10px;
-  line-height: 1.5;
-  color: var(--text3);
 }
 
 .checkout-side-submit {
@@ -10049,22 +10027,6 @@ main, [role="main"] {
 
 .order-invoice-totals .is-credit { color: #e0806b; }
 .order-invoice-totals .is-free-shipping { color: var(--gold); font-weight: 600; }
-
-/* The advance payment is a gold figure because it is the next action; the
-   cash-on-delivery row stays muted like the other totals. */
-.order-invoice-totals .is-advance,
-.order-invoice-totals .is-advance > span:last-child {
-  color: var(--gold);
-  font-weight: 600;
-}
-
-.order-invoice-payment-note {
-  margin: 10px 2px 0;
-  font-size: 10px;
-  line-height: 1.6;
-  color: #aaa398;
-  text-align: left;
-}
 
 .order-invoice-total-row {
   align-items: baseline;
@@ -10544,27 +10506,6 @@ main, [role="main"] {
    not confused with the rose-coloured discount line. */
 .track-free-shipping,
 .track-total-row > span.track-free-shipping {
-  color: var(--gold);
-  font-weight: 600;
-}
-
-.track-split {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.1);
-}
-
-.track-payment-note {
-  margin: 8px 0 0;
-  font-size: 10.5px;
-  line-height: 1.6;
-  color: var(--text3);
-}
-
-/* The confirmation deposit is the next action, so it is named in gold; the
-   cash-on-delivery row stays muted like the other totals. */
-.track-total-row.track-split-row,
-.track-total-row.track-split-row > span:last-child {
   color: var(--gold);
   font-weight: 600;
 }

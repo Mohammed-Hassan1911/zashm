@@ -5,7 +5,6 @@ import { isOutageError } from '../lib/resilience';
 import { readTrackCredential, saveTrackCredential } from '../lib/trackCredential.mjs';
 import { Search, Package, MapPin, Calendar, ArrowRight } from 'lucide-react';
 import SafeImage from '../components/ui/SafeImage';
-import { advancePaymentSplit, ADVANCE_PAYMENT_NUMBER, ADVANCE_PAYMENT_METHODS } from '../lib/payment.mjs';
 
 // Mirrors the admin status timeline in AdminApp.js: customers and staff must
 // see the same checkmark colours for every step of the same order.
@@ -145,28 +144,6 @@ export default function TrackOrder() {
   // as a named benefit instead of hiding the row.
   const hasShippingTotals = Boolean(currentOrder && currentOrder.city && Number(currentOrder.subtotal) > 0);
   const freeShipping = hasShippingTotals && shippingAmount === 0;
-  // What is paid before preparation (shipping, or the confirmation deposit
-  // once shipping is free) and what stays cash on delivery. Derived from the
-  // same totals, so it never contradicts the Telegram/WhatsApp message.
-  const advance = currentOrder
-    ? advancePaymentSplit({
-      city: currentOrder.city,
-      subtotal: currentOrder.subtotal,
-      total: currentOrder.total,
-      discount: currentOrder.discount,
-      shippingCost: shippingAmount,
-    })
-    : { kind: 'none', dueNow: 0, dueOnDelivery: 0 };
-  // A delivered or cancelled order has no balance left to split: showing the
-  // advance/deposit rows there would read like money still owed on a closed sale.
-  const closedOrder = ['Delivered', 'Cancelled'].includes(String(currentOrder?.status || ''));
-  const advanceOutstanding = advance.dueNow > 0 && !closedOrder;
-  const showAdvance = advanceOutstanding
-    && (advance.kind === 'deposit' || advance.dueOnDelivery > 0);
-  // The pay-now instruction follows the advance itself, not the split rows: a
-  // full discount can leave only the shipping fee, with nothing on delivery.
-  const awaitingPayment = advanceOutstanding
-    && ['Pending', 'Confirmed'].includes(String(currentOrder?.status || ''));
 
   // Re-runs the exact same tokenised lookup; the effect already holds the id
   // and credential in state, so no new URL or storage write is needed.
@@ -410,7 +387,7 @@ export default function TrackOrder() {
 
               {hasShippingTotals && (
                 <div className="track-total-row">
-                  <span>{advanceOutstanding && advance.kind === 'shipping' ? 'Shipping (in advance)' : 'Shipping'}</span>
+                  <span>Shipping</span>
                   {freeShipping ? (
                     <span className="track-free-shipping">Free shipping</span>
                   ) : (
@@ -423,28 +400,6 @@ export default function TrackOrder() {
                 <span>Total amount</span>
                 <strong>{Number(currentOrder.total || currentOrder.subtotal || 0).toLocaleString()} EGP</strong>
               </div>
-
-              {showAdvance && (
-                <div className="track-split">
-                  {advance.kind === 'deposit' && (
-                    <div className="track-total-row track-split-row">
-                      <span>Confirmation deposit (deducted)</span>
-                      <span>{advance.dueNow.toLocaleString()} EGP</span>
-                    </div>
-                  )}
-                  {advance.dueOnDelivery > 0 && (
-                    <div className="track-total-row">
-                      <span>Cash on delivery</span>
-                      <span>{advance.dueOnDelivery.toLocaleString()} EGP</span>
-                    </div>
-                  )}
-                </div>
-              )}
-              {awaitingPayment && (
-                <p className="track-payment-note">
-                  {`Transfer ${advance.dueNow.toLocaleString()} EGP by ${ADVANCE_PAYMENT_METHODS} to ${ADVANCE_PAYMENT_NUMBER} on WhatsApp to confirm this order. The advance is refunded in full if we cancel it.`}
-                </p>
-              )}
             </div>
           </section>
         </motion.div>
