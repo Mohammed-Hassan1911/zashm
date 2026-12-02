@@ -1892,3 +1892,35 @@ Rollback target for this version is
 Still out of scope/latent: Vercel middleware runtime was not exercised live (the
 Worker is the public origin), live admin writes, Supabase backups, external
 uptime monitoring, and the domain-cutover env changes.
+
+### 13.34 Find-my-size stays open until its X is pressed (2026-12-02, owner-approved)
+
+Owner request: the size finder must not close when the shopper taps the page
+behind it — only the X (or choosing a size on the result step) may dismiss it.
+
+- `src/components/shop/SizeFinder.js`: the scrim no longer carries `onClick`, the
+  dialog no longer stops a click, and the document Escape handler that closed
+  the finder is gone (Escape already belongs to the size guide stacked above).
+  The body scroll lock, the exact scroll restore, the focus trap, focus return
+  to the trigger, the sticky topbar and the four-step flow are unchanged.
+- Footer note in the source explains why: a stray tap must not throw away four
+  answers mid-way.
+- Tests: `test-fit` now asserts the X is the sole dismissal control, that no
+  `onClick` sits on `.size-finder-overlay`, and that no Escape handler closes the
+  finder. Suite passes 398/0. `test-ux-fixes` 117/0, `test-e2e` 55/0.
+- Gates: `npm test` → **52 suites / 4,734 assertions / 0 failed** (temporary
+  PostgreSQL 17 SQL suite included); `npm run build` → `READY TO DEPLOY`;
+  production `build-production` with the workers.dev env pattern →
+  `gate:production` → `READY`; `wrangler deploy --dry-run` clean.
+- Browser proof (local build, Playwright): desktop and phone both keep the
+  dialog open on a corner/mid scrim tap and on Escape, the X closes it, the
+  body unlocks, and the result step still closes and lands the recommended size
+  on the product.
+
+Released 2026-12-02: commit `d9566d8` on `origin/main`; Worker version
+`bcff28c3-0655-4ff6-b524-b55d65b2c1b2` (100%). Live `index-qdT60OEe.js`
+(plus the unchanged CSS and vendor bundles) is sha256-identical to
+`build-production`, and the live product page keeps the finder open on a scrim
+tap/Escape at 1280px. Rollback target for this version is
+`a4492a9b-a11c-4e1a-85f1-a80cac628574`:
+`npx wrangler rollback a4492a9b-a11c-4e1a-85f1-a80cac628574 --config wrangler.production.toml`.

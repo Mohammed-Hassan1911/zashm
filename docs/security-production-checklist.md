@@ -1036,3 +1036,15 @@ data, DNS, Vercel alias or Supabase setting was changed.
   52/4,732/0, and `docs/production-remediation-handoff.md` §13.33 (Worker
   `a4492a9b-a11c-4e1a-85f1-a80cac628574`, rollback target
   `75128422-dc42-4cf1-b312-fc31de5fa133`).
+
+## Size finder dismissal (2026-12-02)
+
+- The four-question finder only closes through its X button or by choosing a
+  size on the result step. A scrim tap, a tap outside the sheet, or Escape no
+  longer discards the shopper's progress; Escape still closes the size guide
+  stacked above it.
+- The page behind stays scroll-locked, focus stays trapped, and focus returns to
+  the trigger on exit. `test-fit` guards all three properties (398/0).
+- Release and live evidence: `docs/production-remediation-handoff.md` §13.34
+  (Worker `bcff28c3-0655-4ff6-b524-b55d65b2c1b2`, rollback target
+  `a4492a9b-a11c-4e1a-85f1-a80cac628574`).
