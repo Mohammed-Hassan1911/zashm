@@ -45,18 +45,21 @@ function isMissingColumn(error, column) {
 async function insertProduct(sb, row) {
   const dropped = [];
   let { data, error } = await sb.from('products').insert([row]).select().single();
-  if (error && isMissingColumn(error, 'sizeRanges')) {
-    // `sizeRanges` ships with supabase/product_size_ranges.sql. Until that is
-    // applied the product must still save; the response reports the loss.
-    const withoutRanges = { ...row };
-    delete withoutRanges.sizeRanges;
-    dropped.push('sizeRanges');
-    ({ data, error } = await sb.from('products').insert([withoutRanges]).select().single());
+
+  // Columns that ship with their own migration. Until the migration is applied
+  // the product must still save; the response reports each loss.
+  for (const column of ['sizeRanges', 'quantityOffers']) {
+    if (!error || dropped.includes(column) || !isMissingColumn(error, column)) continue;
+    delete row[column];
+    dropped.push(column);
+    ({ data, error } = await sb.from('products').insert([row]).select().single());
   }
+
   if (error && isUnknownColumn(error)) {
     const stripped = { ...row };
-    // Never re-introduce a column the previous retry already proved missing.
+    // Never re-introduce a column a previous retry already proved missing.
     if (dropped.includes('sizeRanges')) delete stripped.sizeRanges;
+    if (dropped.includes('quantityOffers')) delete stripped.quantityOffers;
     for (const col of OPTIONAL_COLUMNS) delete stripped[col];
     ({ data, error } = await sb.from('products').insert([stripped]).select().single());
   }
@@ -88,6 +91,7 @@ function buildInsertRow(p, id) {
     image: p.image || (Array.isArray(p.images) && p.images.length > 0 ? p.images[0] : ''),
     sizeGuide: p.sizeGuide || null,
     sizeRanges: p.sizeRanges || {},
+    quantityOffers: Array.isArray(p.quantityOffers) ? p.quantityOffers : [],
   };
 }
 
@@ -143,6 +147,7 @@ async function createProducts(req, res) {
       if (input && input.image && !row.image) row.image = String(input.image).trim().slice(0, 2000);
       const { data, dropped } = await insertProduct(sb, row);
       if (dropped.includes('sizeRanges')) warnings.sizeRanges = 'column-missing';
+      if (dropped.includes('quantityOffers')) warnings.quantityOffers = 'column-missing';
       created.push({
         ...data,
         reservedStock: 0,
@@ -207,7 +212,8 @@ async function updateProduct(req, res) {
     // Only write fields the client actually sent (mirrors previous behaviour).
     const allowedKeys = [
       'name', 'category', 'price', 'salePrice', 'description', 'stock', 'variantStock',
-      'sku', 'colors', 'sizes', 'images', 'image', 'sizeGuide', 'sizeRanges', 'label', 'tags', 'active',
+      'sku', 'colors', 'sizes', 'images', 'image', 'sizeGuide', 'sizeRanges',
+      'quantityOffers', 'label', 'tags', 'active',
     ];
     const write = {};
     for (const key of allowedKeys) {
@@ -228,11 +234,12 @@ async function updateProduct(req, res) {
 
     let { error: updErr } = await sb.from('products').update(write).eq('id', id);
     const warnings = {};
-    if (updErr && isMissingColumn(updErr, 'sizeRanges')) {
-      // `sizeRanges` ships with supabase/product_size_ranges.sql. Until that is
-      // applied the rest of the edit must still save, and the client is told.
-      delete write.sizeRanges;
-      warnings.sizeRanges = 'column-missing';
+    // Columns that ship with their own migration. Until the migration is applied
+    // the rest of the edit must still save, and the client is told.
+    for (const column of ['sizeRanges', 'quantityOffers']) {
+      if (!updErr || !Object.prototype.hasOwnProperty.call(write, column) || !isMissingColumn(updErr, column)) continue;
+      delete write[column];
+      warnings[column] = 'column-missing';
       if (Object.keys(write).length > 0) {
         ({ error: updErr } = await sb.from('products').update(write).eq('id', id));
       } else {

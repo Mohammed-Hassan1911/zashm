@@ -6,6 +6,7 @@ import { fetchCatalogSnapshot } from './lib/resilience';
 import { pageUrl, resolveRoute, syncLocationToStore } from './lib/routes';
 import { clearOrderConfirmation } from './lib/orderConfirmation.mjs';
 import { effectivePrice, hasInvalidVariantConfig, hasVariantStock, isSellableVariant, sellableStockFor } from './lib/pricing';
+import { cartOfferPricing } from './lib/quantityOffers.mjs';
 import { sanitizeSizeRanges } from './lib/fit';
 
 // دالة مساعدة موحدة لحساب تاريخ اليوم بالكامل بناءً على التوقيت المحلي (Local Time) لتجنب مشاكل الـ UTC
@@ -730,7 +731,11 @@ export const useStore = create((set, get) => ({
     if (!get().appliedDiscount) return sub;
     return Math.max(0, sub - discountAmountFor(sub, get().appliedDiscount));
   },
-  cartSubtotal: () => (get().cart || []).reduce((sum, i) => sum + (effectivePrice(i.product) * (i.qty ?? 0)), 0),
+  // Quantity-offer pricing for the whole bag: tiers are selected on the total
+  // quantity of each product (across sizes/colours), then applied per unit.
+  cartPricing: () => cartOfferPricing(get().cart || []),
+  cartSubtotal: () => cartOfferPricing(get().cart || []).subtotal,
+  cartSavings: () => cartOfferPricing(get().cart || []).savings,
   cartDiscountAmount: () => Math.max(0, get().cartSubtotal() - get().cartTotal()),
 
   wishlist: safeParseArray('zashm_wishlist', typeof localStorage !== 'undefined' ? localStorage : null),
@@ -904,6 +909,9 @@ export const useStore = create((set, get) => ({
     }
 
     // المرور عبر السيرفر: الأسعار والمخزون والكوبون والشحن قبل إنشاء الطلب.
+    // Display-only unit prices already include the quantity-offer tier so an
+    // outage alert matches what the shopper saw (the server reprices regardless).
+    const offerPricing = get().cartPricing();
     const items = cart.map(i => ({
       productId: i.product?.id ?? 0,
       qty: i.qty ?? 1,
@@ -912,7 +920,11 @@ export const useStore = create((set, get) => ({
       // Display-only: used by the owner alert when the database cannot be read.
       // The server never prices an order from it.
       name: i.product?.name ?? '',
-      unitPrice: Number(effectivePrice(i.product) || 0),
+      unitPrice: Number(
+        offerPricing.byKey.get(i.key)?.unitPrice
+        ?? effectivePrice(i.product)
+        ?? 0
+      ),
     }));
 
     // Client-side figures are display-only too. The server recomputes every

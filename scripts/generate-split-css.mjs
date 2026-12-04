@@ -16,7 +16,7 @@ const clean = src.replace(/\/\*[\s\S]*?\*\//g, (m) => ' '.repeat(m.length));
 
 const ADMIN = /\.admin-|\.zshm-date|\.zshm-admin|adminlogin|admincontainer|admin-product|admin-date/;
 const SHOP = /\.shop-page|\.shop-hero|\.shop-toolbar|\.shop-chip|\.shop-sort|\.shop-filter|\.shop-label-chip|\.shop-chip-row/;
-const PRODUCT = /\.product-page|\.product-breadcrumb|\.product-gallery|\.product-grid|\.product-title|\.product-eyebrow|\.product-details|\.product-detail-block|\.product-tab|\.product-meta|\.product-color-name|\.product-price|\.product-options|\.product-description|\.product-info|\.product-action|\.product-buy|\.product-qty|\.product-shipping|\.product-guarantee|\.product-finder|\.size-guide|\.size-selector|\.size-pill|\.swatch|\.colour-swatch|\.color-swatch|\.buy-row|\.review-|\.find-my-size|\.pdp-/;
+const PRODUCT = /\.product-page|\.product-breadcrumb|\.product-gallery|\.product-grid|\.product-title|\.product-eyebrow|\.product-details|\.product-detail-block|\.product-tab|\.product-meta|\.product-color-name|\.product-price|\.product-options|\.product-description|\.product-info|\.product-action|\.product-buy|\.product-qty|\.product-offer|\.product-shipping|\.product-guarantee|\.product-finder|\.size-guide|\.size-selector|\.size-pill|\.swatch|\.colour-swatch|\.color-swatch|\.buy-row|\.review-|\.find-my-size|\.pdp-/;
 // These selectors are deliberately shared by more than one route (or by a
 // route and a skeleton component), so they must stay in the base cascade.
 const PINNED = /\.product-card(?:[^-]|$)|^\.review-photo-thumb(?:\s|,|:|\{|\[|$)/;

@@ -28,6 +28,8 @@ const {
   buildOrderTelegramActions,
   parseListPagination,
   paginationMeta,
+  unitPriceForQuantity,
+  roundMoney,
 } = require('../_lib');
 
 function getId(req, body) {
@@ -97,6 +99,14 @@ function buildEditedOrderItems(products, items) {
   const built = [];
   const errors = [];
 
+  // Quantity offers depend on the TOTAL quantity of a product in the order, so
+  // aggregate every line first (same rule as api/orders.js).
+  const qtyByProduct = new Map();
+  for (const item of items) {
+    const id = Number(item && item.productId);
+    qtyByProduct.set(id, (qtyByProduct.get(id) || 0) + (Number(item && item.qty) || 0));
+  }
+
   for (const item of items) {
     const p = productMap.get(Number(item.productId));
     if (!p || p.active !== true) {
@@ -109,11 +119,12 @@ function buildEditedOrderItems(products, items) {
     const hasSale = p.salePrice !== null && p.salePrice !== undefined && p.salePrice !== ''
       && Number.isFinite(saleNum) && saleNum > 0
       && Number.isFinite(priceNum) && saleNum < priceNum;
-    const unitPrice = hasSale ? saleNum : priceNum;
-    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+    const baseUnitPrice = hasSale ? saleNum : priceNum;
+    if (!Number.isFinite(baseUnitPrice) || baseUnitPrice <= 0) {
       errors.push(`The price of "${p.name || 'a product'}" is invalid.`);
       continue;
     }
+    const unitPrice = unitPriceForQuantity(p, qtyByProduct.get(Number(item.productId)) || item.qty);
 
     const pv = p.variantStock;
     const hasVariantStock = !!(pv && typeof pv === 'object' && !Array.isArray(pv) && Object.keys(pv).length > 0);
@@ -149,7 +160,7 @@ function buildEditedOrderItems(products, items) {
       color: item.color,
       qty: item.qty,
       unitPrice,
-      price: unitPrice * item.qty,
+      price: roundMoney(unitPrice * item.qty),
       image: (Array.isArray(p.images) && p.images[0]) || p.image || '',
     });
   }
@@ -516,7 +527,7 @@ async function applyOrderEdit(req, res, body) {
     }
 
     const subtotal = pricedItems
-      ? pricedItems.reduce((sum, item) => sum + item.price, 0)
+      ? roundMoney(pricedItems.reduce((sum, item) => sum + item.price, 0))
       : Number(order.subtotal || 0);
 
     const currentCode = order.discountCode

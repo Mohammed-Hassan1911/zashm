@@ -472,6 +472,27 @@ and fails closed if `reservedStock` ever enters the allow-list. Its rollback
 block drops the column and therefore **permanently deletes every owner-entered
 window** — take a backup first.
 
+### Product quantity offers (not applied)
+
+`supabase/product_quantity_offers.sql` adds
+`public.products."quantityOffers" jsonb NOT NULL DEFAULT '[]'` (array-only
+check constraint) and re-creates `products_public` with `quantityOffers` in the
+allow-list. The owner defines up to four "buy more, save more" tiers per product
+(2–50 pieces, 1–90% off, unique quantity); the product page renders them under
+the price, and `api/orders.js` reprices every line from the database using the
+tier reached by the **total quantity of that product across sizes/colours**. The
+tier discount stays inside the subtotal, so a coupon is computed on the already
+discounted amount exactly as `atomic_place_order` does. Until the migration is
+applied the ladder is simply not rendered (the read is tolerant) and the admin
+save reports `warnings.quantityOffers = 'column-missing'` instead of pretending
+the tiers were stored.
+
+Apply it **after** `products_public_view.sql`, `product_reviews.sql` and
+`product_size_ranges.sql`; each of those rebuilds the view from its allow-list ∩
+existing columns. The migration is idempotent and fails closed if `reservedStock`
+enters the allow-list. Its rollback drops the column and permanently deletes
+every owner-entered tier — take a backup first.
+
 **Applied 2026-11-13** (project `ptegprcbtfylqhbnbkih`, session role `postgres`,
 no dependants on the view). Verified after applying:
 

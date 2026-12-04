@@ -27,6 +27,8 @@ const {
   cairoDateString,
   couponIsRedeemable,
   computeCouponDiscount,
+  unitPriceForQuantity,
+  roundMoney,
 } = require('./_lib');
 
 const ORDER_ID_RE = /^ZSH-[A-Za-z0-9]{1,20}-[A-Za-z0-9]{1,8}$/;
@@ -332,7 +334,18 @@ async function placeOrder(req, res) {
       const hasSale = rawSale !== null && rawSale !== undefined && rawSale !== ''
         && Number.isFinite(saleNum) && saleNum > 0
         && Number.isFinite(priceNum) && saleNum < priceNum;
-      const unitPrice = hasSale ? saleNum : priceNum;
+      const baseUnitPrice = hasSale ? saleNum : priceNum;
+      if (!Number.isFinite(baseUnitPrice) || baseUnitPrice <= 0) {
+        rejectLine('A product in your cart has an invalid price.', item, { missing: true });
+        continue;
+      }
+      // Buy-more-save-more: the tier is chosen by the TOTAL quantity of this
+      // product across every cart line/variant, then applied to every unit.
+      // The storefront uses the same rule (src/lib/quantityOffers.mjs).
+      const productQty = demandByProduct.get(item.productId) ?? item.qty;
+      const unitPrice = unitPriceForQuantity(p, productQty);
+      // Defense in depth after the tier discount: a malformed ladder must never
+      // turn into a free or negative line, even if the shared sanitiser changes.
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
         rejectLine('A product in your cart has an invalid price.', item, { missing: true });
         continue;
@@ -414,7 +427,7 @@ async function placeOrder(req, res) {
         color: item.color,
         qty: item.qty,
         unitPrice,
-        price: unitPrice * item.qty,
+        price: roundMoney(unitPrice * item.qty),
         image: (Array.isArray(p.images) && p.images[0]) || p.image || '',
       });
     }
@@ -428,7 +441,7 @@ async function placeOrder(req, res) {
     }
 
     // 3. Server-side totals: DB prices + quantities + coupon + shipping.
-    const subtotal = orderItems.reduce((s, i) => s + i.price, 0);
+    const subtotal = roundMoney(orderItems.reduce((s, i) => s + i.price, 0));
     serverLineByKey = new Map(orderItems.map((line) => [
       `${line.productId}::${line.size || ''}::${line.color || ''}`,
       line,

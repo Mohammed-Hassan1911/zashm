@@ -104,6 +104,9 @@ DROP VIEW IF EXISTS public.products_public;
 --     product display and SEO structured data. `sizeRanges` holds the owner's
 --     per-size body height/weight windows for the storefront size finder
 --     (supabase/product_size_ranges.sql); it is public display data only.
+--   * `quantityOffers` — the owner's buy-more-save-more tiers
+--     (supabase/product_quantity_offers.sql), rendered under the product price.
+--     Public display data only; the server reprices every order from it.
 --   * `stock` and `variantStock` — availability and per-variant cart limits.
 --     They contain non-negative available quantities only (the same public
 --     availability class as `stock`). They never include `reservedStock`, cost,
@@ -122,7 +125,7 @@ DECLARE
     'id', 'name', 'category', 'price', 'salePrice', 'description',
     'stock', 'variantStock', 'sku', 'label',
     'colors', 'sizes', 'images', 'image', 'sizeGuide', 'sizeRanges',
-    'rating', 'reviews'
+    'quantityOffers', 'rating', 'reviews'
   ];
   v_cols    text;
   v_hidden  text;
@@ -186,7 +189,7 @@ DECLARE
     'id', 'name', 'category', 'price', 'salePrice', 'description',
     'stock', 'variantStock', 'sku', 'label',
     'colors', 'sizes', 'images', 'image', 'sizeGuide', 'sizeRanges',
-    'rating', 'reviews'
+    'quantityOffers', 'rating', 'reviews'
   ];
   v_bad text;
 BEGIN

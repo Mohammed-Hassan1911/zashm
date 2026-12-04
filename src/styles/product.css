@@ -283,6 +283,89 @@
   text-decoration-thickness: 1px;
   font-variant-numeric: tabular-nums;
 }
+/* Buy-more-save-more ladder under the product price. Each tier is a real
+   button: choosing one sets the quantity, and the selected tier follows the
+   quantity so the shopper always sees the discount that will be applied. */
+.product-offers {
+  margin: 0 0 24px;
+  padding: 16px;
+  border: 1px solid rgba(201, 168, 76, 0.28);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(201, 168, 76, 0.12), transparent 58%),
+    linear-gradient(160deg, rgba(24, 22, 18, 0.94), rgba(16, 15, 13, 0.94));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.product-offers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.product-offers-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--gold-light);
+}
+.product-offers-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 168, 76, 0.5);
+  background: rgba(201, 168, 76, 0.16);
+  color: var(--gold-light);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+}
+.product-offers-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+.product-offer-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.product-offer-qty {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.2px;
+}
+.product-offer-percent {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold-light);
+  letter-spacing: 0.5px;
+}
+.product-offer-label {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(201, 168, 76, 0.18);
+  color: var(--gold-light);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.product-offer-perks {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text3);
+}
+@media (max-width: 400px) {
+.product-offers { padding: 13px; }
+.product-offers-list { grid-template-columns: 1fr; }
+}
 .product-meta-value {
   margin-left: 8px;
   color: var(--text);

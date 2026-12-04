@@ -13,6 +13,7 @@ import { toast } from '../components/ui/BackToTop';
 import { setPageMeta, setProductJsonLd, clearProductJsonLd, clearCanonical } from '../lib/seo';
 import { getFocusableElements, focusFirstElement, trapTabKey, redirectOutsideFocus } from '../lib/focus-trap';
 import { discountPercent, effectivePrice, hasInvalidVariantConfig, hasVariantStock, regularPrice, sellableStockFor } from '../lib/pricing';
+import { offerForQuantity, quantityOfferBreakdown, sanitizeQuantityOffers } from '../lib/quantityOffers.mjs';
 import { FREE_SHIPPING_THRESHOLD } from '../lib/egyptCities';
 import { GARMENT, garmentKind } from '../lib/fit';
 import { resolveRoute } from '../lib/routes';
@@ -330,6 +331,11 @@ export default function ProductPage() {
   const currentVariantStock = sellableStockFor(p, selSize, selColor);
   const variantConfigInvalid = hasInvalidVariantConfig(p);
   const isOutOfStock = variantConfigInvalid || currentVariantStock <= 0;
+  // Buy-more-save-more tiers for this product. The selected tier follows the
+  // chosen quantity; the server applies the same rule to the whole order.
+  const quantityOffers = sanitizeQuantityOffers(p.quantityOffers);
+  const activeOffer = offerForQuantity(p, qty);
+  const qtyBreakdown = quantityOfferBreakdown(p, qty);
   // A plain-stock product declares no sizes, no colours and no variantStock.
   // Global stock is sellable on its own, so it must never ask for a variation.
   const needsVariant = (p.sizes || []).length > 0 || (p.colors || []).length > 0 || hasVariantStock(p);
@@ -522,8 +528,67 @@ export default function ProductPage() {
               </div>
             </div>
 
+            {/* Quantity offers — buy more, save more */}
+            {quantityOffers.length > 0 && (
+              <div
+                className="product-offers product-detail-block"
+                style={{ '--pp-i': 2 }}
+                role="group"
+                aria-label="Quantity offers"
+              >
+                <div className="product-offers-head">
+                  <span className="product-offers-title">Buy more, save more</span>
+                  {activeOffer && (
+                    <span className="product-offers-badge">-{activeOffer.percent}% applied</span>
+                  )}
+                </div>
+                <div className="product-offers-list">
+                  {quantityOffers.map((offer) => {
+                    const info = quantityOfferBreakdown(p, offer.minQty);
+                    const isActive = qtyBreakdown.tier
+                      ? qtyBreakdown.tier.minQty === offer.minQty
+                      : false;
+                    return (
+                      <button
+                        key={offer.minQty}
+                        type="button"
+                        className="product-offer"
+                        data-active={isActive ? 'true' : 'false'}
+                        aria-pressed={isActive}
+                        onClick={() => setQty(Math.max(1, Math.min(offer.minQty, currentVariantStock || offer.minQty)))}
+                      >
+                        <span className="product-offer-top">
+                          <span className="product-offer-qty">Buy {offer.minQty}</span>
+                          <span className="product-offer-percent">Save {offer.percent}%</span>
+                        </span>
+                        <span className="product-offer-price">
+                          {info.unitPrice.toLocaleString('en-US')} EGP each
+                        </span>
+                        {offer.label && (
+                          <span className="product-offer-label">{offer.label}</span>
+                        )}
+                        {offer.perks.length > 0 && (
+                          <span className="product-offer-perks">{offer.perks.join(' · ')}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p
+                  className="product-offers-save"
+                  role="status"
+                  aria-live="polite"
+                  data-visible={qtyBreakdown.savings > 0 ? 'true' : 'false'}
+                >
+                  {qtyBreakdown.savings > 0
+                    ? `You save ${qtyBreakdown.savings.toLocaleString('en-US')} EGP on ${qty} ${qty === 1 ? 'piece' : 'pieces'}.`
+                    : 'Add more pieces to unlock the offer.'}
+                </p>
+              </div>
+            )}
+
             {/* Colors */}
-            <div className="product-detail-block product-block" style={{ '--pp-i': 2 }}>
+            <div className="product-detail-block product-block" style={{ '--pp-i': 3 }}>
               <p className="product-meta-label">
                 {'Color'}{' '}
                 <ColorName color={selColor} className="product-meta-value" />
@@ -551,7 +616,7 @@ export default function ProductPage() {
             </div>
 
             {/* Sizes */}
-<div className="product-detail-block product-block" style={{ '--pp-i': 3 }}>
+<div className="product-detail-block product-block" style={{ '--pp-i': 4 }}>
   <div className="product-size-head">
     <span
       data-size-value="true"
@@ -623,7 +688,7 @@ export default function ProductPage() {
               aria-live="polite"
               className="product-stock product-detail-block"
               data-tone={variantConfigInvalid || isOutOfStock ? 'out' : currentVariantStock > 5 ? 'ok' : 'low'}
-              style={{ '--pp-i': 4 }}
+              style={{ '--pp-i': 5 }}
             >
               {variantConfigInvalid
                 ? 'This product is not available to order right now.'
@@ -641,7 +706,7 @@ export default function ProductPage() {
             {/* Qty + Add */}
             <div
               className="product-buy-row product-detail-block"
-              style={{ '--pp-i': 5 }}
+              style={{ '--pp-i': 6 }}
             >
               <div className="product-qty" style={{ opacity: isOutOfStock ? 0.5 : 1, pointerEvents: isOutOfStock ? 'none' : 'auto' }}>
                 <button onClick={() => setQty(Math.max(1, qty - 1))}
@@ -682,7 +747,7 @@ export default function ProductPage() {
             </div>
 
             {/* Features */}
-            <div className="product-perks product-detail-block" style={{ '--pp-i': 6 }}>
+            <div className="product-perks product-detail-block" style={{ '--pp-i': 7 }}>
               <div className="product-perk">
                 <span className="product-perk-icon" aria-hidden="true"><Truck size={16} /></span>
                 <div className="product-perk-body">
@@ -709,7 +774,7 @@ export default function ProductPage() {
             </div>
 
             {/* Tabs */}
-            <div className="product-detail-block" style={{ '--pp-i': 7, borderTop: '1px solid var(--border)', paddingTop: 24 }}>
+            <div className="product-detail-block" style={{ '--pp-i': 8, borderTop: '1px solid var(--border)', paddingTop: 24 }}>
               <div
                 role="tablist"
                 aria-label="Product information"

@@ -17,6 +17,7 @@ import { getColorSwatch } from '../lib/productColors.mjs';
 import { EGYPT_GOVERNORATES } from '../lib/egyptCities';
 import { effectivePrice, hasInvalidVariantConfig, orphanedVariantStock, declaredVariantStockTotal, uniqueDeclaredOptions, isSellableVariant } from '../lib/pricing';
 import { sanitizeSizeRanges, sizeRangeProblems } from '../lib/fit';
+import { sanitizeQuantityOffers, validateQuantityOffers, quantityOfferBreakdown, unitPriceForQuantity, MAX_QUANTITY_OFFERS, MIN_OFFER_QTY, MAX_OFFER_QTY } from '../lib/quantityOffers.mjs';
 import {
   computeSalesOverview,
   RANGE_OPTIONS,
@@ -821,6 +822,23 @@ function OrderEditModal({ order, products, onClose }) {
 
   const productList = Array.isArray(products) ? products : [];
   const selectedProduct = productList.find(p => String(p.id) === String(newItem.productId));
+  // Preview only: the server reprices the saved order with the same tier rule.
+  // A line's unit price depends on the TOTAL quantity of that product in the
+  // edited order, so aggregate before showing any price.
+  const previewQtyByProduct = useMemo(() => {
+    const byProduct = new Map();
+    for (const item of form.items) {
+      const key = String(item.productId);
+      byProduct.set(key, (byProduct.get(key) || 0) + (Number(item.qty) || 0));
+    }
+    return byProduct;
+  }, [form.items]);
+  const previewUnitPrice = useCallback((item) => {
+    const product = productList.find(p => String(p.id) === String(item.productId));
+    if (!product) return Number(item.unitPrice) || 0;
+    const total = previewQtyByProduct.get(String(item.productId)) || Number(item.qty) || 0;
+    return unitPriceForQuantity(product, total);
+  }, [productList, previewQtyByProduct]);
   const sizes = Array.isArray(selectedProduct?.sizes) ? selectedProduct.sizes : [];
   const colors = Array.isArray(selectedProduct?.colors) ? selectedProduct.colors : [];
   const newItemInvalid = !selectedProduct || hasInvalidVariantConfig(selectedProduct)
@@ -1024,7 +1042,7 @@ function OrderEditModal({ order, products, onClose }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</p>
                   <p style={{ fontSize: 10, color: 'var(--text3)', marginTop: 2 }}>
-                    {item.size || '—'} / {item.color || '—'} · {Number(item.unitPrice || 0).toLocaleString()} EGP
+                    {item.size || '—'} / {item.color || '—'} · {previewUnitPrice(item).toLocaleString()} EGP
                   </p>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1745,7 +1763,7 @@ const PRODUCT_CATEGORIES = [
 ];
 const EMPTY_PRODUCT_FORM = {
   name:'', category:'', price:'', salePrice:'', stock:'', sizes:'S,M,L,XL', colors:'Black,White',
-  label:'', tags:'', description:'', sku:'', images:[], active:true, variantStock:{}, sizeRanges:{}
+  label:'', tags:'', description:'', sku:'', images:[], active:true, variantStock:{}, sizeRanges:{}, quantityOffers:[]
 };
 
 // The four body windows the owner can publish per size. Order matters: it is
@@ -2015,7 +2033,8 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
 
       label: p.label || '',
       tags: p.tags || '',
-      sizeRanges: sanitizeSizeRanges(p.sizeRanges, editSizeList)
+      sizeRanges: sanitizeSizeRanges(p.sizeRanges, editSizeList),
+      quantityOffers: sanitizeQuantityOffers(p.quantityOffers)
     });
     setFormErrors({});
     tempUploadsRef.current = new Set();
@@ -2091,6 +2110,14 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
       return;
     }
 
+    // Quantity offers are either fully valid or rejected. Silent clamping would
+    // let the owner think a tier was saved when it was not.
+    const offersCheck = validateQuantityOffers(form.quantityOffers);
+    if (!offersCheck.ok) {
+      toast.error(`⚠️ ${offersCheck.error}`);
+      return;
+    }
+
     // products.stock is the declared size × colour total. The API recomputes it
     // again, so this is only for an immediate, consistent payload.
     const declaredStock = cleanSizes.length > 0 && cleanColors.length > 0
@@ -2120,6 +2147,7 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
       image: form.images[0] || '',
       sizeGuide: form.sizeGuide || null,
       sizeRanges,
+      quantityOffers: offersCheck.offers,
       label: form.label || '',
       tags: form.tags || '',
       active: form.active !== undefined ? form.active : true
@@ -2166,6 +2194,10 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
         // Honest failure: the product saved, but the size windows did not,
         // because the database column is not migrated yet.
         toast.error('Product saved, but the size finder windows were not stored. Apply supabase/product_size_ranges.sql, then save again.');
+      } else if (saveResult?.warnings?.quantityOffers) {
+        // Honest failure: the product saved, but the tier ladder did not,
+        // because the database column is not migrated yet.
+        toast.error('Product saved, but the quantity offers were not stored. Apply supabase/product_quantity_offers.sql, then save again.');
       } else if (failedImagePaths.length) {
         toast.error(`Product saved, but these images could not be deleted: ${cleanupPathSummary(failedImagePaths)}. Check storage and try again later.`);
       } else if (sharedImagePaths.length) {
@@ -2426,6 +2458,135 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
                 {form.salePrice && form.price && Number(form.salePrice) >= Number(form.price) && (
                   <p style={{ color: '#ef4444', fontSize: 11, marginTop: 0, marginBottom: 12 }}>* The sale price cannot be higher than the original price.</p>
                 )}
+
+                <div style={{ marginTop:12, padding:12, background:'var(--bg3)', borderRadius:6, border:'1px solid var(--border)' }}>
+                  <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:10, marginBottom:6, flexWrap:'wrap' }}>
+                    <label style={{ fontSize:11, color:'var(--gold)', letterSpacing:1, textTransform:'uppercase', fontWeight:600 }}>🎁 Quantity offers</label>
+                    {(() => {
+                      const offers = Array.isArray(form.quantityOffers) ? form.quantityOffers : [];
+                      const highestQty = offers.length === 0
+                        ? 0
+                        : Math.max(...offers.map(o => Number(o.minQty) || 0));
+                      // No room for another unique quantity at or above the cap.
+                      const disabled = offers.length >= MAX_QUANTITY_OFFERS || highestQty >= MAX_OFFER_QTY;
+                      const nextQty = offers.length === 0
+                        ? MIN_OFFER_QTY
+                        : Math.min(MAX_OFFER_QTY, highestQty + 1);
+                      return (
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => update('quantityOffers', [...offers, { minQty: nextQty, percent: 10, label: '', perks: [] }])}
+                          style={{ padding:'6px 11px', minHeight:34, background:'none', border:'1px solid rgba(201,168,76,0.5)', borderRadius:4, color: disabled ? 'var(--text3)' : 'var(--gold)', fontSize:10.5, fontWeight:700, letterSpacing:1, textTransform:'uppercase', cursor: disabled ? 'not-allowed' : 'pointer' }}
+                        >
+                          + Add tier
+                        </button>
+                      );
+                    })()}
+                  </div>
+                  <p style={{ fontSize:11, color:'var(--text3)', margin:'0 0 12px', lineHeight:1.6 }}>
+                    Buy more, save more. The discount applies to every unit once the shopper reaches the quantity — across all sizes and colours of this product. Up to {MAX_QUANTITY_OFFERS} tiers, {MIN_OFFER_QTY}–{MAX_OFFER_QTY} pieces, 1–90% off.
+                  </p>
+                  {(() => {
+                    const offers = Array.isArray(form.quantityOffers) ? form.quantityOffers : [];
+                    if (offers.length === 0) {
+                      return <p style={{ fontSize:11, color:'var(--text3)', margin:0 }}>No offers yet. Shoppers pay the normal price at every quantity.</p>;
+                    }
+                    const baseProduct = { price: Number(form.price) || 0, salePrice: form.salePrice };
+                    const baseUnit = effectivePrice(baseProduct);
+                    const setOffer = (index, key, value) => {
+                      update('quantityOffers', offers.map((offer, i) => (i === index ? { ...offer, [key]: value } : offer)));
+                    };
+                    const removeOffer = (index) => {
+                      update('quantityOffers', offers.filter((_, i) => i !== index));
+                    };
+                    const fieldStyle = { width:'100%', boxSizing:'border-box', padding:'7px 9px', minHeight:38, borderRadius:4, border:'1px solid var(--border)', background:'var(--bg2)', color:'var(--text)' };
+                    return (
+                      <div style={{ display:'grid', gap:10 }}>
+                        {offers.map((offer, index) => {
+                          // Use the real storefront rule so the preview is exactly
+                          // what the shopper will pay at this quantity.
+                          const preview = quantityOfferBreakdown(
+                            { ...baseProduct, quantityOffers: offers },
+                            Number(offer.minQty) || 0
+                          );
+                          const previewUnit = baseUnit > 0 ? preview.unitPrice : 0;
+                          return (
+                            <div key={index} style={{ padding:10, border:'1px solid var(--border)', borderRadius:6, background:'var(--surface)' }}>
+                              <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(120px, 1fr))', gap:8 }}>
+                                <label style={{ display:'grid', gap:4, fontSize:10, color:'var(--text3)', letterSpacing:0.5 }}>
+                                  Quantity
+                                  <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={MIN_OFFER_QTY}
+                                    max={MAX_OFFER_QTY}
+                                    step={1}
+                                    aria-label={`Offer ${index + 1} quantity`}
+                                    value={offer.minQty ?? ''}
+                                    onChange={e => setOffer(index, 'minQty', e.target.value === '' ? '' : Number(e.target.value))}
+                                    style={fieldStyle}
+                                  />
+                                </label>
+                                <label style={{ display:'grid', gap:4, fontSize:10, color:'var(--text3)', letterSpacing:0.5 }}>
+                                  Discount %
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    min={1}
+                                    max={90}
+                                    step={0.5}
+                                    aria-label={`Offer ${index + 1} discount percent`}
+                                    value={offer.percent ?? ''}
+                                    onChange={e => setOffer(index, 'percent', e.target.value === '' ? '' : Number(e.target.value))}
+                                    style={fieldStyle}
+                                  />
+                                </label>
+                                <label style={{ display:'grid', gap:4, fontSize:10, color:'var(--text3)', letterSpacing:0.5 }}>
+                                  Badge (optional)
+                                  <input
+                                    type="text"
+                                    maxLength={30}
+                                    aria-label={`Offer ${index + 1} badge`}
+                                    value={offer.label || ''}
+                                    onChange={e => setOffer(index, 'label', e.target.value)}
+                                    placeholder="Most popular"
+                                    style={fieldStyle}
+                                  />
+                                </label>
+                              </div>
+                              <label style={{ display:'grid', gap:4, fontSize:10, color:'var(--text3)', letterSpacing:0.5, marginTop:8 }}>
+                                Perks (comma-separated, optional)
+                                <input
+                                  type="text"
+                                  aria-label={`Offer ${index + 1} perks`}
+                                  value={Array.isArray(offer.perks) ? offer.perks.join(', ') : ''}
+                                  onChange={e => setOffer(index, 'perks', e.target.value.split(','))}
+                                  placeholder="Free shipping, Gift wrap"
+                                  style={fieldStyle}
+                                />
+                              </label>
+                              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:10, marginTop:8, flexWrap:'wrap' }}>
+                                <span style={{ fontSize:11, color: previewUnit > 0 ? 'var(--gold-light)' : 'var(--text3)' }}>
+                                  {previewUnit > 0
+                                    ? `Buy ${offer.minQty || '?'} → ${previewUnit.toLocaleString('en-US')} EGP each (save ${Math.max(0, baseUnit - previewUnit).toLocaleString('en-US')} EGP per piece)`
+                                    : 'Enter a price and discount to preview.'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeOffer(index)}
+                                  style={{ padding:'4px 9px', minHeight:30, background:'none', border:'1px solid var(--border)', borderRadius:4, color:'var(--text3)', fontSize:10, letterSpacing:1, textTransform:'uppercase', cursor:'pointer' }}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
 
                 <div style={{ display:'grid', gridTemplateColumns:'1fr', gap:12, marginTop:12 }}>
                   <div>
