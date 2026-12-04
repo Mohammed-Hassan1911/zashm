@@ -64,7 +64,6 @@ const state = {
   productsReads: 0,
   failProducts: false,
   missingSizeRanges: false,
-  missingQuantityOffers: false,
   missingTags: false,
 };
 
@@ -110,14 +109,6 @@ function makeQuery(table) {
         return {
           data: null,
           error: { code: 'PGRST204', message: "Could not find the 'sizeRanges' column of 'products' in the schema cache" },
-        };
-      }
-      const touchesOffers = (q._insert || []).some((row) => row && 'quantityOffers' in row)
-        || (q._update && 'quantityOffers' in q._update);
-      if (state.missingQuantityOffers && touchesOffers) {
-        return {
-          data: null,
-          error: { code: 'PGRST204', message: "Could not find the 'quantityOffers' column of 'products' in the schema cache" },
         };
       }
       const touchesTags = (q._insert || []).some((row) => row && 'tags' in row);
@@ -515,46 +506,7 @@ console.log('\n[8] size finder windows: payload, persistence and degraded schema
   const src = readFileSync(new URL('../api/admin/products.js', import.meta.url), 'utf8');
   ok(/req\.method\s*===\s*'POST'\s*\)\s*return createProduct/.test(src), 'POST is routed');
   ok(/req\.method\s*===\s*'PATCH'\s*\)\s*return updateProduct/.test(src), 'PATCH is routed');
-  ok(/for \(const column of \['sizeRanges', 'quantityOffers'\]\)/.test(src)
-    && /isMissingColumn\(updErr, column\)/.test(src),
-    'PATCH detects the optional sizeRanges/quantityOffers columns');
-
-  // Quantity offers follow the same degradation contract as sizeRanges.
-  state.missingQuantityOffers = false;
-  const offerPost = await call({
-    method: 'POST',
-    headers: { authorization: `Bearer ${tokenFor(admin)}` },
-    body: {
-      product: {
-        name: 'Offer Tee', category: 'Tees', price: 100, stock: 3,
-        sizes: ['M'], colors: ['Black'], variantStock: { 'M-Black': 3 },
-        images: ['https://example.test/offer.jpg'],
-        quantityOffers: [{ minQty: 2, percent: 10, label: 'Popular', perks: ['Free shipping'] }],
-      },
-    },
-  });
-  eq(offerPost.statusCode, 200, 'POST with quantityOffers succeeds');
-  eq(offerPost.body.warnings, {}, 'no quantityOffers warning when the column exists');
-  eq(offerPost.body.product.quantityOffers[0].percent, 10, 'the tier is stored on the new product');
-
-  state.missingQuantityOffers = true;
-  const degradedOfferPost = await call({
-    method: 'POST',
-    headers: { authorization: `Bearer ${tokenFor(admin)}` },
-    body: {
-      product: {
-        name: 'Offerless Tee', category: 'Tees', price: 80, stock: 1,
-        sizes: ['M'], colors: ['Black'], variantStock: { 'M-Black': 1 },
-        images: ['https://example.test/offerless.jpg'],
-        quantityOffers: [{ minQty: 2, percent: 10 }],
-      },
-    },
-  });
-  state.missingQuantityOffers = false;
-  eq(degradedOfferPost.statusCode, 200, 'POST still succeeds when quantityOffers is missing');
-  eq(degradedOfferPost.body.warnings.quantityOffers, 'column-missing', 'the response reports the missing offers column');
-  eq(degradedOfferPost.body.product.name, 'Offerless Tee', 'the rest of the product is saved');
-  eq(degradedOfferPost.body.product.quantityOffers, undefined, 'the unstored tiers are not echoed as saved');
+  ok(/isMissingColumn\(updErr, 'sizeRanges'\)/.test(src), 'PATCH detects only the sizeRanges column');
 }
 
 console.log('\n[9] admin size-window editor wiring');

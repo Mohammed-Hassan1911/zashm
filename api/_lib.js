@@ -15,15 +15,6 @@
 
 const crypto = require('crypto');
 const net = require('net');
-const {
-  sanitizeQuantityOffers,
-  roundMoney,
-  validateQuantityOffers,
-  offerForQuantity,
-  unitPriceForQuantity,
-  quantityOfferBreakdown,
-  cartOfferPricing,
-} = require('./_quantity-offers');
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
 
@@ -1559,12 +1550,6 @@ function validateProductPayload(p) {
 
   if (errors.length) return null;
 
-  // Quantity offers ("buy more, save more"). Bad tiers reject the whole payload
-  // instead of silently clamping, so the owner's ladder is exactly what is
-  // stored. Missing/null means "no offer" so partial updates stay valid.
-  const offers = validateQuantityOffers(p.quantityOffers);
-  if (!offers.ok) return null;
-
   return {
     name,
     category,
@@ -1580,7 +1565,6 @@ function validateProductPayload(p) {
     description: str(p.description).replace(/[<>]/g, '').slice(0, 5000),
     sizeGuide: p.sizeGuide && isHttpsUrl(p.sizeGuide) ? str(p.sizeGuide).slice(0, 2000) : null,
     sizeRanges: sanitizeSizeRangesInput(p.sizeRanges, sizes),
-    quantityOffers: offers.offers,
     active: p.active === undefined ? true : Boolean(p.active),
   };
 }
@@ -3037,12 +3021,4 @@ module.exports = {
   ADMIN_LIST_MAX_PAGE_SIZE,
   parseListPagination,
   paginationMeta,
-  // Quantity offers (server mirror of src/lib/quantityOffers.mjs)
-  sanitizeQuantityOffers,
-  roundMoney,
-  validateQuantityOffers,
-  offerForQuantity,
-  unitPriceForQuantity,
-  quantityOfferBreakdown,
-  cartOfferPricing,
 };

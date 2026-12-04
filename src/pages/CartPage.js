@@ -212,9 +212,7 @@ function LineStockIssue({ issue, onRemove }) {
 
 // ─── CART PAGE ────────────────────────────────────────────────────────────────
 export function CartPage() {
-  const { cart, removeFromCart, updateCartQty, cartTotal, cartSubtotal, cartDiscountAmount, cartPricing, cartSavings, setPage, appliedDiscount, applyDiscount, removeAppliedDiscount, cartLineIssues } = useStore();
-  const pricing = cartPricing();
-  const savings = cartSavings() ?? 0;
+  const { cart, removeFromCart, updateCartQty, cartTotal, cartSubtotal, cartDiscountAmount, setPage, appliedDiscount, applyDiscount, removeAppliedDiscount, cartLineIssues } = useStore();
   const [coupon, setCoupon] = useState('');
   const [couponError, setCouponError] = useState('');
   const [couponApplying, setCouponApplying] = useState(false);
@@ -362,20 +360,7 @@ export function CartPage() {
                           </button>
                         </div>
                         <span className="bag-line-price">
-                          {(() => {
-                            const line = pricing.byKey.get(item?.key);
-                            const lineTotal = line ? line.lineTotal : effectivePrice(item?.product) * (item?.qty ?? 0);
-                            return (
-                              <>
-                                {lineTotal.toLocaleString()} EGP
-                                {line && line.savings > 0 && (
-                                  <span className="bag-line-save">
-                                    Saved {line.savings.toLocaleString()} EGP
-                                  </span>
-                                )}
-                              </>
-                            );
-                          })()}
+                          {(effectivePrice(item?.product) * (item?.qty ?? 0)).toLocaleString()} EGP
                         </span>
                       </div>
 
@@ -402,11 +387,6 @@ export function CartPage() {
                   <span>{'Subtotal'}</span>
                   <span>{subtotal.toLocaleString()} EGP</span>
                 </div>
-                {savings > 0 && (
-                  <p className="bag-savings-note">
-                    You saved {savings.toLocaleString()} EGP with quantity offers.
-                  </p>
-                )}
                 <div className="bag-total-row">
                   <span>Discount{appliedDiscount ? ` (${appliedDiscount.code})` : ''}</span>
                   <span className={discountAmount > 0 ? 'is-discount' : 'is-muted'}>
@@ -490,7 +470,7 @@ export function CartPage() {
 // ─── CHECKOUT PAGE (MODIFIED FOR PRODUCTION ORDER TRACKING & TELEGRAM BOT) ──────────────────────────────
 export function CheckoutPage() {
   const {
-    cart, cartTotal, cartSubtotal, cartDiscountAmount, cartPricing, cartSavings, placeOrder, setPage,
+    cart, cartTotal, cartSubtotal, cartDiscountAmount, placeOrder, setPage,
     appliedDiscount, applyDiscount, removeAppliedDiscount, refreshAppliedDiscount,
     reduceCartForStockIssues,
     cartLineIssues,
@@ -514,8 +494,6 @@ export function CheckoutPage() {
 
   const subtotal = cartSubtotal() ?? 0;
   const discountAmount = cartDiscountAmount() ?? 0;
-  const pricing = cartPricing();
-  const savings = cartSavings() ?? 0;
   const safeCart = cart ?? []; 
 
   const shippingCost = getShippingCost(form.city, subtotal);
@@ -1369,11 +1347,7 @@ export function CheckoutPage() {
                     </p>
                   </div>
                   <span className="checkout-item-price">
-                    {(() => {
-                      const line = pricing.byKey.get(item?.key);
-                      const lineTotal = line ? line.lineTotal : effectivePrice(item?.product) * (item?.qty ?? 0);
-                      return `${lineTotal.toLocaleString()} EGP`;
-                    })()}
+                    {(effectivePrice(item?.product) * (item?.qty ?? 0)).toLocaleString()} EGP
                   </span>
                 </li>
               ))}
@@ -1433,11 +1407,6 @@ export function CheckoutPage() {
                 <span>{'Subtotal'}</span>
                 <span>{(subtotal ?? 0).toLocaleString()} EGP</span>
               </div>
-              {savings > 0 && (
-                <p className="checkout-savings-note">
-                  You saved {savings.toLocaleString()} EGP with quantity offers.
-                </p>
-              )}
               <div className="checkout-total-row">
                 <span>
                   Discount{appliedDiscount ? ` (${appliedDiscount.code})` : ''}

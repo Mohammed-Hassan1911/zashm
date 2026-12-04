@@ -12,10 +12,8 @@ import FreeShippingBar from './FreeShippingBar';
 const FALLBACK_IMG = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="80" height="100"%3E%3Crect fill="%23222" width="80" height="100"/%3E%3C/svg%3E';
 
 export default function CartDrawer() {
-  const { cart, cartOpen, setCartOpen, removeFromCart, updateCartQty, cartTotal, cartSubtotal, cartPricing, cartSavings, setPage, appliedDiscount, removeAppliedDiscount } = useStore();
+  const { cart, cartOpen, setCartOpen, removeFromCart, updateCartQty, cartTotal, cartSubtotal, setPage, appliedDiscount, removeAppliedDiscount } = useStore();
   const total = cartTotal() ?? 0;
-  const pricing = cartPricing();
-  const savings = cartSavings() ?? 0;
   const panelRef = React.useRef(null);
   const openerRef = React.useRef(null);
   // Closing the drawer normally restores the shopper's old scroll offset. A
@@ -219,20 +217,7 @@ export default function CartDrawer() {
                           <p className="cart-drawer-name">{item.product?.name || 'Product'}</p>
                           <p className="cart-drawer-meta">{itemVariationLabel(item)}</p>
                           <p className="cart-drawer-price">
-                            {(() => {
-                              const line = pricing.byKey.get(item.key);
-                              const lineTotal = line ? line.lineTotal : effectivePrice(item.product) * (item.qty ?? 0);
-                              return (
-                                <>
-                                  {lineTotal.toLocaleString()} EGP
-                                  {line && line.savings > 0 && (
-                                    <span className="cart-drawer-save">
-                                      Saved {line.savings.toLocaleString()} EGP
-                                    </span>
-                                  )}
-                                </>
-                              );
-                            })()}
+                            {(effectivePrice(item.product) * (item.qty ?? 0)).toLocaleString()} EGP
                           </p>
                         </div>
 
@@ -277,11 +262,6 @@ export default function CartDrawer() {
                     <span>🎉 {appliedDiscount.code} applied</span>
                     <button onClick={removeAppliedDiscount}>Remove</button>
                   </div>
-                )}
-                {savings > 0 && (
-                  <p className="cart-drawer-savings-note">
-                    You saved {savings.toLocaleString()} EGP with quantity offers.
-                  </p>
                 )}
                 <div className="cart-drawer-total">
                   <span className="cart-drawer-total-label">Total</span>

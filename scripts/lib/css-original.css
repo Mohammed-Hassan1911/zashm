@@ -4265,135 +4265,6 @@ main, [role="main"] {
   letter-spacing: 1px;
 }
 
-/* Buy-more-save-more ladder under the product price. Each tier is a real
-   button: choosing one sets the quantity, and the selected tier follows the
-   quantity so the shopper always sees the discount that will be applied. */
-.product-offers {
-  margin: 0 0 24px;
-  padding: 16px;
-  border: 1px solid rgba(201, 168, 76, 0.28);
-  border-radius: 14px;
-  background:
-    radial-gradient(120% 140% at 100% 0%, rgba(201, 168, 76, 0.12), transparent 58%),
-    linear-gradient(160deg, rgba(24, 22, 18, 0.94), rgba(16, 15, 13, 0.94));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-.product-offers-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.product-offers-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  color: var(--gold-light);
-}
-.product-offers-badge {
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(201, 168, 76, 0.5);
-  background: rgba(201, 168, 76, 0.16);
-  color: var(--gold-light);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  white-space: nowrap;
-}
-.product-offers-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 8px;
-}
-.product-offer {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  min-height: 44px;
-  padding: 11px 12px;
-  text-align: start;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
-  color: var(--text2);
-  cursor: pointer;
-  font: inherit;
-  transition: border-color 0.18s ease, background 0.18s ease;
-}
-.product-offer:hover {
-  border-color: rgba(201, 168, 76, 0.55);
-  background: rgba(201, 168, 76, 0.07);
-}
-.product-offer:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
-}
-.product-offer[data-active="true"] {
-  border-color: var(--gold);
-  background: linear-gradient(165deg, rgba(201, 168, 76, 0.2), rgba(201, 168, 76, 0.07));
-  box-shadow: inset 0 0 0 1px rgba(201, 168, 76, 0.35);
-}
-.product-offer-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.product-offer-qty {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text);
-  letter-spacing: 0.2px;
-}
-.product-offer-percent {
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--gold-light);
-  letter-spacing: 0.5px;
-}
-.product-offer-price {
-  font-size: 11.5px;
-  color: var(--text3);
-  font-variant-numeric: tabular-nums;
-}
-.product-offer[data-active="true"] .product-offer-price { color: var(--text2); }
-.product-offer-label {
-  align-self: flex-start;
-  margin-top: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(201, 168, 76, 0.18);
-  color: var(--gold-light);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-}
-.product-offer-perks {
-  font-size: 10.5px;
-  line-height: 1.4;
-  color: var(--text3);
-}
-.product-offers-save {
-  margin: 11px 0 0;
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: var(--text3);
-}
-.product-offers-save[data-visible="true"] {
-  color: var(--gold-light);
-  font-weight: 600;
-}
-@media (max-width: 400px) {
-  .product-offers { padding: 13px; }
-  .product-offers-list { grid-template-columns: 1fr; }
-}
-
 /* Small tracked labels that sit above a control ("Color", "Size"). The label
    and its selected value are one single line at every width. */
 .product-meta-label {
@@ -8505,24 +8376,12 @@ main, [role="main"] {
 }
 
 .cart-drawer-price {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
   margin: 0;
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.3px;
   color: var(--gold-light);
-}
-.cart-drawer-save {
-  font-family: var(--font-body);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  color: #4ec07e;
 }
 
 .cart-drawer-controls {
@@ -8620,14 +8479,6 @@ main, [role="main"] {
   cursor: pointer;
 }
 .cart-drawer-discount button:hover { color: #ff8b7f; }
-
-.cart-drawer-savings-note {
-  margin: 0 0 10px;
-  color: #4ec07e;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-}
 
 .cart-drawer-total {
   display: flex;
@@ -8943,30 +8794,11 @@ main, [role="main"] {
 }
 
 .bag-line-price {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
   color: var(--gold-light);
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.3px;
   white-space: nowrap;
-}
-.bag-line-save {
-  color: #4ec07e;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-}
-
-.bag-savings-note {
-  margin: 0;
-  color: #4ec07e;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
 }
 
 .bag-continue {
@@ -9724,14 +9556,6 @@ main, [role="main"] {
 
 .checkout-total-row .is-credit { color: #e0806b; }
 .checkout-total-row .is-muted { color: var(--text3); }
-
-.checkout-savings-note {
-  margin: -2px 0 2px;
-  color: #4ec07e;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-}
 
 .checkout-grand-row {
   display: flex;
