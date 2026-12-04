@@ -472,27 +472,6 @@ and fails closed if `reservedStock` ever enters the allow-list. Its rollback
 block drops the column and therefore **permanently deletes every owner-entered
 window** — take a backup first.
 
-### Product quantity offers (not applied)
-
-`supabase/product_quantity_offers.sql` adds
-`public.products."quantityOffers" jsonb NOT NULL DEFAULT '[]'` (array-only
-check constraint) and re-creates `products_public` with `quantityOffers` in the
-allow-list. The owner defines up to four "buy more, save more" tiers per product
-(2–50 pieces, 1–90% off, unique quantity); the product page renders them under
-the price, and `api/orders.js` reprices every line from the database using the
-tier reached by the **total quantity of that product across sizes/colours**. The
-tier discount stays inside the subtotal, so a coupon is computed on the already
-discounted amount exactly as `atomic_place_order` does. Until the migration is
-applied the ladder is simply not rendered (the read is tolerant) and the admin
-save reports `warnings.quantityOffers = 'column-missing'` instead of pretending
-the tiers were stored.
-
-Apply it **after** `products_public_view.sql`, `product_reviews.sql` and
-`product_size_ranges.sql`; each of those rebuilds the view from its allow-list ∩
-existing columns. The migration is idempotent and fails closed if `reservedStock`
-enters the allow-list. Its rollback drops the column and permanently deletes
-every owner-entered tier — take a backup first.
-
 **Applied 2026-11-13** (project `ptegprcbtfylqhbnbkih`, session role `postgres`,
 no dependants on the view). Verified after applying:
 
@@ -509,6 +488,45 @@ no dependants on the view). Verified after applying:
 
 Pre-apply state (view definition, grants, columns, product ids, counts) is in
 `backups/2026-11-13T11-07-36Z-size-ranges-pre-apply/`.
+
+### Product quantity offers (applied 2026-12-04)
+
+`supabase/product_quantity_offers.sql` adds
+`public.products."quantityOffers" jsonb NOT NULL DEFAULT '[]'` (array-only
+check constraint) and re-creates `products_public` with `quantityOffers` in the
+allow-list. The owner defines up to four "buy more, save more" tiers per product
+(2–50 pieces, 1–90% off, unique quantity); the product page renders them under
+the price, and `api/orders.js` reprices every line from the database using the
+tier reached by the **total quantity of that product across sizes/colours**. The
+tier discount stays inside the subtotal, so a coupon is computed on the already
+discounted amount exactly as `atomic_place_order` does. The ladder is rendered
+only when a product has tiers; the read is tolerant, so products without them
+render exactly as before.
+
+The first application attempt failed with `42601` (`line 1: ADD CONSTRAINT`):
+the runner split the `DO $$` block and sent the nested statement on its own. The
+file is now plain SQL — no `DO` blocks and no dollar quoting — with an
+idempotent `DROP CONSTRAINT IF EXISTS` + `ADD CONSTRAINT`, and it builds the
+replacement view under `products_public__new` before dropping the live one, so a
+failure cannot leave the storefront without a view. Re-verified on the
+throwaway cluster (`test-sql-concurrency` `[9c]`, two consecutive applies,
+510/0).
+
+Apply it **after** `products_public_view.sql`, `product_reviews.sql` and
+`product_size_ranges.sql`; each of those rebuilds the view from its allow-list ∩
+existing columns. Its rollback drops the column and permanently deletes every
+owner-entered tier — take a backup first.
+
+**Applied 2026-12-04** (project `ptegprcbtfylqhbnbkih`, SQL Editor, session role
+`postgres`). Verified after applying:
+
+- `products_public` exposes `quantityOffers` and still never exposes
+  `reservedStock`; the anon read `?select=id,quantityOffers` answers 200 and
+  every existing product is backfilled with `[]`.
+- `?select=reservedStock` answers 400 (`column does not exist`) and the base
+  `products` table still answers 401 to anon.
+- `/`, `/shop` and the live product page stay 200 after the view swap, and the
+  PostgREST schema cache was reloaded with `NOTIFY pgrst, 'reload schema'`.
 
 Deploy the updated frontend and `/api/orders` together: the API now requires
 the frontend's persistent idempotency key. Verify the atomic order-placement
