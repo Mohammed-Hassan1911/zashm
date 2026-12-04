@@ -163,7 +163,19 @@ console.log('\n[6] SQL migration + public view allow-list');
   ok(/ADD COLUMN IF NOT EXISTS "quantityOffers" jsonb NOT NULL DEFAULT '\[\]'::jsonb/.test(sql), 'the column is additive and idempotent');
   ok(/products_quantityOffers_array_chk/.test(sql), 'only an array can be stored');
   ok(/quantityOffers/.test(read('supabase/products_public_view.sql')), 'the canonical public view exposes the ladder');
-  ok(/IF 'reservedStock' = ANY \(v_allow\)/.test(sql), 'the migration keeps the reservedStock guard');
+  // Plain SQL only: no DO blocks or dollar quoting, so no runner can split a
+  // nested statement out of the block (the failure that stopped the first
+  // production attempt).
+  ok(!/\bDO\s+\$/.test(sql), 'the migration has no DO blocks to mis-split');
+  ok(!/\$\$/.test(sql), 'the migration has no dollar-quoted strings');
+  const viewSelect = sql.slice(sql.indexOf('CREATE VIEW public.products_public__new'),
+    sql.indexOf('FROM public.products'));
+  ok(/CREATE VIEW public\.products_public__new/.test(sql) && viewSelect.length > 0,
+    'the replacement view is built before the live one is dropped');
+  ok(!/reservedStock/i.test(viewSelect), 'the public view never selects reservedStock');
+  ok(/"quantityOffers", rating, reviews/.test(viewSelect), 'the public view exposes the ladder and the later columns');
+  ok(/DROP CONSTRAINT IF EXISTS "products_quantityOffers_array_chk"/.test(sql),
+    're-applying the migration is a clean no-op');
   ok(/ROLLBACK/.test(sql), 'the migration documents its rollback');
 }
 
