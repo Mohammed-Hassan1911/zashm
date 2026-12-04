@@ -1969,3 +1969,63 @@ matrix passes 572/0 with **zero unnamed images** and 24px footer targets at
 Still unverified: live admin writes, Supabase backup/restore, external
 uptime/alerting, Vercel middleware runtime, real-device Safari/Firefox, and the
 domain-cutover env/noindex changes.
+
+### 13.36 Quantity offers: buy more, save more (2026-12-04, owner-approved)
+
+Owner request: a dashboard-configurable quantity bundle offer under every
+product ("buy 2 save X%, buy 3 save Y% + perks"), built and verified to a
+premium standard, then committed, pushed and deployed.
+
+- Data shape: `products."quantityOffers"` holds up to four
+  `{minQty, percent, label?, perks?}` tiers (2–50 pieces, 1–90%, unique
+  quantities). The same pure rule is mirrored in `src/lib/quantityOffers.mjs`
+  and `api/_quantity-offers.js`; `scripts/test-quantity-offers.mjs` fails if
+  the two drift.
+- Money: `api/orders.js` and `api/admin/orders.js` reprice every line from the
+  database using the tier reached by the **total quantity of that product across
+  sizes and colours**, round to piasters, and keep the discount inside the
+  subtotal so the coupon and `atomic_place_order` agree. The browser only
+  previews the same numbers.
+- Storefront: tier ladder under the product price, tier buttons set the
+  quantity, active tier follows it, per-piece price/badge/perks plus a live
+  savings line; the bag, the mini bag drawer and checkout show the same
+  per-line price, per-line saving and bag saving.
+- Admin: up to four editable tiers in the product form with a live per-piece
+  preview, exact validation errors, and an order-editor preview of the tier
+  price the server will charge.
+- Degradation: `supabase/product_quantity_offers.sql` is additive and
+  idempotent (array-only check, rebuilds `products_public` with the column and
+  keeps hiding `reservedStock`). **It has not been applied**; until the owner
+  runs it, the ladder is not rendered and a product save reports
+  `warnings.quantityOffers = 'column-missing'`, so no tier is silently lost.
+- Regression coverage: new `scripts/test-quantity-offers.mjs` (71 assertions),
+  `test-admin-products` (112/0), `test-ux-fixes` (117/0), and SQL section
+  `[9c]` in `test-sql-concurrency.mjs`, which applies the migration twice on a
+  throwaway PostgreSQL 17 cluster, proves the column/constraint/backfill, proves
+  a non-array payload is refused, and checks the anon read of the view while the
+  base table stays closed. `scripts/test-sql-concurrency.mjs` → 510/0.
+- Gates: `npm test` → **53 suites / 5,280 assertions / 0 failed** (SQL suite
+  actually ran); `npm run build` → `READY TO DEPLOY`; production
+  `build-production` built from the real Production origin and anon key →
+  `gate:production` → `READY: 0 problem(s)`; `wrangler deploy --dry-run` read 48
+  files (1,197.81 KiB / 220.88 KiB gzip) with only `ASSETS` and the six reviewed
+  non-secret vars; a scan found the anon JWT in one file and **zero**
+  service-role/session/Telegram hits.
+- Live: smoke **116/0**; browser matrix over 320/375/414/768/1024/1440
+  **572/0** with the usual warnings (cold-cache timings, small type by design,
+  sub-44px desktop controls). CSP and `noindex, nofollow, noarchive` are present
+  on every route, unknown routes stay real 404s, and
+  `/product/1795385879888720` is a 404 because that product no longer exists;
+  the live catalog page is `/product/1796085669542921`.
+
+Released 2026-12-04: commit `f309971` on `origin/main`; Worker version
+`154cb3a1-9e41-410a-bf8a-3cbe80ef6f3e` (100%) serving `index-BUzWU27O.js` and
+`index-BicgjEcM.css`. Rollback target is
+`36016640-0021-4531-9528-e5f8c31d137c`:
+`npx wrangler rollback 36016640-0021-4531-9528-e5f8c31d137c --config wrangler.production.toml`.
+Still unverified: the tier ladder rendering with real data (the column does not
+exist yet), live admin save of tiers, and a real tiered order — all blocked on
+applying `supabase/product_quantity_offers.sql`. The full
+`npm run verify:production` gate still fails by design at the temporary
+workers.dev stage (it expects the final domain); the launch gate used here is
+`verify:production:config`, as in the previous workers.dev releases.
