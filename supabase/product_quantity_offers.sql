@@ -39,7 +39,7 @@
 -- ══════════════════════════════════════════════════════════════════════════════
 
 BEGIN;
-SET LOCAL search_path = public, pg_temp;
+SET search_path = public, pg_temp;
 
 -- ── 1. The column ───────────────────────────────────────────────────────────
 ALTER TABLE public.products
@@ -108,7 +108,7 @@ COMMIT;
 -- ROLLBACK (destructive: permanently deletes every owner-entered tier)
 -- ══════════════════════════════════════════════════════════════════════════════
 -- BEGIN;
---   SET LOCAL search_path = public, pg_temp;
+--   SET search_path = public, pg_temp;
 --   DROP VIEW IF EXISTS public.products_public__old;
 --   CREATE VIEW public.products_public__old
 --     WITH (security_invoker = false, security_barrier = true) AS
