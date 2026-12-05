@@ -623,7 +623,7 @@ export default function ProductReviews({ product }) {
             <span className="reviews-empty-icon" aria-hidden="true">
               <MessageSquare size={19} />
             </span>
-            <p>No reviews yet — be the first to share your thoughts.</p>
+            <p>No reviews</p>
           </div>
         )}
 
