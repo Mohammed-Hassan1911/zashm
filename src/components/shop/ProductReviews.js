@@ -352,7 +352,7 @@ export default function ProductReviews({ product }) {
               <span className="reviews-count">
                 {summary.count > 0
                   ? `${summary.count} review${summary.count === 1 ? '' : 's'}`
-                  : 'No reviews yet'}
+                  : 'No reviews'}
               </span>
             </div>
           </div>

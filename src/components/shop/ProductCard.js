@@ -241,7 +241,7 @@ export default function ProductCard({ product, index = 0, priority = false }) {
         >
           <StarRating rating={Number(product?.rating) || 0} size={12} />
           <span className="product-card-reviews">
-            {Number(product?.reviews) > 0 ? `(${Number(product.reviews)})` : 'No reviews yet'}
+            {Number(product?.reviews) > 0 ? `(${Number(product.reviews)})` : 'No reviews'}
           </span>
         </div>
 
