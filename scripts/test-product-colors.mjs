@@ -72,20 +72,20 @@ assert.match(css, /\.product-meta-label \{[^}]*white-space: nowrap;/);
 assert.match(css, /\.product-meta-value \{[^}]*white-space: nowrap;/);
 assert.match(css, /\.product-size-head \{[^}]*flex-wrap: nowrap;/);
 assert.match(css, /\.product-color-option \{[\s\S]*?gap: 7px;/);
-assert.match(css, /\.product-color-option \{ min-height: 38px; padding: 0 10px 0 6px; gap: 6px; \}/);
+assert.match(css, /\.product-color-option \{ min-height: 44px; padding: 0 12px 0 8px; gap: 8px; \}/);
 assert.match(css, /\.product-color-swatch \{[^}]*width: 22px;[^}]*height: 22px;[^}]*flex: 0 0 22px;/);
-assert.match(css, /\.product-color-swatch \{ width: 20px; height: 20px; flex-basis: 20px; \}/);
-assert.match(css, /\.product-color-name \{\s*font-size: 11px;/);
-assert.match(css, /\.product-color-name \{ font-size: 10px; letter-spacing: 0\.5px; \}/);
+assert.match(css, /\.product-color-swatch \{ width: 22px; height: 22px; flex-basis: 22px; \}/);
+assert.match(css, /\.product-color-name \{\s*font-size: 12px;/);
+assert.match(css, /\.product-color-name \{ font-size: 12px; letter-spacing: 0\.5px; \}/);
 assert.match(css, /\.product-color-name,\s*\n\.product-meta-value \{[\s\S]*?font-family: var\(--font-body\);/);
 assert.match(css, /\.product-color-name,\s*\n\.product-meta-value \{[\s\S]*?font-weight: 700;/);
 assert.ok(!/\.product-color-name-(lead|tail)/.test(css), 'no split ink classes remain');
 assert.match(css, /\.product-wish-btn\[data-wished='true'\] \{[\s\S]*?border-color: var\(--gold\);[\s\S]*?color: var\(--gold-light\);/);
 // One calm 38–44px rhythm across every product-page control.
-assert.match(css, /\.product-size-option \{[^}]*width: 46px;[^}]*height: 40px;/);
-assert.match(css, /\.product-size-option \{ width: 44px; height: 38px; font-size: 10\.5px; \}/);
-assert.match(css, /\.product-qty-btn \{[^}]*width: 40px;[^}]*height: 40px;/);
-assert.match(css, /\.product-wish-btn \{[^}]*width: 42px;[^}]*height: 42px;/);
+assert.match(css, /\.product-size-option \{[^}]*width: 46px;[^}]*height: 44px;/);
+assert.match(css, /\.product-size-option \{ width: 44px; height: 44px; font-size: 12px; \}/);
+assert.match(css, /\.product-qty-btn \{[^}]*width: 44px;[^}]*min-height: 44px;[^}]*height: 44px;/);
+assert.match(css, /\.product-wish-btn \{[^}]*width: 44px;[^}]*height: 44px;/);
 assert.match(css, /\.add-to-bag-btn \{[^}]*min-height: 44px;/);
 assert.match(css, /\.zashm-toast--success \.zashm-toast-icon \{ color: #d4af37; \}/);
 // The CTA and the finder are back on the calm gold-btn / base trigger tones.

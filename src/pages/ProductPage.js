@@ -24,12 +24,12 @@ const FALLBACK_IMG = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/sv
 // exactly the same border, radius, background and height at every breakpoint.
 const sizePillStyle = {
   color: 'var(--gold-light)',
-  fontSize: 11,
+  fontSize: 12,
   fontWeight: 600,
   background: 'linear-gradient(180deg, rgba(201,168,76,0.14), rgba(201,168,76,0.05))',
   border: '1px solid rgba(201,168,76,0.38)',
   borderRadius: 999,
-  letterSpacing: 1.4,
+  letterSpacing: 1.2,
   whiteSpace: 'nowrap',
   display: 'inline-flex',
   alignItems: 'center',
@@ -468,7 +468,7 @@ export default function ProductPage() {
                     style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', width: 44, height: 44, borderRadius: '50%', background: 'rgba(12,11,9,0.88)', border: '1px solid rgba(232,200,112,0.4)', color: 'var(--gold-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 2, WebkitTapHighlightColor: 'transparent' }}>
                     <ChevronRight size={18} aria-hidden="true" />
                   </button>
-                  <span aria-hidden="true" className="product-image-counter" style={{ position: 'absolute', right: 12, bottom: 12, padding: '4px 10px', borderRadius: 999, background: 'rgba(12,11,9,0.9)', border: '1px solid rgba(232,200,112,0.34)', color: 'var(--gold-light)', fontSize: 10.5, fontWeight: 600, letterSpacing: 0.8, lineHeight: 1.4, zIndex: 2 }}>
+                  <span aria-hidden="true" className="product-image-counter" style={{ position: 'absolute', right: 12, bottom: 12, padding: '4px 10px', borderRadius: 999, background: 'rgba(12,11,9,0.9)', border: '1px solid rgba(232,200,112,0.34)', color: 'var(--gold-light)', fontSize: 12, fontWeight: 600, letterSpacing: 0.8, lineHeight: 1.4, zIndex: 2 }}>
                     {imgIdx + 1} / {productImages.length}
                   </span>
                 </>
@@ -558,7 +558,7 @@ export default function ProductPage() {
       aria-label={selSize ? `Selected size: ${selSize}` : 'Selected size: none'}
       style={sizePillStyle}
     >
-      Size:
+      <span style={{ fontSize: 12 }}>Size:</span>
       <span style={{ color: 'var(--gold)', fontSize: 14, fontWeight: 700, letterSpacing: 0.5 }}>
         {selSize || '—'}
       </span>
@@ -568,12 +568,12 @@ export default function ProductPage() {
       onClick={() => setSizeGuideOpen(true)}
       type="button"
       className="product-size-guide-btn"
-      style={{ ...sizePillStyle, cursor: 'pointer' }}
+      style={{ ...sizePillStyle, cursor: 'pointer', fontSize: 12 }}
       onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(180deg, rgba(201,168,76,0.24), rgba(201,168,76,0.09))'; }}
       onMouseLeave={e => { e.currentTarget.style.background = 'linear-gradient(180deg, rgba(201,168,76,0.14), rgba(201,168,76,0.05))'; }}
     >
       <Ruler size={14} aria-hidden="true" />
-      Size Guide
+      <span style={{ fontSize: 12, lineHeight: 1 }}>Size Guide</span>
     </button>
   </div>
   <div className="product-size-row">
@@ -746,7 +746,7 @@ export default function ProductPage() {
                       minWidth: 0,
                       minHeight: 44,
                       padding: '10px 6px',
-                      fontSize: 'clamp(11px, 2.8vw, 12px)',
+                      fontSize: 12,
                       letterSpacing: 1,
                       textTransform: 'uppercase',
                       background: 'none',

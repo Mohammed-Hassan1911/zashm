@@ -991,7 +991,7 @@ console.log('\n[15] footer headings scale on large screens and the VIP message r
 {
   const css = readCss();
   const baseTitle = css.slice(css.indexOf('.footer-col-title {'), css.indexOf('@media (max-width: 768px)', css.indexOf('.footer-col-title {')));
-  ok(/font-size:\s*11px/.test(baseTitle), 'footer headings keep their 11px desktop base');
+  ok(/font-size:\s*12px/.test(baseTitle), 'footer headings keep their 12px desktop base');
 
   const largeIdx = css.indexOf('@media (min-width: 1024px)');
   const largeBlock = largeIdx === -1 ? '' : css.slice(largeIdx, largeIdx + 260);

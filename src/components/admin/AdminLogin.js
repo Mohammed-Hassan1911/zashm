@@ -133,7 +133,7 @@ export default function AdminLogin({ onSuccess }) {
           {/* Form */}
           <form onSubmit={handleSubmit}>
             <div style={{ marginBottom: 16 }}>
-              <label htmlFor="admin-email" style={{ display: 'block', fontSize: 11, color: 'var(--text3)', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 }}>Email Address</label>
+              <label htmlFor="admin-email" style={{ display: 'block', fontSize: 12, color: 'var(--text3)', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 }}>Email Address</label>
               <div style={{ position: 'relative' }}>
                 <Mail size={14} aria-hidden="true" style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: errors.email ? 'var(--red)' : 'var(--text3)' }} />
                 <input
@@ -152,7 +152,7 @@ export default function AdminLogin({ onSuccess }) {
             </div>
 
             <div style={{ marginBottom: 24 }}>
-              <label htmlFor="admin-password" style={{ display: 'block', fontSize: 11, color: 'var(--text3)', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 }}>Password</label>
+              <label htmlFor="admin-password" style={{ display: 'block', fontSize: 12, color: 'var(--text3)', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 }}>Password</label>
               <div style={{ position: 'relative' }}>
                 <Lock size={14} aria-hidden="true" style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: errors.password ? 'var(--red)' : 'var(--text3)' }} />
                 <input

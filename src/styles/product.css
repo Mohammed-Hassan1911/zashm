@@ -84,7 +84,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 2.4px;
   text-transform: uppercase;
@@ -110,7 +110,7 @@
 }
 .size-guide-sub {
   margin: 9px 0 0;
-  font-size: 10.5px;
+  font-size: 12px;
   letter-spacing: 1.6px;
   text-transform: uppercase;
   color: var(--text3);
@@ -206,7 +206,7 @@
   background: none;
   color: var(--text3);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 2px;
   text-transform: uppercase;
@@ -269,7 +269,7 @@
 .product-price-currency {
   margin-left: 7px;
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 2.2px;
   color: var(--text3);
@@ -318,7 +318,7 @@
   -webkit-text-fill-color: transparent;
 }
 .product-color-name {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.7px;
   line-height: 1.1;
@@ -335,8 +335,9 @@
   overflow: hidden;
 }
 .product-qty-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -382,7 +383,7 @@
   background: none;
   color: var(--text2);
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 1.4px;
   text-transform: uppercase;
@@ -453,14 +454,14 @@
 }
 @media (max-width: 768px) {
 .product-breadcrumb { margin-bottom: 14px; }
-.product-breadcrumb-link { font-size: 9.5px; letter-spacing: 1.6px; padding: 10px 6px; }
+.product-breadcrumb-link { font-size: 12px; letter-spacing: 1.4px; padding: 10px 6px; min-height: 44px; display: inline-flex; align-items: center; }
 .product-breadcrumb-link::after { left: 6px; right: 6px; }
 .product-breadcrumb-current { font-size: 14px; }
 .product-price-row { gap: 8px; margin-bottom: 22px; }
-.product-color-name { font-size: 10px; letter-spacing: 0.5px; }
-.product-qty-btn { width: 38px; }
+.product-color-name { font-size: 12px; letter-spacing: 0.5px; }
+.product-qty-btn { width: 44px; min-height: 44px; }
 .product-tabs { padding: 0 2px; }
-.product-tab { font-size: 10.5px; letter-spacing: 1.1px; padding: 10px 4px; }
+.product-tab { font-size: 12px; letter-spacing: 1px; padding: 12px 6px; min-height: 44px; }
 }
 /* The reduced-motion gallery never drifts, so it needs no composited layer. */
 @media (prefers-reduced-motion: reduce) {
@@ -495,7 +496,7 @@
   display: block;
   margin-top: 6px;
   text-align: right;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.6px;
   color: var(--text3);
   font-variant-numeric: tabular-nums;
@@ -509,7 +510,7 @@
   margin: 0;
   padding: 11px 14px;
   border-radius: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.6;
 }
 .review-note.is-success {
@@ -523,7 +524,7 @@
   background: rgba(243, 156, 18, 0.1);
 }
 .review-actions-note {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
   letter-spacing: 0.2px;
   color: var(--text3);
@@ -584,8 +585,8 @@
 }
 .review-card-date {
   margin-left: auto;
-  font-size: 9.5px;
-  letter-spacing: 1.1px;
+  font-size: 12px;
+  letter-spacing: 0.8px;
   text-transform: uppercase;
   color: var(--text3);
   white-space: nowrap;
@@ -601,7 +602,7 @@
 .review-card { padding: 16px 16px 16px 18px; }
 }
 .review-photo-lede {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.75;
   color: var(--text2);
   margin: 0 0 10px;
@@ -612,7 +613,7 @@
   align-items: center;
   gap: 9px;
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 1.7px;
   text-transform: uppercase;
   color: var(--gold);
@@ -624,7 +625,7 @@
   height: 1px;
   background: rgba(201, 168, 76, 0.5);
 }
-.review-photo-drop-hint { font-size: 10px; letter-spacing: 0.3px; color: var(--text3); }
+.review-photo-drop-hint { font-size: 12px; letter-spacing: 0.3px; color: var(--text3); }
 .review-photo-preview-bar {
   display: flex;
   align-items: center;
@@ -637,7 +638,7 @@
 .review-photo-meta {
   display: block;
   margin-top: 7px;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
   color: var(--text3);
 }
