@@ -840,7 +840,7 @@ try {
         'the buy row becomes a grid on phones');
       assert.ok(/\.product-buy-row > \.add-to-bag-btn\s*\{[\s\S]{0,300}grid-column:\s*1 \/ -1[\s\S]{0,300}min-height:\s*44px/.test(css),
         'the CTA spans the full row with a 44px target');
-      assert.ok(/\.product-buy-row > \.add-to-bag-btn\s*\{[\s\S]{0,400}font-size:\s*12px/.test(css),
+      assert.ok(/\.product-buy-row > \.add-to-bag-btn\s*\{[\s\S]{0,400}font-size:\s*11\.5px/.test(css),
         'the label stays readable instead of shrinking to 10px');
       assert.ok(!product.includes('product-sticky-buy'), 'no sticky buy bar duplicates the CTA on scroll');
       assert.ok(!css.includes('.product-sticky-buy'), 'no sticky buy styles remain');
@@ -886,7 +886,7 @@ try {
         'mobile nav items are at least 44px');
       assert.ok(/\.mobile-nav-inner\s*\{[^}]*width:\s*min\(100%,\s*292px\)/.test(css),
         'the dock stays a compact capsule on every phone width');
-      assert.ok(/\.mobile-nav-label\s*\{[^}]*font-family:\s*var\(--font-display\);[^}]*font-size:\s*12px;[^}]*font-weight:\s*600[^}]*letter-spacing:\s*0\.9px/.test(css),
+      assert.ok(/\.mobile-nav-label\s*\{[^}]*font-family:\s*var\(--font-display\);[^}]*font-size:\s*9\.5px;[^}]*font-weight:\s*600[^}]*letter-spacing:\s*1\.15px/.test(css),
         'mobile nav labels are the brand serif in a small, widely tracked caption');
       assert.ok(/mobile-nav--keyboard-open/.test(nav),
         'the keyboard-open state still hides the bottom nav');
@@ -904,9 +904,9 @@ try {
     });
 
     await step('shop filters, sort and price inputs are touch-safe', () => {
-      assert.ok(/\.shop-chip,\s*\n\.shop-filter-toggle \{[^}]*min-height:\s*44px;[^}]*font-size:\s*12px;/.test(css),
-        'chips and the Filter toggle share one 44px / 12px desktop ladder');
-      assert.ok(/\.shop-sort \{[^}]*min-height:\s*44px;[^}]*font-size:\s*12px;/.test(css),
+      assert.ok(/\.shop-chip,\s*\n\.shop-filter-toggle \{[^}]*min-height:\s*44px;[^}]*font-size:\s*11px;/.test(css),
+        'chips and the Filter toggle share one 44px / 11px desktop ladder');
+      assert.ok(/\.shop-sort \{[^}]*min-height:\s*44px;[^}]*font-size:\s*11px;/.test(css),
         'the sort select sits on the same ladder');
       assert.ok(!/minHeight:\s*44,[\s\S]{0,80}?border: selected/.test(shop),
         'chip sizing lives in CSS, not an inline style, so phones can override it');
@@ -915,13 +915,13 @@ try {
       const phoneBlocks = css.match(/@media \(max-width: 767px\) \{[\s\S]*?\n\}/g) || [];
       const phoneChip = phoneBlocks.find((block) => /\.shop-chip,/.test(block)) || '';
       const phoneSort = phoneBlocks.find((block) => /\.shop-sort \{/.test(block)) || '';
-      const phoneSortWrap = phoneBlocks.find((block) => /\.shop-sort-wrap \{ width: 156px; \}/.test(block)) || '';
-      assert.ok(/\.shop-chip,\s*\n\s*\.shop-filter-toggle \{\s*min-height:\s*44px;[^}]*font-size:\s*12px;/.test(phoneChip),
-        'phones keep chips and the Filter toggle comfortably tappable (44px, 12px)');
-      assert.ok(/\.shop-sort \{\s*min-height:\s*44px;[^}]*font-size:\s*12px;/.test(phoneSort),
-        'the sort select keeps a 44px tap target and readable type on phones');
+      const phoneSortWrap = phoneBlocks.find((block) => /\.shop-sort-wrap \{ width: 148px; \}/.test(block)) || '';
+      assert.ok(/\.shop-chip,\s*\n\s*\.shop-filter-toggle \{\s*min-height:\s*32px;[^}]*font-size:\s*9\.5px;/.test(phoneChip),
+        'phones shrink the chips and the Filter toggle together (44→32px, 11→9.5px)');
+      assert.ok(/\.shop-sort \{\s*min-height:\s*32px;[^}]*font-size:\s*9\.5px;/.test(phoneSort),
+        'the sort select shrinks with the chips into a compact control');
       assert.ok(/\.shop-sort-wrap \{[^}]*width:\s*clamp\(140px, 11vw, 160px\)/.test(css) &&
-         /\.shop-sort-wrap \{ width: 156px; \}/.test(phoneSortWrap),
+         /\.shop-sort-wrap \{ width: 148px; \}/.test(phoneSortWrap),
         'the sort is compact but a little wider than its label on every screen');
       assert.ok(!/shop-result-pill/.test(shop) && !/shop-toolbar-actions/.test(shop),
         'there is no piece-count pill or extra wrapper beside the sort');
@@ -958,11 +958,11 @@ try {
         'opening the native sort picker does not count as a keyboard, so the bottom nav stays');
       const phoneFilter = phoneBlocks.find((block) => /\.shop-filter-toggle\s*\{/.test(block)) || '';
       const phoneLabelRow = phoneBlocks.find((block) => /\.shop-label-chip-row\s*\{/.test(block)) || '';
-      assert.ok(/\.shop-filter-toggle\s*\{\s*flex:\s*1 1 auto;[^}]*min-width:\s*96px;[^}]*padding:\s*8px 14px;/.test(phoneFilter),
+      assert.ok(/\.shop-filter-toggle\s*\{\s*flex:\s*1 1 auto;[^}]*min-width:\s*96px;[^}]*padding:\s*6px 14px;/.test(phoneFilter),
         'the Filter toggle fills the remaining space beside the sort on phones');
       assert.ok(/\.shop-label-chip-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(phoneLabelRow) &&
-         /\.shop-label-chip\s*\{\s*min-height:\s*44px;[^}]*font-size:\s*12px;/.test(phoneLabelRow),
-        'label chips arrange in a tidy grid and stay tappable/readable on phones');
+         /\.shop-label-chip\s*\{\s*min-height:\s*34px;[^}]*font-size:\s*10\.5px;/.test(phoneLabelRow),
+        'label chips arrange in a tidy grid and are slightly smaller on phones');
       assert.ok(/\.price-input \{\s*font-size:\s*16px/.test(css),
         'price inputs are 16px on phones (no iOS zoom)');
       assert.ok(/@media \(min-width: 769px\) \{\s*\.price-input \{ font-size: 14px; \}/.test(css),
@@ -976,7 +976,7 @@ try {
         && /\.product-page-label \.label-badge::before,\s*\.product-card-labels-above \.label-badge::before \{/.test(css),
         'the card and product page labels share one pill shape and lit stud');
       assert.ok(/\.product-page-label \.label-badge,\s*\.product-card-labels-above \.label-badge \{[^}]*padding:\s*6px 13px/.test(css)
-        && /\.product-card-labels-above \.label-badge \{[^}]*font-size:\s*12px/.test(css)
+        && /\.product-card-labels-above \.label-badge \{[^}]*font-size:\s*9\.5px/.test(css)
         && /\.product-card-labels-above \.label-badge \{[^}]*padding:\s*6px 12px/.test(css)
         && /\.product-card-labels-above \.label-badge::before \{[^}]*width:\s*4px/.test(css),
         'the card badge keeps the shared pill but is a shade smaller than the product-page badge');
@@ -985,8 +985,8 @@ try {
       assert.ok(/\.product-card-labels-above:empty\s*\{\s*display:\s*none;\s*\}/.test(css),
         'a product without a label has no empty strip above its photo');
       const phoneLabel = (css.match(/@media \(max-width: 768px\) \{[\s\S]*?\n\}/g) || [])
-        .find((block) => /\.product-card-labels-above \.label-badge \{\s*font-size:\s*12px/.test(block) && /padding:\s*3px 6px/.test(block)) || '';
-      assert.ok(/\.product-card-labels-above \.label-badge \{\s*font-size:\s*12px;[\s\S]*?letter-spacing:\s*0\.3px;[\s\S]*?padding:\s*3px 6px;/.test(phoneLabel) &&
+        .find((block) => /\.product-card-labels-above \.label-badge \{\s*font-size:\s*9px/.test(block)) || '';
+      assert.ok(/\.product-card-labels-above \.label-badge \{\s*font-size:\s*9px;[\s\S]*?letter-spacing:\s*0\.3px;[\s\S]*?padding:\s*3px 6px;/.test(phoneLabel) &&
         /\.product-card-labels-above \.label-badge::before \{\s*width:\s*3px/.test(phoneLabel),
       'phones shrink the card badge with the two-up card so it stays a left-edge tag, not a centred title');
       const narrowLabel = (css.match(/@media \(max-width: 360px\) \{[\s\S]*?\n\}/g) || [])
@@ -1112,8 +1112,8 @@ try {
       const metaBlock = (css.match(/\.checkout-item-meta\s*\{([^}]*)\}/) || [])[1] || '';
       assert.ok(/\.checkout-item-name\s*\{[^}]*font-size:\s*14px/.test(css),
         'the piece name is a readable 14px');
-      assert.ok(/font-size:\s*12px/.test(metaBlock) && !/text-transform:\s*uppercase/.test(metaBlock),
-        'the size/colour line is 12px sentence case, not 9px caps');
+      assert.ok(/font-size:\s*11px/.test(metaBlock) && !/text-transform:\s*uppercase/.test(metaBlock),
+        'the size/colour line is 11px sentence case, not 9px caps');
       assert.ok(/\.checkout-item-qty\s*\{[^}]*border-radius:\s*999px/.test(css),
         'the quantity reads as its own chip');
       assert.ok(/className="checkout-item-qty"/.test(cart),
