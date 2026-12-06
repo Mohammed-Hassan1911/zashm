@@ -275,15 +275,19 @@ export default function ProductImageLightbox({
       startX: event.clientX,
       startY: event.clientY,
     });
-    // The second finger turns the drag into a pinch. The photo point under the
-    // fingers stays put while they spread, so the zoom grows from the fingers
-    // instead of jumping from the stage centre.
+    // The second finger turns the drag into a pinch. Capture the start
+    // midpoint too so the photo point under the fingers stays fixed while the
+    // fingers pan+zoom together (using only the current midpoint causes drift).
     if (pointersRef.current.size === 2) {
       const [a, b] = [...pointersRef.current.values()];
+      const rect = event.currentTarget.getBoundingClientRect();
       pinchRef.current = {
         startDist: Math.max(1, pointDistance(a, b)),
         startScale: scaleRef.current,
         startPan: { ...panRef.current },
+        startMid: pointMidpoint(a, b),
+        centerX: rect.left + rect.width / 2,
+        centerY: rect.top + rect.height / 2,
       };
       dragRef.current = null;
       lastTapRef.current = null;
@@ -307,14 +311,16 @@ export default function ProductImageLightbox({
     const pinch = pinchRef.current;
     if (pinch && pointersRef.current.size >= 2) {
       const [a, b] = [...pointersRef.current.values()];
-      const nextScale = clampZoom(pinch.startScale * (pointDistance(a, b) / pinch.startDist));
+      const nextScale = clampZoom(pinch.startScale * (pointDistance(a, b) / Math.max(1, pinch.startDist)));
       const mid = pointMidpoint(a, b);
       const ratio = nextScale / pinch.startScale;
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
+      // Anchor the content point that was under the starting midpoint so it
+      // stays under the current midpoint even as the fingers move.
       const nextPan = clampPan({
-        x: (mid.x - cx) * (1 - ratio) + ratio * pinch.startPan.x,
-        y: (mid.y - cy) * (1 - ratio) + ratio * pinch.startPan.y,
+        x: (mid.x - cx) - ratio * (pinch.startMid.x - cx - pinch.startPan.x),
+        y: (mid.y - cy) - ratio * (pinch.startMid.y - cy - pinch.startPan.y),
       }, nextScale, bounds.width, bounds.height, bounds.imageWidth, bounds.imageHeight);
       scaleRef.current = nextScale;
       panRef.current = nextPan;
@@ -343,8 +349,24 @@ export default function ProductImageLightbox({
         panRef.current = { x: 0, y: 0 };
         setScale(MIN_ZOOM);
         setPan({ x: 0, y: 0 });
+        dragRef.current = null;
       } else {
-        panRef.current = settled;
+        panRef.current = { x: settled.x, y: settled.y };
+        setPan(panRef.current);
+        // Rebase drag to the remaining finger so panning continues smoothly.
+        const [remainingId] = [...pointersRef.current.keys()];
+        const remaining = remainingId === undefined ? null : pointersRef.current.get(remainingId);
+        if (remaining) {
+          dragRef.current = {
+            id: remainingId,
+            x: remaining.x,
+            y: remaining.y,
+            panX: panRef.current.x,
+            panY: panRef.current.y,
+          };
+        } else {
+          dragRef.current = null;
+        }
       }
     }
     if (dragRef.current?.id === event.pointerId) dragRef.current = null;

@@ -214,11 +214,12 @@ console.log('[7] the lightbox also accepts a two-finger pinch');
     assert.ok(/if \(pinch && pointersRef\.current\.size >= 2\) \{/.test(lightbox));
   });
   check('a pinch zooms about the fingers instead of the stage centre', () => {
-    assert.ok(/const nextScale = clampZoom\(pinch\.startScale \* \(pointDistance\(a, b\) \/ pinch\.startDist\)\)/.test(lightbox));
-    assert.ok(/const ratio = nextScale \/ pinch\.startScale/.test(lightbox));
-    assert.ok(/const nextPan = clampPan\(\{\s*x: \(mid\.x - cx\) \* \(1 - ratio\) \+ ratio \* pinch\.startPan\.x/.test(lightbox));
-    assert.ok(/\(mid\.y - cy\) \* \(1 - ratio\) \+ ratio \* pinch\.startPan\.y/.test(lightbox));
+    assert.ok(/const nextScale = clampZoom\(pinch\.startScale \* \(pointDistance\(a, b\) \/ Math\.max\(1, pinch\.startDist\)\)\)/.test(lightbox));
+    assert.ok(/startMid: pointMidpoint\(a, b\)/.test(lightbox));
+    assert.ok(/x: \(mid\.x - cx\) - ratio \* \(pinch\.startMid\.x - cx - pinch\.startPan\.x\)/.test(lightbox));
+    assert.ok(/y: \(mid\.y - cy\) - ratio \* \(pinch\.startMid\.y - cy - pinch\.startPan\.y\)/.test(lightbox));
   });
+
   check('pinch output is clamped and settles on release', () => {
     assert.ok(/const nextPan = clampPan\(\{/.test(lightbox));
     assert.ok(/const settled = settleZoom\(\{ scale: scaleRef\.current, x: panRef\.current\.x, y: panRef\.current\.y \}\)/.test(lightbox));
