@@ -1242,7 +1242,7 @@ export function CheckoutPage() {
 
             <div className="checkout-field-row">
               <div className="checkout-field">
-                <label htmlFor="checkout-phone-alt" className="checkout-label">{'Alternative phone'}</label>
+                <label htmlFor="checkout-phone-alt" className="checkout-label">{'Alternative phone (optional)'}</label>
                 <input
                   id="checkout-phone-alt"
                   name="phoneAlt"
@@ -1260,7 +1260,7 @@ export function CheckoutPage() {
               </div>
 
               <div className="checkout-field">
-                <label htmlFor="checkout-email" className="checkout-label">{'Email address'}</label>
+                <label htmlFor="checkout-email" className="checkout-label">{'Email address (optional)'}</label>
                 <input
                   id="checkout-email"
                   name="email"
@@ -1307,7 +1307,7 @@ export function CheckoutPage() {
             </div>
 
             <div className="checkout-field">
-              <label htmlFor="checkout-notes" className="checkout-label">{'Order notes'}</label>
+              <label htmlFor="checkout-notes" className="checkout-label">{'Order notes (optional)'}</label>
               <textarea
                 id="checkout-notes"
                 name="notes"
@@ -1439,7 +1439,7 @@ export function CheckoutPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="checkout-payment-head">
                     <span className="checkout-payment-name">
-                      Cash on Delivery
+                      Cash on Delivery (الشحن مقدم)
                     </span>
                   </div>
                   <p className="checkout-payment-copy">
