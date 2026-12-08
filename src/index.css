@@ -7711,7 +7711,7 @@ html {
 .checkout-item-name { font-size: 13px; }
 .checkout-item-meta { font-size: 11px; }
 .checkout-item-price { font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.checkout-payment-name { font-size: 13px; }
+.checkout-payment-name { font-size: 10.5px; white-space: nowrap; letter-spacing: 0; }
 .checkout-payment-copy { font-size: 11px; line-height: 1.55; }
 .checkout-payment-badge { font-size: 9.5px; letter-spacing: 0.8px; }
 .checkout-place-order {
@@ -7723,6 +7723,7 @@ html {
 }
 @media (max-width: 360px) {
 .checkout-summary { padding: 12px 10px; }
+.checkout-payment-name { font-size: 9.5px; letter-spacing: 0; }
 }
 /* ─── ORDER CONFIRMATION AS AN INVOICE ─────────────────────────────────────── */
 /* The receipt now opens directly on the confirmation seal; the old letterhead

@@ -9802,7 +9802,7 @@ main, [role="main"] {
 
   .checkout-item-price { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
-  .checkout-payment-name { font-size: 13px; }
+  .checkout-payment-name { font-size: 10.5px; white-space: nowrap; letter-spacing: 0; }
 
   .checkout-payment-copy { font-size: 11px; line-height: 1.55; }
 
@@ -9820,6 +9820,7 @@ main, [role="main"] {
    field now that the summary card spans the full width. */
 @media (max-width: 360px) {
   .checkout-summary { padding: 12px 10px; }
+  .checkout-payment-name { font-size: 9.5px; letter-spacing: 0; }
 }
 
 /* ─── ORDER CONFIRMATION AS AN INVOICE ─────────────────────────────────────── */

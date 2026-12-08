@@ -93,8 +93,8 @@ export default function FreeShippingBar({ subtotal = 0, variant = 'page', style 
           <p
             style={{
               margin: 0,
-              fontSize: tight ? 9.5 : compact ? 10.5 : 12.5,
-              fontWeight: 600,
+              fontSize: tight ? 10 : compact ? 11.5 : 13.5,
+              fontWeight: 700,
               letterSpacing: 0.2,
               color: unlocked ? 'var(--gold-light)' : 'var(--text1)',
               transition: `color ${ease}`,
