@@ -1439,7 +1439,7 @@ export function CheckoutPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="checkout-payment-head">
                     <span className="checkout-payment-name">
-                      Cash on Delivery (الشحن مقدم)
+                      Cash on Delivery (shipping paid in advance)
                     </span>
                   </div>
                   <p className="checkout-payment-copy">

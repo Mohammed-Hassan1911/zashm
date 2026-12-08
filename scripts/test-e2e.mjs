@@ -741,7 +741,7 @@ try {
   ok(validation.mentionsMissing, 'the messages say what is missing');
   eq(validation.stillOnCheckout, true, 'an empty checkout stays on /checkout');
   eq(requests.orders, ordersBefore, 'an invalid form never reaches /api/orders');
-  eq(validation.payment.label, 'Cash on Delivery (الشحن مقدم)', 'the only payment method is Cash on Delivery');
+  eq(validation.payment.label, 'Cash on Delivery (shipping paid in advance)', 'the only payment method is Cash on Delivery');
   eq(validation.payment.radios, 0, 'no selectable payment radios are rendered');
   eq(validation.payment.soon, false, 'no "coming soon" payment placeholder is rendered');
 

@@ -598,7 +598,7 @@ try {
       const placeAt = cart.indexOf('PLACE ORDER');
       assert.ok(totalAt >= 0 && codAt > totalAt && placeAt > codAt,
         'payment selector must sit after the total and before PLACE ORDER');
-      assert.ok(/Cash on Delivery \(الشحن مقدم\)/.test(cart), 'English COD label is present with shipping-paid-in-advance note');
+      assert.ok(/Cash on Delivery \(shipping paid in advance\)/.test(cart), 'English COD label is present with shipping-paid-in-advance note');
       assert.ok(/Pay in cash when it arrives\./.test(cart), 'payment-on-arrival explanation is present');
       assert.ok(!/Coming soon|In a future update|Credit \/ Debit Card/.test(cart),
         'no disabled "coming soon" payment placeholder is rendered');
@@ -1616,7 +1616,7 @@ try {
     await step('Cash on Delivery carries no "Available" badge', () => {
       assert.ok(!/checkout-payment-badge/.test(cartPage),
         'the unused availability badge is gone from the checkout summary');
-      assert.ok(/Cash on Delivery \(الشحن مقدم\)[\s\S]{0,240}?Pay in cash when it arrives\./.test(cartPage),
+      assert.ok(/Cash on Delivery \(shipping paid in advance\)[\s\S]{0,240}?Pay in cash when it arrives\./.test(cartPage),
         'the payment row still names the method and explains it');
     });
 
