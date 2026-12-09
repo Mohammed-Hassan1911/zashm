@@ -40,12 +40,12 @@ function ok(value, label) { eq(Boolean(value), true, label); }
 const lib = require('../api/_lib.js');
 
 const THRESHOLD = lib.FREE_SHIPPING_THRESHOLD;
-const DEPOSIT = 100;
+const DEPOSIT = 200;
 const NUMBER = '01013380313';
 
 console.log('[1] server constants');
 eq(THRESHOLD, 2500, 'free-shipping threshold is 2,500 EGP');
-eq(lib.CONFIRMATION_DEPOSIT, DEPOSIT, 'confirmation deposit is 100 EGP');
+eq(lib.CONFIRMATION_DEPOSIT, DEPOSIT, 'confirmation deposit is 200 EGP for 2,500-4,000');
 eq(lib.ADVANCE_PAYMENT_NUMBER, NUMBER, 'advance payment line is the support WhatsApp');
 
 console.log('[2] the split never adds money to the order');
@@ -61,8 +61,15 @@ console.log('[2] the split never adds money to the order');
 
   const atThreshold = lib.advancePaymentSplit({ city: 'Cairo', subtotal: 2500, total: 2500 });
   eq(atThreshold.kind, 'deposit', 'free shipping swaps the advance for a deposit');
-  eq(atThreshold.dueNow, 100, 'the deposit is 100 EGP');
-  eq(atThreshold.dueOnDelivery, 2400, 'the deposit is deducted from the total');
+  eq(atThreshold.dueNow, 200, 'the deposit is 200 EGP at 2,500');
+  eq(atThreshold.dueOnDelivery, 2300, 'the deposit is deducted from the total');
+
+  const mid = lib.advancePaymentSplit({ city: 'Cairo', subtotal: 4000, total: 4000 });
+  eq(mid.dueNow, 200, 'orders up to 4,000 use the 200 EGP deposit');
+
+  const above = lib.advancePaymentSplit({ city: 'Cairo', subtotal: 4001, total: 4001 });
+  eq(above.dueNow, 300, 'orders above 4,000 use the 300 EGP deposit');
+  eq(above.dueOnDelivery, 3701, 'the 300 deposit is deducted from the total');
 
   // Orders created before free shipping shipped (2026-12-01) still carry the
   // fee inside their stored total. Calling those "free" and asking for a 100
@@ -149,9 +156,9 @@ console.log('[3] the customer message names the advance and the balance');
     items: [{ name: 'Dress', size: 'M', color: 'Black', qty: 1, price: 2600 }],
   }, 'https://example.test/track');
   ok(free.includes('• الشحن: مجاني'), 'free shipping is still named');
-  ok(free.includes('• المطلوب الآن: 100 EGP (عربون تأكيد — يتخصم من الإجمالي)'),
+  ok(free.includes('• المطلوب الآن: 200 EGP (عربون تأكيد — يتخصم من الإجمالي)'),
     'the free-shipping order asks for the deposit instead');
-  ok(free.includes('• المتبقي عند الاستلام: 2,400 EGP'), 'the deposit is deducted from the total');
+  ok(free.includes('• المتبقي عند الاستلام: 2,300 EGP'), 'the deposit is deducted from the total');
 
   const noCity = lib.buildOrderTelegramMessage({ ...order, city: '' }, 'https://example.test/track');
   ok(!noCity.includes('💳'), 'no city means no payment request');

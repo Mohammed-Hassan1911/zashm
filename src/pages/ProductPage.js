@@ -694,8 +694,8 @@ export default function ProductPage() {
               <div className="product-perk">
                 <span className="product-perk-icon" aria-hidden="true"><RotateCcw size={16} /></span>
                 <div className="product-perk-body">
-                  <strong>7-Day Exchanges &amp; Returns</strong>
-                  <span className="product-perk-copy">Exchange or return within 7 days of delivery. Items must be unworn, in their original condition and packaging, with all tags attached.</span>
+                  <strong>14-Day Exchanges &amp; Returns</strong>
+                  <span className="product-perk-copy">Exchange or return within 14 days of delivery. Items must be unworn, in their original condition and packaging, with all tags attached.</span>
                 </div>
               </div>
 

@@ -650,9 +650,9 @@ try {
 
     await step('the product page still states the exchange window once', () => {
       const productSource = read('src/pages/ProductPage.js');
-      assert.ok(/7-Day Exchanges &amp; Returns/.test(productSource),
+      assert.ok(/14-Day Exchanges &amp; Returns/.test(productSource),
         'the product page keeps the exchange promise where the shopper decides');
-      assert.ok(/Exchange or return within 7 days of delivery/.test(productSource),
+      assert.ok(/Exchange or return within 14 days of delivery/.test(productSource),
         'the window and the condition are still spelled out');
     });
 
@@ -1154,12 +1154,12 @@ try {
         'an empty description never renders an empty tab');
     });
 
-    await step('the return windows are unified: 7 days, original condition', () => {
-      assert.ok(/7-Day Exchanges &amp; Returns/.test(product), 'product page headline states the window');
-      assert.ok(/Exchange or return within 7 days of delivery/.test(product), 'product page body states the window');
+    await step('the return windows are unified: 14 days, original condition', () => {
+      assert.ok(/14-Day Exchanges &amp; Returns/.test(product), 'product page headline states the window');
+      assert.ok(/Exchange or return within 14 days of delivery/.test(product), 'product page body states the window');
       assert.ok(/unworn, in their original condition and packaging/.test(product),
         'product page keeps the original-condition requirement');
-      assert.ok(/exchange or return within 7 days of receiving your order/.test(app),
+      assert.ok(/exchange or return within 14 days of receiving your order/.test(app),
         'the policy modal states the same window');
       assert.ok(/original condition/.test(app), 'the policy modal keeps the original-condition requirement');
       assert.ok(!/within 4 days/.test(product) && !/within 4 days/.test(app), 'no 4-day copy is left');

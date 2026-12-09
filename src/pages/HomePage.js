@@ -5,8 +5,8 @@ import ProductCard from '../components/shop/ProductCard';
 
 const HOUSE_PROMISES = [
   { Icon: Truck, title: 'Delivery across Egypt', copy: 'Every governorate, straight to your door.' },
-  { Icon: Banknote, title: 'Cash on delivery', copy: 'Inspect the piece before you pay.' },
-  { Icon: Gem, title: '7-day exchanges', copy: 'Unworn, with tags and original packaging.' },
+  { Icon: Banknote, title: 'Cash on Delivery (shipping paid in advance)', copy: 'Pay shipping in advance, and the rest when it arrives.' },
+  { Icon: Gem, title: '14-day exchanges', copy: 'Unworn, with tags and original packaging.' },
 ];
 
 // A deliberately short list: six motes are enough to read as air in the light.

@@ -1168,7 +1168,7 @@ export default function SizeFinder({
                               </fieldset>
 
                               <p className="size-finder-note">
-                                No tape measure needed — exchange within 7 days if it is not right.
+                                No tape measure needed — exchange within 14 days if it is not right.
                               </p>
                             </motion.div>
                           )}

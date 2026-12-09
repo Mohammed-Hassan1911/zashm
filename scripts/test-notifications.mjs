@@ -277,15 +277,17 @@ try {
     ok(!derived.includes('• الشحن: 0'), 'a zero amount is never printed as if it were a charge');
     ok(derived.indexOf('• المجموع الفرعي:') < derived.indexOf('• الشحن: مجاني'),
       'the free-shipping line stays inside the totals summary');
-    ok(derived.includes('• المطلوب الآن: 100 EGP (عربون تأكيد — يتخصم من الإجمالي)'),
+    ok(derived.includes('• المطلوب الآن: 200 EGP (عربون تأكيد — يتخصم من الإجمالي)'),
       'free shipping swaps the advance for a confirmation deposit');
-    ok(derived.includes('• المتبقي عند الاستلام: 2,150 EGP'), 'the deposit is deducted, never added');
+    ok(derived.includes('• المتبقي عند الاستلام: 2,050 EGP'), 'the deposit is deducted, never added');
 
     const stored = buildOrderTelegramMessage({
       ...ORDER, subtotal: 3200, shippingCost: 0, total: 3200,
     });
     ok(stored.includes('• الشحن: مجاني'), 'a stored zero shipping cost is still named as free');
-    ok(stored.includes('• المتبقي عند الاستلام: 3,100 EGP'), 'the deposit comes off the stored total');
+    ok(stored.includes('• المطلوب الآن: 200 EGP (عربون تأكيد — يتخصم من الإجمالي)'),
+      'the 200 EGP deposit applies for orders between 2,500 and 4,000');
+    ok(stored.includes('• المتبقي عند الاستلام: 3,000 EGP'), 'the deposit comes off the stored total');
 
     const below = buildOrderTelegramMessage({
       ...ORDER, city: 'Cairo', subtotal: 2400, discount: 0, shippingCost: undefined, total: 2465,

@@ -1107,9 +1107,9 @@ const FREE_SHIPPING_THRESHOLD = 2500;
 // The order is prepared only after an advance payment. When shipping is
 // charged, that advance is the shipping fee; once shipping is free
 // (subtotal >= 2,500) it becomes a confirmation deposit deducted from the
-// total, so the largest orders are not the only unfiltered ones.
-// MUST stay in sync with CONFIRMATION_DEPOSIT in src/lib/payment.mjs.
-const CONFIRMATION_DEPOSIT = 100;
+// total. Deposit tiers (owner policy): 2,500-4,000 EGP => 200 EGP; above 4,000 EGP => 300 EGP.
+const CONFIRMATION_DEPOSIT = 200;
+const CONFIRMATION_DEPOSIT_HIGH = 300;
 
 // Cash-in line shown to the customer for the advance payment (Vodafone Cash or
 // InstaPay). Same line as the support WhatsApp, so the receipt lands in the
@@ -1173,7 +1173,7 @@ function advancePaymentSplit(order = {}) {
     dueNow = shipping;
   } else if (orderTotal > 0 && freeShipping) {
     kind = 'deposit';
-    dueNow = CONFIRMATION_DEPOSIT;
+    dueNow = Number(subtotal) > 4000 ? CONFIRMATION_DEPOSIT_HIGH : CONFIRMATION_DEPOSIT;
   }
 
   // Keep the invariant exact for a fractional total: the UI prints the stored

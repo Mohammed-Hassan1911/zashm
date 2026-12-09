@@ -343,7 +343,7 @@ ok(finder.includes('aria-live="polite"'), 'the result is announced politely');
 ok(finder.includes('noValidate'), 'the finder controls its own validation');
 ok(finder.includes('size-finder-input'), 'the inputs are scoped for mobile sizing');
 ok(finder.includes('No tape measure needed'), 'the promise of no tape measure is stated');
-ok(finder.includes('exchange within 7 days'), 'the exchange reassurance is shown');
+ok(finder.includes('exchange within 14 days'), 'the exchange reassurance is shown');
 ok(finder.includes('{shown.reason}'), 'every size renders its own explanation');
 ok(finder.includes('{preferenceExplanation}') && finder.includes('setActiveSize(entry.label)'),
   'the selected size explanation updates with its comparison against alternatives');
