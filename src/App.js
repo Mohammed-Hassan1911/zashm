@@ -392,7 +392,11 @@ function InfoModal({ type, onClose }) {
 
     // The footer link underneath must not scroll while the policy is open.
     const previousOverflow = document.body.style.overflow;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
+    const previousBodyOverscroll = document.body.style.overscrollBehavior;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
@@ -405,6 +409,8 @@ function InfoModal({ type, onClose }) {
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
+      document.documentElement.style.overflow = previousHtmlOverflow;
+      document.body.style.overscrollBehavior = previousBodyOverscroll;
       if (opener && typeof opener.focus === 'function') opener.focus();
     };
   }, [type]);
@@ -457,7 +463,7 @@ function InfoModal({ type, onClose }) {
   }[type];
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, overscrollBehavior: 'contain' }}>
       {/* A scoped blur handler keeps focus in the dialog without reintroducing
           the document-level focus listeners the floating-action decision removed. */}
       <div
