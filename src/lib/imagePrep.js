@@ -18,6 +18,31 @@ export const MAX_COMPRESSED_SIZE = 120 * 1024;
 export const DATAURL_LIMIT = 1.35 * 1024 * 1024;
 export const MAX_DIM = 1000;
 
+// Size-guide charts contain small text/lines: keep them sharp while still
+// bounding storage/bandwidth. Used only where explicitly requested.
+export const IMAGE_PREP_PROFILES = Object.freeze({
+  photo: Object.freeze({
+    maxDim: MAX_DIM,
+    maxSize: MAX_COMPRESSED_SIZE,
+    qualities: Object.freeze([0.82, 0.68, 0.54, 0.4]),
+  }),
+  chart: Object.freeze({
+    maxDim: 1600,
+    maxSize: 320 * 1024,
+    qualities: Object.freeze([0.92, 0.86, 0.8, 0.74, 0.68, 0.62]),
+  }),
+});
+
+function resolveImagePrepOptions(options = {}) {
+  const profileName = typeof options === 'string' ? options : options.profile;
+  const profile = IMAGE_PREP_PROFILES[profileName] || IMAGE_PREP_PROFILES.photo;
+  return {
+    maxDim: Math.max(1, Math.round(numberOption(options.maxDim, profile.maxDim))),
+    maxSize: numberOption(options.maxSize, profile.maxSize),
+    qualities: Array.isArray(options.qualities) && options.qualities.length ? options.qualities : profile.qualities,
+  };
+}
+
 // Read a numeric option without treating an explicit zero as a missing value.
 function numberOption(value, fallback) {
   if (value === undefined || value === null || value === '') return fallback;
@@ -109,8 +134,7 @@ export function drawToCanvas(img, maxDim) {
 // until it fits the delivery budget, so complex images do not fail just because
 // a fixed number of compression attempts was insufficient.
 export async function compressImage(file, options = {}) {
-  const maxDim = Math.max(1, Math.round(numberOption(options.maxDim, MAX_DIM)));
-  const maxSize = numberOption(options.maxSize, MAX_COMPRESSED_SIZE);
+  const { maxDim, maxSize, qualities } = resolveImagePrepOptions(options);
 
   const img = await loadImageFromBlob(file);
 
@@ -120,7 +144,7 @@ export async function compressImage(file, options = {}) {
   while (attemptDim >= 1) {
     const canvas = drawToCanvas(img, attemptDim);
 
-    for (const quality of [0.82, 0.68, 0.54, 0.4]) {
+    for (const quality of qualities) {
       let blob = await canvasToBlob(canvas, 'image/webp', quality);
 
       // Fall back to JPEG if WebP is not supported by this browser.

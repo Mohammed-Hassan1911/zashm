@@ -922,6 +922,7 @@ export default function ProductPage() {
                     src={p.sizeGuide || p.sizeguide || p.size_guide}
                     alt={`Size Guide Chart for ${p.name}`}
                     fallback={FALLBACK_IMG}
+                    data-image-width="detail"
                     className="size-guide-image"
                   />
                 </div>

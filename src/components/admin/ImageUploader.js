@@ -127,7 +127,8 @@ function getUploadError(err) {
 export default function ImageUploader({
   images = [],
   onChange,
-  maxImages = MAX_PRODUCT_IMAGES
+  maxImages = MAX_PRODUCT_IMAGES,
+  prepareOptions = undefined,
 }) {
   const [dragging, setDragging] = useState(false);
   const [urlInput, setUrlInput] = useState('');
@@ -224,9 +225,9 @@ export default function ImageUploader({
 
   // Upload a single file, retrying once on a dropped connection / cold 5xx.
   const uploadSingleFile = async (file) => {
-    // No options on purpose: the gallery budget (1000px / 120KB) lives in
-    // lib/imagePrep so the admin uploader and the review form cannot drift.
-    const dataUrl = await prepareImageForUpload(file);
+    // Default gallery budget lives in lib/imagePrep (photo profile). Callers
+    // may pass a stricter/clearer profile for charts (e.g. size guide).
+    const dataUrl = await prepareImageForUpload(file, prepareOptions);
 
     let lastError = null;
 

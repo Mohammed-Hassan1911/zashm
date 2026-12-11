@@ -2696,7 +2696,7 @@ function ProductsPanel({ canEdit, showForm, setShowForm }) {
 
                 <div style={{ marginTop:14, border:'1px dashed var(--border)', padding:12, borderRadius:4 }}>
                   <label style={{ fontSize:10, color:'var(--gold)', display:'block', marginBottom:8, textTransform:'uppercase', fontWeight:600 }}>Size Guide Chart Image</label>
-                  <ImageUploader maxImages={1} images={form.sizeGuide ? [form.sizeGuide] : []} onChange={imgs => update('sizeGuide', imgs[0] || null)} />
+                  <ImageUploader maxImages={1} prepareOptions={{ profile: 'chart' }} images={form.sizeGuide ? [form.sizeGuide] : []} onChange={imgs => update('sizeGuide', imgs[0] || null)} />
                 </div>
 
 
