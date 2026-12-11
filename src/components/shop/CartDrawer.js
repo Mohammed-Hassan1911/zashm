@@ -207,8 +207,13 @@ export default function CartDrawer() {
                       className="cart-drawer-item"
                     >
                       <div className="cart-drawer-thumb">
-                        <SafeImage src={item.product?.images && item.product.images[0]} data-image-width="thumb" fallback={FALLBACK_IMG} alt={item.product?.name || 'Product'}
-                          style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+                        <SafeImage
+                          src={item.product?.images?.find(Boolean) || item.product?.image || ''}
+                          data-image-width="thumb"
+                          fallback={FALLBACK_IMG}
+                          alt={item.product?.name || 'Product'}
+                          style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                        />
                       </div>
 
                       {/* تفاصيل المنتج مع حماية المساحة المتاحة */}
