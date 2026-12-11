@@ -480,7 +480,7 @@ export function CheckoutPage() {
     appliedDiscount, applyDiscount, removeAppliedDiscount, refreshAppliedDiscount,
     reduceCartForStockIssues,
     cartLineIssues,
-    products,
+    products = [],
   } = useStore();
   const [form, setForm] = useState({ name: '', phone: '', phoneAlt: '', email: '', address: '', city: '', notes: '' });
   const [errors, setErrors] = useState({});
