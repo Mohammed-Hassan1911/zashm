@@ -3047,15 +3047,15 @@ main, [role="main"] {
 .shop-toolbar { gap: 7px; padding: 9px; }
 .shop-chip,
   .shop-filter-toggle {
-    min-height: 44px;
-    padding: 7px 10px;
-    font-size: 10px;
-    letter-spacing: 0.6px;
+    min-height: 32px;
+    padding: 7px 14px;
+    font-size: 10.5px;
+    letter-spacing: 0.8px;
   }
 .shop-filter-toggle {
     flex: 1 1 auto;
     min-width: 96px;
-    padding: 6px 14px;
+    padding: 7px 16px;
   }
 .shop-filter-toggle svg { width: 11px; height: 11px; }
 }

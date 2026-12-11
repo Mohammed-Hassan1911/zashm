@@ -208,7 +208,7 @@
     0 0 0 2px rgba(201, 168, 76, 0.45);
 }
 @media (max-width: 767px) {
-.shop-chip-row { gap: 6px; }
+.shop-chip-row { gap: 8px; }
 .shop-label-chip-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -216,19 +216,17 @@
   }
 .shop-label-chip {
     min-height: 34px;
-    padding: 7px 10px;
-    font-size: 10.5px;
-    letter-spacing: 0.5px;
-    white-space: normal;
-    text-align: center;
-    justify-content: center;
+    padding: 9px 10px;
+    font-size: 10px;
+    letter-spacing: 0.8px;
+    line-height: 1.3;
   }
 .shop-sort-wrap { width: 148px; }
 .shop-sort {
-    min-height: 44px;
-    padding: 7px 26px 7px 10px;
-    font-size: 10px;
-    letter-spacing: 0.3px;
+    min-height: 32px;
+    padding: 6px 28px 6px 12px;
+    font-size: 10.5px;
+    letter-spacing: 0.4px;
   }
 .shop-sort-chevron { right: 7px; width: 10px; height: 10px; }
 }

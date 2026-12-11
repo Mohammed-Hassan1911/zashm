@@ -3964,25 +3964,24 @@ main, [role="main"] {
   .shop-toolbar { gap: 8px; padding: 12px; }
 }
 
-/* Phones: the toolbar is a utility strip, not a hero. Shrink the whole ladder
-   together (chips, Filter, sort) so the row fits on one line, while the label
-   chips inside the filter panel keep their larger type. */
+/* Phones: restore the original compact toolbar size, with a bit more
+   horizontal room for labels (e.g. SUITS) and clearer type. */
 @media (max-width: 767px) {
   .shop-toolbar { gap: 7px; padding: 9px; }
-  .shop-chip-row { gap: 6px; }
+  .shop-chip-row { gap: 8px; }
   .shop-chip,
   .shop-filter-toggle {
-    min-height: 44px;
-    padding: 7px 10px;
-    font-size: 10px;
-    letter-spacing: 0.6px;
+    min-height: 32px;
+    padding: 7px 14px;
+    font-size: 10.5px;
+    letter-spacing: 0.8px;
   }
   /* The toolbar Filter button sits beside Newest and fills the remaining
      space next to the fixed sort control. */
   .shop-filter-toggle {
     flex: 1 1 auto;
     min-width: 96px;
-    padding: 6px 14px;
+    padding: 7px 16px;
   }
   .shop-label-chip-row {
     display: grid;
@@ -3991,22 +3990,18 @@ main, [role="main"] {
   }
   .shop-label-chip {
     min-height: 34px;
-    padding: 7px 10px;
-    font-size: 10.5px;
-    letter-spacing: 0.5px;
-    white-space: normal;
-    text-align: center;
-    justify-content: center;
+    padding: 9px 10px;
+    font-size: 10px;
+    letter-spacing: 0.8px;
+    line-height: 1.3;
   }
   .shop-filter-toggle svg { width: 11px; height: 11px; }
-  /* Same 32px ladder as the chips, but the select stays compact and a little
-     wider than its label — not a full-width bar. */
   .shop-sort-wrap { width: 148px; }
   .shop-sort {
-    min-height: 44px;
-    padding: 7px 26px 7px 10px;
-    font-size: 10px;
-    letter-spacing: 0.3px;
+    min-height: 32px;
+    padding: 6px 28px 6px 12px;
+    font-size: 10.5px;
+    letter-spacing: 0.4px;
   }
   .shop-sort-chevron { right: 7px; width: 10px; height: 10px; }
 }
@@ -10796,4 +10791,5 @@ body.is-page-hidden *::after {
     padding: 12px 10px !important;
     letter-spacing: 1px !important;
   }
+}
 }

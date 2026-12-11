@@ -916,10 +916,10 @@ try {
       const phoneChip = phoneBlocks.find((block) => /\.shop-chip,/.test(block)) || '';
       const phoneSort = phoneBlocks.find((block) => /\.shop-sort \{/.test(block)) || '';
       const phoneSortWrap = phoneBlocks.find((block) => /\.shop-sort-wrap \{ width: 148px; \}/.test(block)) || '';
-      assert.ok(/\.shop-chip,\s*\n\s*\.shop-filter-toggle \{\s*min-height:\s*44px;[^}]*font-size:\s*10px;/.test(phoneChip),
-        'phones keep the chips and the Filter toggle compact but tap-safe (44px min height)');
-      assert.ok(/\.shop-sort \{\s*min-height:\s*44px;[^}]*font-size:\s*10px;/.test(phoneSort),
-        'the sort select stays compact but tap-safe on phones (44px min height)');
+      assert.ok(/\.shop-chip,\s*\n\s*\.shop-filter-toggle \{\s*min-height:\s*32px;[^}]*font-size:\s*10\.5px;/.test(phoneChip),
+        'phones keep the chips and the Filter toggle at the original compact size');
+      assert.ok(/\.shop-sort \{\s*min-height:\s*32px;[^}]*font-size:\s*10\.5px;/.test(phoneSort),
+        'the sort select stays at the original compact size on phones');
       assert.ok(/\.shop-sort-wrap \{[^}]*width:\s*clamp\(140px, 11vw, 160px\)/.test(css) &&
          /\.shop-sort-wrap \{ width: 148px; \}/.test(phoneSortWrap),
         'the sort is compact but a little wider than its label on every screen');
@@ -958,10 +958,10 @@ try {
         'opening the native sort picker does not count as a keyboard, so the bottom nav stays');
       const phoneFilter = phoneBlocks.find((block) => /\.shop-filter-toggle\s*\{/.test(block)) || '';
       const phoneLabelRow = phoneBlocks.find((block) => /\.shop-label-chip-row\s*\{/.test(block)) || '';
-      assert.ok(/\.shop-filter-toggle\s*\{\s*flex:\s*1 1 auto;[^}]*min-width:\s*96px;[^}]*padding:\s*6px 14px;/.test(phoneFilter),
+      assert.ok(/\.shop-filter-toggle\s*\{\s*flex:\s*1 1 auto;[^}]*min-width:\s*96px;[^}]*padding:\s*7px 16px;/.test(phoneFilter),
         'the Filter toggle fills the remaining space beside the sort on phones');
       assert.ok(/\.shop-label-chip-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(phoneLabelRow) &&
-         /\.shop-label-chip\s*\{\s*min-height:\s*34px;[^}]*font-size:\s*10\.5px;/.test(phoneLabelRow),
+         /\.shop-label-chip\s*\{\s*min-height:\s*34px;[^}]*font-size:\s*10px;/.test(phoneLabelRow),
         'label chips arrange in a tidy grid and are slightly smaller on phones');
       assert.ok(/\.price-input \{\s*font-size:\s*16px/.test(css),
         'price inputs are 16px on phones (no iOS zoom)');
