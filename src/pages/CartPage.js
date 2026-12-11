@@ -311,13 +311,19 @@ export function CartPage() {
                     exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
                   >
                     <div className="bag-line-media">
-                      <SafeImage
-                        src={item?.product?.images?.find(Boolean) || item?.product?.image || ''}
-                        data-image-width="thumb"
-                        fallback={'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="110" height="138"%3E%3Crect fill="%23ccc" width="110" height="138"/%3E%3C/svg%3E'}
-                        alt={item?.product?.name ?? 'Product'}
-                        loading="lazy"
-                      />
+                      {(() => {
+                        const live = (products || []).find((p) => p.id == item?.product?.id);
+                        const img = item?.product?.images?.find(Boolean) || item?.product?.image || live?.images?.find(Boolean) || live?.image || '';
+                        return (
+                          <SafeImage
+                            src={img}
+                            data-image-width="thumb"
+                            fallback={'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="110" height="138"%3E%3Crect fill="%23ccc" width="110" height="138"/%3E%3C/svg%3E'}
+                            alt={item?.product?.name ?? 'Product'}
+                            loading="lazy"
+                          />
+                        );
+                      })()}
                     </div>
 
                     <div className="bag-line-body">
@@ -1331,14 +1337,20 @@ export function CheckoutPage() {
             <ul className="checkout-item-list">
               {safeCart.map(item => (
                 <li key={item?.key}>
-                  <SafeImage
-                    src={item?.product?.images?.find(Boolean) || item?.product?.image || ''}
-                    data-image-width="thumb"
-                    fallback={'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="40" height="50"%3E%3Crect fill="%23222" width="40" height="50"/%3E%3C/svg%3E'}
-                    alt=""
-                    style={{ width: 40, height: 50, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}
-                    loading="lazy"
-                  />
+                  {(() => {
+                    const live = (products || []).find((p) => p.id == item?.product?.id);
+                    const img = item?.product?.images?.find(Boolean) || item?.product?.image || live?.images?.find(Boolean) || live?.image || '';
+                    return (
+                      <SafeImage
+                        src={img}
+                        data-image-width="thumb"
+                        fallback={'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="40" height="50"%3E%3Crect fill="%23222" width="40" height="50"/%3E%3C/svg%3E'}
+                        alt=""
+                        style={{ width: 40, height: 50, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}
+                        loading="lazy"
+                      />
+                    );
+                  })()}
                   <div className="checkout-item-copy">
                     <p className="checkout-item-name">{item?.product?.name ?? 'Unknown Product'}</p>
                     <p className="checkout-item-meta">

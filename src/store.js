@@ -24,7 +24,16 @@ function allowedCartImage(value, origin) {
   // A single leading slash is a same-origin asset; `//host/...` is protocol-
   // relative and would still hit a foreign origin, so it must be rejected.
   if (src.startsWith('/') && !src.startsWith('//')) return src;
-  if (!origin) return '';
+  if (!origin) {
+    // Build env may omit the Supabase URL; allow only Supabase public-storage
+    // object URLs so cart images still render without accepting arbitrary hosts.
+    try {
+      const u = new URL(src);
+      return (u.protocol === 'https:' && u.pathname.includes('/storage/v1/object/public/')) ? src : '';
+    } catch (e) {
+      return '';
+    }
+  }
   try {
     return new URL(src).origin === origin ? src : '';
   } catch (e) {

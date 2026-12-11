@@ -12,7 +12,7 @@ import FreeShippingBar from './FreeShippingBar';
 const FALLBACK_IMG = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="80" height="100"%3E%3Crect fill="%23222" width="80" height="100"/%3E%3C/svg%3E';
 
 export default function CartDrawer() {
-  const { cart, cartOpen, setCartOpen, removeFromCart, updateCartQty, cartTotal, cartSubtotal, setPage, appliedDiscount, removeAppliedDiscount } = useStore();
+  const { cart, cartOpen, setCartOpen, removeFromCart, updateCartQty, cartTotal, cartSubtotal, setPage, appliedDiscount, removeAppliedDiscount, products } = useStore();
   const total = cartTotal() ?? 0;
   const panelRef = React.useRef(null);
   const openerRef = React.useRef(null);
@@ -207,13 +207,19 @@ export default function CartDrawer() {
                       className="cart-drawer-item"
                     >
                       <div className="cart-drawer-thumb">
-                        <SafeImage
-                          src={item.product?.images?.find(Boolean) || item.product?.image || ''}
-                          data-image-width="thumb"
-                          fallback={FALLBACK_IMG}
-                          alt={item.product?.name || 'Product'}
-                          style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
-                        />
+                        {(() => {
+                          const live = (products || []).find((p) => p.id == item.product?.id);
+                          const img = item.product?.images?.find(Boolean) || item.product?.image || live?.images?.find(Boolean) || live?.image || '';
+                          return (
+                            <SafeImage
+                              src={img}
+                              data-image-width="thumb"
+                              fallback={FALLBACK_IMG}
+                              alt={item.product?.name || 'Product'}
+                              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                            />
+                          );
+                        })()}
                       </div>
 
                       {/* تفاصيل المنتج مع حماية المساحة المتاحة */}

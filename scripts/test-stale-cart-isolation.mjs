@@ -43,7 +43,8 @@ console.log('\n[1] image origin guard');
   eq(allowedCartImage('/zashm-z-monogram.webp', 'https://sfenutmgfawuhmvwkmhv.supabase.co'), '/zashm-z-monogram.webp', 'same-origin asset is kept');
   eq(allowedCartImage('//ptegprcbtfylqhbnbkih.supabase.co/storage/v1/object/public/products/old.jpg', 'https://sfenutmgfawuhmvwkmhv.supabase.co'), '', 'protocol-relative foreign URL is dropped');
   eq(allowedCartImage('not a url', 'https://sfenutmgfawuhmvwkmhv.supabase.co'), '', 'malformed URL is dropped');
-  eq(allowedCartImage(STAGE, ''), '', 'missing project URL fails closed');
+  eq(allowedCartImage(STAGE, ''), STAGE, 'missing project URL still allows Supabase public object URLs');
+  eq(allowedCartImage('https://evil.example/x.jpg', ''), '', 'missing project URL rejects unrelated absolute URLs');
 }
 
 console.log('\n[2] persisted cart sanitization');

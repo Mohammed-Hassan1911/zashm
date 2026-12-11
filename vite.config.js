@@ -161,6 +161,7 @@ export default defineConfig(({ mode }) => {
   const siteOrigin = siteOriginFromEnv(buildEnv);
 
   return {
+    envPrefix: ['VITE_', 'REACT_APP_'],
     plugins: [
       react(),
       siteOriginPlugin(siteOrigin),
