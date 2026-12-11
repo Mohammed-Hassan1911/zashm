@@ -3048,9 +3048,9 @@ main, [role="main"] {
 .shop-chip,
   .shop-filter-toggle {
     min-height: 44px;
-    padding: 10px 12px;
-    font-size: 11px;
-    letter-spacing: 0.8px;
+    padding: 7px 10px;
+    font-size: 10px;
+    letter-spacing: 0.6px;
   }
 .shop-filter-toggle {
     flex: 1 1 auto;
