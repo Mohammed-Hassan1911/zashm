@@ -129,8 +129,8 @@ section(4, 'route CSS split preserves the original cascade');
 const shopCss = read('src/styles/shop.css');
 const adminCss = read('src/styles/admin.css');
 const productCss = read('src/styles/product.css');
-ok(/@media \(max-width: 767px\)[\s\S]*?\.shop-sort \{\s*min-height:\s*32px/.test(shopCss) &&
-   /@media \(max-width: 767px\)[\s\S]*?\.shop-chip,[\s\S]*?min-height:\s*32px/.test(read('src/index.css')),
+ok(/@media \(max-width: 767px\)[\s\S]*?\.shop-sort \{\s*min-height:\s*44px/.test(shopCss) &&
+   /@media \(max-width: 767px\)[\s\S]*?\.shop-chip,[\s\S]*?min-height:\s*44px/.test(read('src/index.css')),
   'shop breakpoint overrides stay with their base selectors in one cascade step');
 ok(/@media \(max-width: 480px\)[\s\S]*?\.admin-login-wordmark/.test(adminCss),
   'the admin login breakpoint override lives in the admin sheet');

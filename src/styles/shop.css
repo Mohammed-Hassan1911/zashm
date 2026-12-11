@@ -225,9 +225,9 @@
   }
 .shop-sort-wrap { width: 148px; }
 .shop-sort {
-    min-height: 32px;
-    padding: 6px 24px 6px 10px;
-    font-size: 9.5px;
+    min-height: 44px;
+    padding: 10px 28px 10px 10px;
+    font-size: 11px;
     letter-spacing: 0.4px;
   }
 .shop-sort-chevron { right: 7px; width: 10px; height: 10px; }

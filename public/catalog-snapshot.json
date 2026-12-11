@@ -1,8 +1,65 @@
 {
-  "generatedAt": "2026-11-10T00:29:30.020Z",
-  "count": 0,
+  "generatedAt": "2026-12-11T00:59:37.254Z",
+  "count": 1,
   "excludedIds": [
     "1794232720755261"
   ],
-  "products": []
+  "products": [
+    {
+      "id": 1796578839908853,
+      "name": "Luxury Suit",
+      "category": "Suits",
+      "price": 2000,
+      "salePrice": 1500,
+      "description": "",
+      "stock": 36,
+      "variantStock": {
+        "L-Beige": 5,
+        "L-Black": 5,
+        "M-Beige": 8,
+        "M-Black": 3,
+        "XL-Beige": 8,
+        "XL-Black": 7
+      },
+      "sku": "",
+      "label": "Limited Edition",
+      "colors": [
+        "Black",
+        "Beige"
+      ],
+      "sizes": [
+        "M",
+        "L",
+        "XL"
+      ],
+      "images": [
+        "https://ptegprcbtfylqhbnbkih.supabase.co/storage/v1/object/public/products/404b179c106528dbbdee5121.jpg",
+        "https://ptegprcbtfylqhbnbkih.supabase.co/storage/v1/object/public/products/40744b4759a1ee77c58bd1ed.jpg"
+      ],
+      "image": "https://ptegprcbtfylqhbnbkih.supabase.co/storage/v1/object/public/products/404b179c106528dbbdee5121.jpg",
+      "sizeGuide": "https://ptegprcbtfylqhbnbkih.supabase.co/storage/v1/object/public/products/4d5079c674a642f3a494f56a.jpg",
+      "sizeRanges": {
+        "L": {
+          "maxHeight": 182,
+          "maxWeight": 88,
+          "minHeight": 172,
+          "minWeight": 76
+        },
+        "M": {
+          "maxHeight": 175,
+          "maxWeight": 75,
+          "minHeight": 165,
+          "minWeight": 60
+        },
+        "XL": {
+          "maxHeight": 190,
+          "maxWeight": 102,
+          "minHeight": 178,
+          "minWeight": 89
+        }
+      },
+      "rating": 4,
+      "reviews": 1
+    }
+  ]
 }

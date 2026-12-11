@@ -916,10 +916,10 @@ try {
       const phoneChip = phoneBlocks.find((block) => /\.shop-chip,/.test(block)) || '';
       const phoneSort = phoneBlocks.find((block) => /\.shop-sort \{/.test(block)) || '';
       const phoneSortWrap = phoneBlocks.find((block) => /\.shop-sort-wrap \{ width: 148px; \}/.test(block)) || '';
-      assert.ok(/\.shop-chip,\s*\n\s*\.shop-filter-toggle \{\s*min-height:\s*32px;[^}]*font-size:\s*9\.5px;/.test(phoneChip),
-        'phones shrink the chips and the Filter toggle together (44→32px, 11→9.5px)');
-      assert.ok(/\.shop-sort \{\s*min-height:\s*32px;[^}]*font-size:\s*9\.5px;/.test(phoneSort),
-        'the sort select shrinks with the chips into a compact control');
+      assert.ok(/\.shop-chip,\s*\n\s*\.shop-filter-toggle \{\s*min-height:\s*44px;[^}]*font-size:\s*11px;/.test(phoneChip),
+        'phones keep the chips and the Filter toggle tap-safe (44px min height)');
+      assert.ok(/\.shop-sort \{\s*min-height:\s*44px;[^}]*font-size:\s*11px;/.test(phoneSort),
+        'the sort select stays tap-safe on phones (44px min height)');
       assert.ok(/\.shop-sort-wrap \{[^}]*width:\s*clamp\(140px, 11vw, 160px\)/.test(css) &&
          /\.shop-sort-wrap \{ width: 148px; \}/.test(phoneSortWrap),
         'the sort is compact but a little wider than its label on every screen');

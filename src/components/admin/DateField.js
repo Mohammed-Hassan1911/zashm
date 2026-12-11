@@ -59,14 +59,31 @@ export default function DateField({
     if (refocus) triggerRef.current?.focus();
   };
 
+  const [popStyle, setPopStyle] = useState({});
+
+  const placePopover = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return { openUp: false, style: {} };
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const shouldOpenUp = spaceBelow < POPOVER_ESTIMATE && rect.top > POPOVER_ESTIMATE;
+    const width = 320;
+    const left = align === 'right'
+      ? Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+      : Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const style = shouldOpenUp
+      ? { position: 'fixed', left, bottom: Math.max(8, window.innerHeight - rect.top + 8), width }
+      : { position: 'fixed', left, top: Math.min(rect.bottom + 8, window.innerHeight - 8), width };
+    return { openUp: shouldOpenUp, style };
+  };
+
   const openPicker = () => {
     const startISO = clampISO(value || today, minDate, maxDate);
     const startDate = parseISODate(startISO) || new Date();
     setView(monthStart(startDate));
     setFocusISO(startISO);
-    const rect = triggerRef.current?.getBoundingClientRect();
-    const spaceBelow = rect ? window.innerHeight - rect.bottom : POPOVER_ESTIMATE;
-    setOpenUp(Boolean(rect) && spaceBelow < POPOVER_ESTIMATE && rect.top > POPOVER_ESTIMATE);
+    const { openUp: shouldOpenUp, style } = placePopover();
+    setOpenUp(shouldOpenUp);
+    setPopStyle(style);
     setOpen(true);
   };
 
@@ -78,21 +95,33 @@ export default function DateField({
     if (node && document.activeElement !== node) node.focus({ preventScroll: true });
   }, [open, focusISO, view]);
 
-  // Clicking outside or resizing closes the popover; Escape and Tab-out are
-  // handled on the wrapper so focus goes back to the field.
+  // Clicking outside closes the popover. Reposition on resize/scroll so the
+  // fixed-position popover stays anchored to the trigger (important inside the
+  // discount drawer which can scroll on small screens).
   useEffect(() => {
     if (!open) return undefined;
     const onPointerDown = (event) => {
       if (!wrapperRef.current?.contains(event.target)) setOpen(false);
     };
-    const onResize = () => setOpen(false);
+    const reposition = () => {
+      const { openUp: shouldOpenUp, style } = placePopover();
+      setOpenUp(shouldOpenUp);
+      setPopStyle(style);
+    };
+    const onResize = () => reposition();
+    const onScroll = (event) => {
+      if (popRef.current && popRef.current.contains(event.target)) return;
+      reposition();
+    };
     document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
     };
-  }, [open]);
+  }, [open, align]);
 
   const select = (iso) => {
     if (isDateDisabled(iso, minDate, maxDate)) return;
@@ -243,6 +272,7 @@ export default function DateField({
           role="dialog"
           aria-label={`Choose ${ariaLabel.toLowerCase()}`}
           className={`zshm-date-pop ${openUp ? 'is-up' : 'is-down'} ${align === 'right' ? 'is-right' : 'is-left'}`}
+          style={popStyle}
         >
           <div className="zshm-date-head">
             <button

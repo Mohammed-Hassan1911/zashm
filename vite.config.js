@@ -38,7 +38,9 @@ function supabasePreconnect(url) {
       let origin = '';
       try { origin = new URL(url).origin; } catch (e) { return html; }
       if (!origin) return html;
-      const tag = `<link rel="preconnect" href="${origin}" crossorigin/>`;
+      // Preconnect warms TLS; dns-prefetch is a cheap fallback for browsers that
+      // ignore preconnect or when the connection is not used immediately.
+      const tag = `<link rel="dns-prefetch" href="${origin}"/>\n  <link rel="preconnect" href="${origin}" crossorigin/>`;
       return html.replace('</head>', `  ${tag}\n</head>`);
     },
   };

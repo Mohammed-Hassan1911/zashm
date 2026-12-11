@@ -20,7 +20,7 @@ import { launch, evaluate, waitFor, sleep, VITALS_SCRIPT } from './lib/cdp.mjs';
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:4321').replace(/\/$/, '');
 const VIEWPORTS = (process.env.VIEWPORTS || '320,375,414,768,1024,1440')
   .split(',').map((n) => Number(n.trim())).filter(Boolean);
-const PRODUCT_ID = process.env.PRODUCT_ID || '1796085669542921';
+const PRODUCT_ID = process.env.PRODUCT_ID || '1796578839908853';
 const OUT = process.env.AUDIT_OUT || mkdtempSync(path.join(tmpdir(), 'zashm-audit-shots-'));
 const PORT = Number(process.env.AUDIT_CDP_PORT || 9444);
 const MOBILE = (w) => w <= 768;

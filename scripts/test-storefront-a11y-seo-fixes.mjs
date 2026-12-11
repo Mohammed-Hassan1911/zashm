@@ -186,8 +186,8 @@ console.log('\n[7] Decorative icons are hidden; footer targets meet 24px');
   ok(/<Mail size=\{14\} aria-hidden="true"/.test(adminLogin), 'admin email glyph is decorative');
   ok(/<Lock size=\{14\} aria-hidden="true"/.test(adminLogin), 'admin password glyph is decorative');
   ok(/<EyeOff size=\{14\} aria-hidden="true"/.test(adminLogin) && /<Eye size=\{14\} aria-hidden="true"/.test(adminLogin), 'password-toggle glyphs are decorative');
-  ok(/\.footer-wordmark\s*\{[^}]*min-height:\s*24px/s.test(css), 'footer wordmark meets the 24px target floor');
-  ok(/\.footer-link\s*\{[^}]*min-height:\s*24px/s.test(css), 'footer links meet the 24px target floor');
+  ok(/\.footer-wordmark\s*\{[^}]*min-height:\s*44px/s.test(css), 'footer wordmark meets the 44px target floor');
+  ok(/\.footer-link\s*\{[^}]*min-height:\s*44px/s.test(css), 'footer links meet the 44px target floor');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

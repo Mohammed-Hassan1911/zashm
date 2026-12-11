@@ -847,9 +847,7 @@ select option { background: var(--bg3); }
   position: relative;
   isolation: isolate;
   width: fit-content;
-  /* WCAG 2.2 SC 2.5.8 wants a 24px minimum pointer target. The 23px line box
-     sat one pixel under it; the extra pixel costs nothing visually. */
-  min-height: 24px;
+  min-height: 44px;
   margin: 0 0 14px;
   padding: 0;
   border: 0;
@@ -893,11 +891,10 @@ select option { background: var(--bg3); }
   gap: 9px;
   width: fit-content;
   max-width: 100%;
-  /* 18.2px of text is a comfortable click but under the 24px pointer-target
-     floor; the phone layout already raises it to 44px. */
-  min-height: 24px;
-  margin: 0 0 10px;
-  padding: 0;
+  /* Desktop keeps the same look but meets the 44px pointer-target floor. */
+  min-height: 44px;
+  margin: 0 0 4px;
+  padding: 10px 0;
   border: 0;
   background: none;
   color: var(--text2);
@@ -1658,6 +1655,7 @@ div[style*="position: 'sticky'"],
 .zashm-header-nav button {
   position: relative;
   min-width: 92px;
+  min-height: 44px;
   padding: 12px 10px;
   font-size: clamp(14px, 1.15vw, 16px);
   letter-spacing: clamp(1.6px, 0.24vw, 3px);
@@ -3049,10 +3047,10 @@ main, [role="main"] {
 .shop-toolbar { gap: 7px; padding: 9px; }
 .shop-chip,
   .shop-filter-toggle {
-    min-height: 32px;
-    padding: 6px 10px;
-    font-size: 9.5px;
-    letter-spacing: 0.7px;
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 11px;
+    letter-spacing: 0.8px;
   }
 .shop-filter-toggle {
     flex: 1 1 auto;
