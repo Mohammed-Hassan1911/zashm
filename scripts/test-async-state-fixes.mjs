@@ -112,6 +112,18 @@ ok(/Nothing saved yet/.test(wishlist), 'the existing empty copy is preserved');
 ok(!/\{wished\.length === 0 \? \(\s*<motion\.div/.test(wishlist),
   'the old ungated empty branch is gone');
 
+const cartPage = sliceBetween(cart, 'export function CartPage() {', '// ─── CHECKOUT PAGE');
+ok(cartPage.length > 0, 'CartPage is isolated for assertions');
+ok(/const \{[^}]*\bproducts = \[\]/.test(cartPage),
+  'CartPage destructures the catalogue it looks up for bag photos');
+ok(/const live = \(products \|\| \[\]\)\.find/.test(cartPage),
+  'the bag photo fallback still reads the live catalogue defensively');
+
+const checkoutPage = sliceBetween(cart, 'export function CheckoutPage() {', '// ─── WISHLIST PAGE');
+ok(checkoutPage.length > 0, 'CheckoutPage is isolated for assertions');
+ok(/const \{[\s\S]*?\bproducts = \[\],[\s\S]*?\} = useStore\(\);/.test(checkoutPage),
+  'CheckoutPage destructures the catalogue it reads instead of throwing');
+
 // ─── [4] order tracking ──────────────────────────────────────────────────────
 console.log('[4] TrackOrder.js lookup failures');
 const track = read('src/pages/TrackOrder.js');

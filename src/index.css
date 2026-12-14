@@ -491,7 +491,7 @@ select option { background: var(--bg3); }
   }
 }
 .product-card-labels {
-  /* Shared badge row. The shop card overrides it to sit above the photo; the
+  /* Shared badge row. The shop card overrides it to float over the photo; the
      product page keeps its own row above the gallery image. */
   position: absolute;
   top: 0;
@@ -508,19 +508,21 @@ select option { background: var(--bg3); }
   min-width: 0;
   pointer-events: none;
 }
-/* The shop card label sits outside the photo, flush against its top edge. A
-   labelled card reserves exactly the badge height; an unlabelled card collapses
-   the row completely so no empty strip sits above its photo. */
-.product-card-labels-above {
-  position: static;
-  min-height: 28px;
+/* The shop card label is welded to the very top-left corner of the photo. No
+   card reserves a strip above the image any more, so every card in a row starts
+   at the same height whether or not it carries a label. The smoked glass behind
+   the word keeps the gold readable on light and busy photos alike. */
+.product-card-labels-in-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 100%;
   margin: 0;
   overflow: hidden;
 }
-.product-card-labels-above:empty { display: none; }
-/* Product label: the live row is .product-card-labels-above (see the :empty
-   rule above), left aligned above the photo so the badge never covers it. Only
-   cards that show a label reserve height; unlabelled cards collapse it. */
+.product-card-labels-in-image:empty { display: none; }
+/* Product label: the card row is .product-card-labels-in-image (see the :empty
+   rule above); the product page keeps its own in-flow row above the photo. */
 .product-card-label-row {
   display: flex;
   align-items: center;
@@ -594,13 +596,12 @@ select option { background: var(--bg3); }
 }
 /* The card row and the product page row share the same closed pill and stud. */
 .product-page-label .label-badge,
-.product-card-labels-above .label-badge {
+.product-card-labels-in-image .label-badge {
   border-radius: 999px;
   border-left: 1px solid rgba(255, 244, 214, 0.14);
-  padding: 6px 13px;
 }
 .product-page-label .label-badge::before,
-.product-card-labels-above .label-badge::before {
+.product-card-labels-in-image .label-badge::before {
   content: '';
   flex: 0 0 auto;
   width: 5px;
@@ -609,9 +610,14 @@ select option { background: var(--bg3); }
   background: var(--gold-light);
   box-shadow: 0 0 7px rgba(255, 240, 196, 0.85);
 }
+/* The product page photo is much larger than a card, so its box keeps the
+   original scale. The card sizes itself further down, inside the corner
+   overlay where the word must stay a small tag. */
+.product-page-label .label-badge {
+  padding: 6px 13px;
+}
 @media (min-width: 769px) {
-.product-page-label .label-badge,
-  .product-card-labels-above .label-badge {
+.product-page-label .label-badge {
     font-size: 10px;
     letter-spacing: 1.6px;
     padding: 7px 15px;
@@ -632,8 +638,7 @@ select option { background: var(--bg3); }
     letter-spacing: clamp(0.2px, 0.08cqw, 0.5px);
     padding: clamp(2px, 0.7cqw, 3.5px) clamp(4px, 1.8cqw, 7px);
   }
-.product-page-label .label-badge,
-  .product-card-labels-above .label-badge {
+.product-page-label .label-badge {
     font-size: 10px;
     letter-spacing: 0.5px;
     padding: 3px 8px;
@@ -645,46 +650,58 @@ select option { background: var(--bg3); }
     letter-spacing: 0;
   }
 }
-/* The card keeps the same pill and stud as the product page, just a shade
-   smaller so the photo still leads. */
-.product-card-labels-above .label-badge {
-  font-size: 9.5px;
-  letter-spacing: 1.1px;
-  padding: 6px 12px;
+/* The card keeps the same pill and stud as the product page, but deliberately
+   small so the word is a quiet corner tag rather than a banner. Desktop gets a
+   slightly larger tag; phones keep the tighter size below so two-up cards stay
+   readable without covering the photo. */
+.product-card-labels-in-image .label-badge {
+  gap: 4px;
+  font-size: 8px;
+  letter-spacing: 0.6px;
+  padding: 3px 7px;
 }
-.product-card-labels-above .label-badge::before {
-  width: 4px;
-  height: 4px;
+.product-card-labels-in-image .label-badge::before {
+  width: 2.5px;
+  height: 2.5px;
 }
 @media (max-width: 768px) {
-.product-card-labels-above {
-    align-items: flex-end;
-    min-height: 21px;
+.product-card-labels-in-image {
+    top: 0;
+    left: 0;
+    max-width: 100%;
   }
-.product-card-labels-above .label-badge {
-    font-size: 9px;
-    letter-spacing: 0.3px;
-    padding: 3px 6px;
+.product-card-labels-in-image .label-badge {
+    gap: 3px;
+    font-size: 6.5px;
+    letter-spacing: 0.1px;
+    padding: 1.5px 4px;
   }
-.product-card-labels-above .label-badge::before {
-    width: 3px;
-    height: 3px;
+.product-card-labels-in-image .label-badge::before {
+    width: 2px;
+    height: 2px;
   }
 }
 @media (max-width: 360px) {
-.product-card-labels-above {
-    min-height: 19px;
+.product-card-labels-in-image {
+    top: 0;
+    left: 0;
+    max-width: 100%;
   }
-.product-card-labels-above .label-badge {
-    font-size: 8px;
+.product-card-labels-in-image .label-badge {
+    gap: 2px;
+    font-size: 6px;
     letter-spacing: 0;
-    padding: 2px 4px;
+    padding: 1px 3px;
+  }
+.product-card-labels-in-image .label-badge::before {
+    width: 1.5px;
+    height: 1.5px;
   }
 }
 /* The card keeps the same pill as the product page; hover only lights the
    whole border instead of opening a gold seam on the left. */
-.product-card:hover .product-card-labels-above .label-badge,
-.product-card:focus-within .product-card-labels-above .label-badge {
+.product-card:hover .product-card-labels-in-image .label-badge,
+.product-card:focus-within .product-card-labels-in-image .label-badge {
   border-color: rgba(255, 244, 214, 0.24);
   border-left-color: rgba(255, 244, 214, 0.24);
 }

@@ -138,23 +138,6 @@ export default function ProductCard({ product, index = 0, priority = false }) {
       role="button"
       tabIndex={0}
     >
-      {/* The outside label keeps the product-page pill shape, a little smaller,
-          in its own reserved row above the photo. */}
-      <div
-        className="product-card-labels product-card-labels-above"
-        aria-label={(product?.label || isSoldOut) ? 'Product label and status' : undefined}
-        aria-hidden={!product?.label && !isSoldOut ? 'true' : undefined}
-      >
-        {product?.label && (
-          <span className={`label-badge ${LABEL_CLASS[product.label] || ''}`}>
-            {product.label}
-          </span>
-        )}
-        {isSoldOut && (
-          <span className="product-card-sold-out">Sold Out</span>
-        )}
-      </div>
-
       {/* PRODUCT IMAGE */}
       <div
         className="product-card-image"
@@ -200,6 +183,24 @@ export default function ProductCard({ product, index = 0, priority = false }) {
             data-sold-out="false"
           />
         )}
+
+        {/* The label floats inside the photo so the grid has no reserved strip
+            above it. It sits above both image layers, so hover swaps cannot
+            hide it, and it never takes pointer events from the card. */}
+        <div
+          className="product-card-labels product-card-labels-in-image"
+          aria-label={(product?.label || isSoldOut) ? 'Product label and status' : undefined}
+          aria-hidden={!product?.label && !isSoldOut ? 'true' : undefined}
+        >
+          {product?.label && (
+            <span className={`label-badge ${LABEL_CLASS[product.label] || ''}`}>
+              {product.label}
+            </span>
+          )}
+          {isSoldOut && (
+            <span className="product-card-sold-out">Sold Out</span>
+          )}
+        </div>
       </div>
 
       {/* PRODUCT INFORMATION */}
