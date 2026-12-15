@@ -50,18 +50,23 @@ function supabasePreconnect(url) {
 // placeholder from the exact URL used for this build so the static CSP can
 // never grant an unintended project (for example Production) to Staging assets.
 function supabaseHeadersOrigin(origin, outDir) {
+  let resolvedOut = outDir;
+  const patch = () => {
+    const file = resolvedOut && resolvedOut.startsWith('/') ? join(resolvedOut, '_headers') : join(process.cwd(), resolvedOut, '_headers');
+    if (!existsSync(file)) return;
+    const text = readFileSync(file, 'utf8');
+    const next = text
+      .split(SUPABASE_ORIGIN_PLACEHOLDER).join(origin)
+      .replace("connect-src 'self'  ", "connect-src 'self' ");
+    if (next !== text) writeFileSync(file, next, 'utf8');
+  };
   return {
     name: 'zashm-supabase-headers',
     apply: 'build',
-    closeBundle() {
-      const file = fileURLToPath(new URL(`./${outDir}/_headers`, import.meta.url));
-      if (!existsSync(file)) return;
-      const text = readFileSync(file, 'utf8');
-      const next = text
-        .split(SUPABASE_ORIGIN_PLACEHOLDER).join(origin)
-        .replace("connect-src 'self'  ", "connect-src 'self' ");
-      if (next !== text) writeFileSync(file, next, 'utf8');
-    },
+    configResolved(config) { resolvedOut = config.build.outDir || outDir; },
+    // public/_headers can be copied by Vite after writeBundle; patch on both.
+    writeBundle: patch,
+    closeBundle: patch,
   };
 }
 
@@ -71,30 +76,34 @@ function supabaseHeadersOrigin(origin, outDir) {
 // either Worker that sets ZASHM_STOREFRONT_NOINDEX=1 (Production and Staging).
 function storefrontNoindexPlugin(enabled, outDir) {
   const directive = '<meta name="robots" content="noindex, nofollow, noarchive"/>';
+  let resolvedOut = outDir;
+  const patch = () => {
+    if (!enabled) return;
+    const root = resolvedOut && resolvedOut.startsWith('/') ? resolvedOut : join(process.cwd(), resolvedOut);
+    for (const relative of ['index.html', 'shop/index.html']) {
+      const file = join(root, relative);
+      if (!existsSync(file)) continue;
+      const text = readFileSync(file, 'utf8');
+      const next = /<meta name="robots"/.test(text)
+        ? text.replace(/<meta name="robots" content="[^"]*"\s*\/?>/, directive)
+        : text.replace('</head>', `  ${directive}\n</head>`);
+      if (next !== text) writeFileSync(file, next, 'utf8');
+    }
+    const headersFile = join(root, '_headers');
+    if (!existsSync(headersFile)) return;
+    const headers = readFileSync(headersFile, 'utf8');
+    const marker = '# ZASHM_TEMP_STOREFRONT_NOINDEX';
+    if (!headers.includes(marker)) {
+      writeFileSync(headersFile,
+        `${headers.trimEnd()}\n\n${marker}\n/*\n  X-Robots-Tag: noindex, nofollow, noarchive\n`, 'utf8');
+    }
+  };
   return {
     name: 'zashm-storefront-noindex',
     apply: 'build',
-    closeBundle() {
-      if (!enabled) return;
-      const root = fileURLToPath(new URL(`./${outDir}`, import.meta.url));
-      for (const relative of ['index.html', 'shop/index.html']) {
-        const file = join(root, relative);
-        if (!existsSync(file)) continue;
-        const text = readFileSync(file, 'utf8');
-        const next = /<meta name="robots"/.test(text)
-          ? text.replace(/<meta name="robots" content="[^"]*"\s*\/?>/, directive)
-          : text.replace('</head>', `  ${directive}\n</head>`);
-        if (next !== text) writeFileSync(file, next, 'utf8');
-      }
-      const headersFile = join(root, '_headers');
-      if (!existsSync(headersFile)) return;
-      const headers = readFileSync(headersFile, 'utf8');
-      const marker = '# ZASHM_TEMP_STOREFRONT_NOINDEX';
-      if (!headers.includes(marker)) {
-        writeFileSync(headersFile,
-          `${headers.trimEnd()}\n\n${marker}\n/*\n  X-Robots-Tag: noindex, nofollow, noarchive\n`, 'utf8');
-      }
-    },
+    configResolved(config) { resolvedOut = config.build.outDir || outDir; },
+    writeBundle: patch,
+    closeBundle: patch,
   };
 }
 
@@ -126,17 +135,21 @@ function siteOriginPlugin(origin) {
 // or a noindex-enabled Staging build must advertise its own deployment origin,
 // never the old Vercel domain.
 function robotsOriginPlugin(origin, enabled) {
+  let outDir = BUILD_DIR;
+  const patch = () => {
+    if (!enabled) return;
+    const file = outDir && outDir.startsWith('/') ? join(outDir, 'robots.txt') : join(process.cwd(), outDir, 'robots.txt');
+    if (!existsSync(file)) return;
+    const text = readFileSync(file, 'utf8');
+    const next = text.split('https://za-shm.vercel.app').join(origin);
+    if (next !== text) writeFileSync(file, next, 'utf8');
+  };
   return {
     name: 'zashm-robots-origin',
     apply: 'build',
-    closeBundle() {
-      if (!enabled) return;
-      const file = fileURLToPath(new URL(`./${BUILD_DIR}/robots.txt`, import.meta.url));
-      if (!existsSync(file)) return;
-      const text = readFileSync(file, 'utf8');
-      const next = text.split('https://za-shm.vercel.app').join(origin);
-      if (next !== text) writeFileSync(file, next, 'utf8');
-    },
+    configResolved(config) { outDir = config.build.outDir || outDir; },
+    writeBundle: patch,
+    closeBundle: patch,
   };
 }
 
@@ -157,15 +170,23 @@ export default defineConfig(({ mode }) => {
     : env;
   // Keep the same precedence as configuredSupabaseOrigin() in worker.mjs so the
   // build-time _headers CSP and the request-time Worker CSP name one project.
-  const supabaseUrl = buildEnv.VITE_SUPABASE_URL || buildEnv.REACT_APP_SUPABASE_URL || buildEnv.SUPABASE_URL || '';
-  const siteOrigin = siteOriginFromEnv(buildEnv);
+  // Prefer process.env so explicit deploy/build commands can supply the URL even
+  // when a separate Production artifact clears legacy REACT_APP_* file values.
+  const supabaseUrl = process.env.VITE_SUPABASE_URL
+    || process.env.REACT_APP_SUPABASE_URL
+    || process.env.SUPABASE_URL
+    || buildEnv.VITE_SUPABASE_URL
+    || buildEnv.REACT_APP_SUPABASE_URL
+    || buildEnv.SUPABASE_URL
+    || '';
+  const siteOrigin = process.env.PUBLIC_BASE_URL || process.env.VITE_PUBLIC_BASE_URL || siteOriginFromEnv(buildEnv);
 
   return {
     envPrefix: ['VITE_', 'REACT_APP_'],
     plugins: [
       react(),
       siteOriginPlugin(siteOrigin),
-      robotsOriginPlugin(siteOrigin, separateBuild || process.env.ZASHM_STOREFRONT_NOINDEX === '1'),
+      robotsOriginPlugin(siteOrigin, separateBuild || process.env.ZASHM_STOREFRONT_NOINDEX === '1' || Boolean(process.env.PUBLIC_BASE_URL)),
       supabasePreconnect(supabaseUrl),
       supabaseHeadersOrigin(supabaseOriginFromUrl(supabaseUrl), BUILD_DIR),
       storefrontNoindexPlugin(

@@ -144,8 +144,9 @@ eq(configuredSupabaseOrigin({
   REACT_APP_SUPABASE_URL: 'https://react-dummy.supabase.co/',
 }), STAGING_ORIGIN, 'VITE_SUPABASE_URL wins when two project URLs are configured');
 const viteSource = await read('vite.config.js');
-ok(/const supabaseUrl = buildEnv\.VITE_SUPABASE_URL \|\| buildEnv\.REACT_APP_SUPABASE_URL \|\| buildEnv\.SUPABASE_URL/.test(viteSource),
-  'the build uses the same Supabase env precedence as the Worker');
+ok(/buildEnv\.VITE_SUPABASE_URL\s*\|\|\s*buildEnv\.REACT_APP_SUPABASE_URL\s*\|\|\s*buildEnv\.SUPABASE_URL/.test(viteSource)
+  && /process\.env\.VITE_SUPABASE_URL/.test(viteSource),
+  'the build uses the same Supabase env precedence as the Worker (explicit process.env can override file env)');
 ok(/const separateBuild = Boolean\(process\.env\.ZASHM_BUILD_DIR\)/.test(viteSource),
   'a separate build directory clears inherited REACT_APP_* values');
 // Header helpers without an explicit env stay at the Supabase-free baseline

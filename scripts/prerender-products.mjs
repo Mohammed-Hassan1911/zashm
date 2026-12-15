@@ -440,6 +440,19 @@ export function writeShopPage(template, {
     const target = resolve(buildDir, 'shop', 'index.html');
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, html, 'utf8');
+    // Prerender runs after Vite's closeBundle, so re-apply the temporary
+    // noindex directive to shells it overwrote when the launch flag is set.
+    if (robots.includes('noindex')) {
+      for (const rel of ['index.html', 'shop/index.html']) {
+        const f = resolve(buildDir, rel);
+        if (!existsSync(f)) continue;
+        const t = readFileSync(f, 'utf8');
+        if (/<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(t)) continue;
+        const next = t.replace(/<meta[^>]+name=["']robots["'][^>]*>\s*/i, '')
+          .replace('</head>', '  <meta name="robots" content="noindex, nofollow, noarchive"/>\n</head>');
+        if (next !== t) writeFileSync(f, next, 'utf8');
+      }
+    }
   }
   return true;
 }

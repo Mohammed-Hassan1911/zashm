@@ -26,6 +26,11 @@ ALLOWED_ORIGINS = "https://zashm.za-shm.workers.dev"
 SITEMAP_ALLOWED_ORIGINS = "https://zashm.za-shm.workers.dev"
 ZASHM_TEMP_WORKERS_DEV = "1"
 ZASHM_STOREFRONT_NOINDEX = "1"
+# Public Supabase project URL (not a secret). The Worker uses it to build the
+# runtime CSP connect-src so the browser can fetch products_public; without it
+# the placeholder stays and requests are blocked by CSP.
+VITE_SUPABASE_URL = "https://ptegprcbtfylqhbnbkih.supabase.co"
+REACT_APP_SUPABASE_URL = "https://ptegprcbtfylqhbnbkih.supabase.co"
 
 [assets]
 directory = "./build-production"

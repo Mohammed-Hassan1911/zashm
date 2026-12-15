@@ -119,8 +119,16 @@ export function checkProductionConfig() {
   ]) {
     if (forbidden.test(prod)) problems.push(`Production config must not declare ${forbidden.source}`);
   }
-  if (prod.includes('supabase.co') || prod.includes(STAGING_SUPABASE_REF) || prod.includes(STAGING_WORKER_HOST)) {
-    problems.push('Production config must not pin a Supabase project or Staging host');
+  if (prod.includes(STAGING_SUPABASE_REF) || prod.includes(STAGING_WORKER_HOST)) {
+    problems.push('Production config must not pin a Staging Supabase project or Staging host');
+  }
+  // Public Supabase project URL may appear only for the Production ref (needed by
+  // the Worker CSP and image proxy). Never allow the Staging ref or an unknown one.
+  const supabaseRefs = [...prod.matchAll(/https:\/\/([a-z0-9]+)\.supabase\.co/g)].map((m) => m[1]);
+  for (const ref of supabaseRefs) {
+    if (ref !== PRODUCTION_SUPABASE_REF) {
+      problems.push(`Production config references unexpected Supabase project: ${ref}`);
+    }
   }
   if (/^\s*[A-Z_]*(SERVICE_ROLE|SESSION_SECRET|TELEGRAM|UPSTASH|REDIS)[A-Z_]*\s*=/mi.test(prod)) {
     problems.push('Production config must not contain secret values');
