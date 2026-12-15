@@ -972,31 +972,28 @@ try {
     });
 
     await step('product cards keep a clean photo and readable badges', () => {
-      assert.ok(/\.product-page-label \.label-badge,\s*\.product-card-labels-in-image \.label-badge \{[^}]*border-radius:\s*999px/.test(css)
-        && /\.product-page-label \.label-badge::before,\s*\.product-card-labels-in-image \.label-badge::before \{/.test(css),
+      assert.ok(/\.product-page-label \.label-badge,\s*\.product-card-labels-above \.label-badge \{[^}]*border-radius:\s*999px/.test(css)
+        && /\.product-page-label \.label-badge::before,\s*\.product-card-labels-above \.label-badge::before \{/.test(css),
         'the card and product page labels share one pill shape and lit stud');
-      assert.ok(/\.product-page-label \.label-badge \{[^}]*padding:\s*6px 13px/.test(css)
-        && /\.product-card-labels-in-image \.label-badge \{[^}]*font-size:\s*8px/.test(css)
-        && /\.product-card-labels-in-image \.label-badge \{[^}]*padding:\s*3px 7px/.test(css)
-        && /\.product-card-labels-in-image \.label-badge::before \{[^}]*width:\s*2\.5px/.test(css),
-        'the card badge keeps the shared pill but is a small corner tag, not a banner');
-      assert.ok(/\.product-card-labels-in-image \{[^}]*position:\s*absolute[^}]*top:\s*0[^}]*left:\s*0/.test(css),
-        'the card label is welded to the very top-left corner of the photo');
-      assert.ok(/\.product-card-labels-in-image:empty\s*\{\s*display:\s*none;\s*\}/.test(css),
-        'a product without a label has no badge at all');
+      assert.ok(/\.product-page-label \.label-badge,\s*\.product-card-labels-above \.label-badge \{[^}]*padding:\s*6px 13px/.test(css)
+        && /\.product-card-labels-above \.label-badge \{[^}]*font-size:\s*9\.5px/.test(css)
+        && /\.product-card-labels-above \.label-badge \{[^}]*padding:\s*6px 12px/.test(css)
+        && /\.product-card-labels-above \.label-badge::before \{[^}]*width:\s*4px/.test(css),
+        'the card badge keeps the shared pill but is a shade smaller than the product-page badge');
+      assert.ok(/\.product-card-labels-above \{[^}]*position: static[^}]*margin:\s*0/.test(css),
+        'the card label stays outside the photo, flush with its top edge');
+      assert.ok(/\.product-card-labels-above:empty\s*\{\s*display:\s*none;\s*\}/.test(css),
+        'a product without a label has no empty strip above its photo');
       const phoneLabel = (css.match(/@media \(max-width: 768px\) \{[\s\S]*?\n\}/g) || [])
-        .find((block) => /\.product-card-labels-in-image \.label-badge \{[^}]*font-size:\s*6\.5px/.test(block)) || '';
-      assert.ok(/\.product-card-labels-in-image \.label-badge \{[^}]*font-size:\s*6\.5px;[\s\S]*?letter-spacing:\s*0\.1px;[\s\S]*?padding:\s*1\.5px 4px;/.test(phoneLabel) &&
-        /\.product-card-labels-in-image \.label-badge::before \{\s*width:\s*2px/.test(phoneLabel),
-      'phones shrink the corner tag with the two-up card');
+        .find((block) => /\.product-card-labels-above \.label-badge \{\s*font-size:\s*9px/.test(block)) || '';
+      assert.ok(/\.product-card-labels-above \.label-badge \{\s*font-size:\s*9px;[\s\S]*?letter-spacing:\s*0\.3px;[\s\S]*?padding:\s*3px 6px;/.test(phoneLabel) &&
+        /\.product-card-labels-above \.label-badge::before \{\s*width:\s*3px/.test(phoneLabel),
+      'phones shrink the card badge with the two-up card so it stays a left-edge tag, not a centred title');
       const narrowLabel = (css.match(/@media \(max-width: 360px\) \{[\s\S]*?\n\}/g) || [])
-        .find((block) => /\.product-card-labels-in-image \.label-badge/.test(block)) || '';
-      assert.ok(/\.product-card-labels-in-image \{\s*top:\s*0;\s*left:\s*0;/.test(phoneLabel)
-        && /\.product-card-labels-in-image \{\s*top:\s*0;\s*left:\s*0;/.test(narrowLabel),
-      'the tag stays pinned to the corner at every phone width');
-      assert.ok(/\.product-card-labels-in-image \.label-badge \{\s*gap:\s*3px;[\s\S]*?font-size:\s*6\.5px/.test(phoneLabel)
-        && /\.product-card-labels-in-image \.label-badge \{\s*gap:\s*2px;[\s\S]*?font-size:\s*6px;[\s\S]*?padding:\s*1px 3px;/.test(narrowLabel),
-      'the very smallest phones tighten the gap and padding instead of clipping the word');
+        .find((block) => /\.product-card-labels-above \.label-badge/.test(block)) || '';
+      assert.ok(/\.product-card-labels-above \{\s*align-items:\s*flex-end;\s*min-height:\s*21px;/.test(phoneLabel)
+        && /\.product-card-labels-above \{\s*min-height:\s*19px;/.test(narrowLabel),
+      'the labelled phone card hugs the badge exactly, while empty rows are removed above');
       assert.ok(/\.product-card-labels \{[^}]*justify-content:\s*flex-start/.test(css),
         'the badge row never centres the label on small cards');
       assert.ok(/\.product-card-labels \.label-badge\s*\{[^}]*text-align:\s*center/.test(css),
@@ -1005,9 +1002,8 @@ try {
         && !/zashm-label-in/.test(css)
         && !/zashm-label-glow/.test(css),
         'the label box is static: no entrance, no glow loop');
-      assert.ok(/className="product-card-labels product-card-labels-in-image"/.test(card)
-        && !/product-card-labels-above/.test(card),
-        'every card label floats inside the photo, never in a reserved row above it');
+      assert.ok(/className="product-card-labels product-card-labels-above"[\s\S]{0,1200}?className="product-card-image"/.test(card),
+        'every card label sits in its own row above the photo');
       assert.ok(/className="product-card-labels product-page-label"[\s\S]{0,400}?className="product-card-image\b/.test(product),
         'the product page label sits in its own row above the photo, never over it');
       assert.ok(/\.product-page-label\s*\{[\s\S]{0,140}?position: static/.test(css),

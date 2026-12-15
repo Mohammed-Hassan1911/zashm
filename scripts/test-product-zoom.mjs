@@ -115,15 +115,10 @@ console.log('[3] the card photo is full-bleed: no mat, no sampler, no extra requ
   check('both photo layers fill the 3:4 box', () => {
     assert.ok(/\.product-card-img \{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*object-fit:\s*cover;[^}]*object-position:\s*center;/s.test(css));
   });
-  check('the badge floats inside the photo and collapses when empty', () => {
-    assert.ok(/\.product-card-labels-in-image \{[^}]*position:\s*absolute/.test(css));
-    assert.ok(/\.product-card-labels-in-image:empty\s*\{\s*display:\s*none;\s*\}/.test(css));
-    assert.ok(!/product-card-labels-above/.test(css), 'no outside strip survives');
-    const imageAt = card.indexOf('className="product-card-image"');
-    const labelsAt = card.indexOf('product-card-labels-in-image');
-    const infoAt = card.indexOf('className="product-card-info"');
-    assert.ok(imageAt > -1 && labelsAt > imageAt && infoAt > labelsAt,
-      'the label is mounted inside the photo, above both image layers');
+  check('the badge row sits above the full-bleed photo and collapses when empty', () => {
+    assert.ok(/\.product-card-labels-above \{[^}]*position:\s*static/.test(css));
+    assert.ok(/\.product-card-labels-above:empty\s*\{\s*display:\s*none;\s*\}/.test(css));
+    assert.ok(/className="product-card-labels product-card-labels-above"[\s\S]{0,1200}?className="product-card-image"/.test(card));
   });
   check('no colour sampler can add a second image request', () => {
     assert.ok(!/imageMatColor|sampleImageMatColor|matColor/.test(card), 'the card loads no sampled copy');

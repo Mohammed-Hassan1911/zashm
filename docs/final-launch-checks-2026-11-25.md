@@ -409,17 +409,6 @@ innerWidth` on every route checked, so no horizontal page scroll:
 
 ### 2.4 Final shop-card label refinement (local, uncommitted)
 
-> **Update 2026-12-13:** the owner asked for the word to sit inside the card
-> photo instead of in a strip above it, then for it to shrink a lot and hug the
-> very top-left corner. The current state is
-> `.product-card-labels-in-image` (absolute, `top: 0; left: 0` at every width).
-> The badge itself is a small corner tag: desktop `7px` type / `2px 6px`
-> padding / `2px` stud, `6.5px` / `1.5px 4px` at ≤768px, `6px` / `1px 3px` at
-> ≤360px. The reserved strip is gone so labelled and unlabelled cards start at
-> the same height. The product page row keeps its own `10px` / `7px 15px` badge
-> and is unchanged. The notes below record the superseded 2026-11-25 iteration
-> and are kept for history.
-
 The owner resolved the label placement after several iterations. The final
 local state is:
 
