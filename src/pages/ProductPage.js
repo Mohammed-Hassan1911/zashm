@@ -69,7 +69,10 @@ export default function ProductPage() {
   // ستايت التحكم في مودال المخزون ومودال دليل المقاسات
   const [stockModal, setStockModal] = useState({ open: false, message: '' });
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [sizeGuideZoomOpen, setSizeGuideZoomOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
+  const sizeGuideZoomTriggerRef = useRef(null);
+  const skipModalRefocusRef = useRef(false);
   const zoomOpenerRef = useRef(null);
   const zoomButtonRef = useRef(null);
   const imageSwipeStartRef = useRef(null);
@@ -112,15 +115,25 @@ export default function ProductPage() {
 
   // كل مودالات الصفحة: Escape يقفل، والتركيز يبدأ على زر الإغلاق ويبقى داخل
   // المودال إن حاول عنصر خارجي سحبه، ثم يعود لزر الفتح عند الإغلاق.
+  // When the size-guide lightbox is open it owns focus/Escape, so this modal
+  // effect must stand down to avoid stealing focus or double-closing.
   useEffect(() => {
+    if (sizeGuideZoomOpen) { skipModalRefocusRef.current = true; return undefined; }
     if (!stockModal.open && !sizeGuideOpen) return undefined;
     const opener = document.activeElement;
     const dialog = stockModal.open ? stockDialogRef.current : sizeGuideDialogRef.current;
     const closeButton = stockModal.open ? stockCloseRef.current : sizeGuideCloseRef.current;
     const focusables = getFocusableElements(dialog);
     const firstControl = focusables.includes(closeButton) ? closeButton : focusables[0];
-    if (firstControl) firstControl.focus();
-    else focusFirstElement(dialog);
+    // Returning from the lightbox: it already restored focus to the zoom
+    // trigger; don't steal focus to the close button.
+    if (skipModalRefocusRef.current) {
+      skipModalRefocusRef.current = false;
+    } else if (firstControl) {
+      firstControl.focus();
+    } else {
+      focusFirstElement(dialog);
+    }
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
@@ -138,7 +151,7 @@ export default function ProductPage() {
       document.removeEventListener('focusin', handleFocusIn);
       if (opener && typeof opener.focus === 'function') opener.focus();
     };
-  }, [stockModal.open, sizeGuideOpen]);
+  }, [stockModal.open, sizeGuideOpen, sizeGuideZoomOpen]);
 
   // Lock the page behind modals so the size chart can be read without the
   // catalogue scrolling underneath it on a phone.
@@ -918,13 +931,25 @@ export default function ProductPage() {
 
               {(p.sizeGuide || p.sizeguide || p.size_guide) ? (
                 <div className="size-guide-image-frame">
-                  <SafeImage
-                    src={p.sizeGuide || p.sizeguide || p.size_guide}
-                    alt={`Size Guide Chart for ${p.name}`}
-                    fallback={FALLBACK_IMG}
-                    data-image-width="detail"
-                    className="size-guide-image"
-                  />
+                  <button
+                    type="button"
+                    className="size-guide-zoom-trigger"
+                    aria-label="Zoom size guide"
+                    aria-haspopup="dialog"
+                    ref={sizeGuideZoomTriggerRef}
+                    onClick={() => setSizeGuideZoomOpen(true)}
+                  >
+                    <SafeImage
+                      src={p.sizeGuide || p.sizeguide || p.size_guide}
+                      alt={`Size Guide Chart for ${p.name}`}
+                      fallback={FALLBACK_IMG}
+                      data-image-width="detail"
+                      className="size-guide-image"
+                    />
+                    <span className="size-guide-zoom-hint" aria-hidden="true">
+                      <ZoomIn size={15} /> Zoom
+                    </span>
+                  </button>
                 </div>
               ) : (
                 <>
@@ -1006,6 +1031,18 @@ export default function ProductPage() {
           returnTo={zoomOpenerRef.current}
           onIndexChange={setImgIdx}
           onClose={() => setZoomOpen(false)}
+        />
+      )}
+
+      {sizeGuideZoomOpen && (p.sizeGuide || p.sizeguide || p.size_guide) && (
+        <ProductImageLightbox
+          images={[p.sizeGuide || p.sizeguide || p.size_guide]}
+          index={0}
+          name={`${p?.name || 'Product'} size guide`}
+          fallback={FALLBACK_IMG}
+          returnTo={sizeGuideZoomTriggerRef.current}
+          onIndexChange={() => {}}
+          onClose={() => setSizeGuideZoomOpen(false)}
         />
       )}
 

@@ -143,12 +143,53 @@
     radial-gradient(80% 70% at 50% 40%, rgba(201, 168, 76, 0.06) 0%, rgba(201, 168, 76, 0) 70%),
     #0a0a0a;
 }
+.size-guide-zoom-trigger {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  line-height: 0;
+}
+.size-guide-zoom-trigger:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
 .size-guide-image {
+  display: block;
   width: 100%;
   height: auto;
   max-height: 56vh;
   object-fit: contain;
   border-radius: 6px;
+}
+.size-guide-zoom-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(232,200,112,0.34);
+  background: rgba(12,11,9,0.82);
+  color: var(--gold-light);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  line-height: 1;
+  pointer-events: none;
+}
+.size-guide-zoom-trigger:hover .size-guide-zoom-hint,
+.size-guide-zoom-trigger:focus-visible .size-guide-zoom-hint {
+  background: rgba(12,11,9,0.94);
+  border-color: rgba(232,200,112,0.6);
 }
 @media (max-width: 768px) {
 .size-guide-overlay {
