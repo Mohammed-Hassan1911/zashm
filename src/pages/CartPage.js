@@ -212,12 +212,15 @@ function LineStockIssue({ issue, onRemove }) {
 
 // ─── CART PAGE ────────────────────────────────────────────────────────────────
 export function CartPage() {
-  const { cart, products = [], removeFromCart, updateCartQty, cartTotal, cartSubtotal, cartDiscountAmount, setPage, appliedDiscount, applyDiscount, removeAppliedDiscount, cartLineIssues } = useStore();
+  const { cart, products = [], removeFromCart, updateCartQty, cartTotal, cartSubtotal, cartBaseSubtotal, cartBundleSavings, cartBundleApplications, cartDiscountAmount, setPage, appliedDiscount, applyDiscount, removeAppliedDiscount, cartLineIssues } = useStore();
   const [coupon, setCoupon] = useState('');
   const [couponError, setCouponError] = useState('');
   const [couponApplying, setCouponApplying] = useState(false);
   const total = cartTotal() ?? 0;
   const subtotal = cartSubtotal() ?? 0;
+  const baseSubtotal = cartBaseSubtotal() ?? 0;
+  const bundleSavings = cartBundleSavings() ?? 0;
+  const bundleOffers = cartBundleApplications() || [];
   const discountAmount = cartDiscountAmount() ?? 0;
   const safeCart = cart ?? [];
 
@@ -391,8 +394,14 @@ export function CartPage() {
               <div className="bag-totals">
                 <div className="bag-total-row">
                   <span>{'Subtotal'}</span>
-                  <span>{subtotal.toLocaleString()} EGP</span>
+                  <span>{baseSubtotal.toLocaleString()} EGP</span>
                 </div>
+                {bundleSavings > 0 && (
+                  <div className="bag-total-row">
+                    <span>{`Bundle offer${bundleOffers.length > 1 ? 's' : ''}${bundleOffers[0]?.name ? ` (${bundleOffers[0].name})` : ''}`}</span>
+                    <span className="is-discount">-{bundleSavings.toLocaleString()} EGP</span>
+                  </div>
+                )}
                 <div className="bag-total-row">
                   <span>Discount{appliedDiscount ? ` (${appliedDiscount.code})` : ''}</span>
                   <span className={discountAmount > 0 ? 'is-discount' : 'is-muted'}>
@@ -476,7 +485,8 @@ export function CartPage() {
 // ─── CHECKOUT PAGE (MODIFIED FOR PRODUCTION ORDER TRACKING & TELEGRAM BOT) ──────────────────────────────
 export function CheckoutPage() {
   const {
-    cart, cartTotal, cartSubtotal, cartDiscountAmount, placeOrder, setPage,
+    cart, cartTotal, cartSubtotal, cartBaseSubtotal, cartBundleSavings, cartBundleApplications,
+    cartDiscountAmount, placeOrder, setPage,
     appliedDiscount, applyDiscount, removeAppliedDiscount, refreshAppliedDiscount,
     reduceCartForStockIssues,
     cartLineIssues,
@@ -500,6 +510,9 @@ export function CheckoutPage() {
   const isPlacingOrder = React.useRef(false);
 
   const subtotal = cartSubtotal() ?? 0;
+  const baseSubtotal = cartBaseSubtotal() ?? 0;
+  const bundleSavings = cartBundleSavings() ?? 0;
+  const bundleOffers = cartBundleApplications() || [];
   const discountAmount = cartDiscountAmount() ?? 0;
   const safeCart = cart ?? []; 
 
@@ -1418,8 +1431,14 @@ export function CheckoutPage() {
               <FreeShippingBar subtotal={subtotal} variant="compact" style={{ marginBottom: 14 }} />
               <div className="checkout-total-row">
                 <span>{'Subtotal'}</span>
-                <span>{(subtotal ?? 0).toLocaleString()} EGP</span>
+                <span>{(baseSubtotal ?? 0).toLocaleString()} EGP</span>
               </div>
+              {bundleSavings > 0 && (
+                <div className="checkout-total-row">
+                  <span>{`Bundle offer${bundleOffers.length > 1 ? 's' : ''}${bundleOffers[0]?.name ? ` (${bundleOffers[0].name})` : ''}`}</span>
+                  <span className="is-credit">-{(bundleSavings ?? 0).toLocaleString()} EGP</span>
+                </div>
+              )}
               <div className="checkout-total-row">
                 <span>
                   Discount{appliedDiscount ? ` (${appliedDiscount.code})` : ''}

@@ -191,6 +191,8 @@
   ],
   "rewrites": [
     { "source": "/api/errors", "destination": "/api/auth?__zshm_route=errors" },
+    { "source": "/api/bundles", "destination": "/api/auth?__zshm_route=bundles" },
+    { "source": "/api/admin/bundles", "destination": "/api/admin/coupons?__zshm_route=bundles" },
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
     { "source": "/shop", "destination": "/index.html" },
     { "source": "/cart", "destination": "/index.html" },

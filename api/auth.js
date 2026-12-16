@@ -28,6 +28,7 @@ const {
   SESSION_TTL_MS,
 } = require('./_lib');
 const errorsHandler = require('./_errors');
+const bundlesHandler = require('./_bundles');
 
 // A real scrypt hash used when the email does not exist, so "no such user" and
 // "wrong password" cost the same. Never matches a real password.
@@ -46,12 +47,15 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
  */
 module.exports = async function handler(req, res) {
   // The Hobby plan caps a deployment at 12 Serverless Functions and this
-  // project is at the cap, so /api/errors is served by this function through a
-  // rewrite (vercel.json) instead of a file of its own. The marker is only set
-  // by that rewrite; a direct /api/auth?__zshm_route=errors reaches the same
-  // bounded handler and never touches login.
+  // project is at the cap, so /api/errors and /api/bundles are served by this
+  // function through rewrites (vercel.json) instead of files of their own. The
+  // markers are only set by those rewrites; a direct marker query reaches the
+  // same bounded handler and never touches login.
   if (req.query && req.query.__zshm_route === 'errors') {
     return errorsHandler(req, res);
+  }
+  if (req.query && req.query.__zshm_route === 'bundles') {
+    return bundlesHandler(req, res);
   }
 
   applyCors(req, res);

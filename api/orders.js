@@ -27,6 +27,8 @@ const {
   cairoDateString,
   couponIsRedeemable,
   computeCouponDiscount,
+  computeBundlePricing,
+  bundleIsRedeemable,
 } = require('./_lib');
 
 const ORDER_ID_RE = /^ZSH-[A-Za-z0-9]{1,20}-[A-Za-z0-9]{1,8}$/;
@@ -60,6 +62,21 @@ function redirect(res, location) {
 
 function localOrderDate() {
   return cairoDateString();
+}
+
+/** The bundles table is an optional additive feature. Only the known
+ * "table/relation not present yet" error may fall back to no offer — any other
+ * read failure must fail the order rather than silently charge a higher total
+ * while the storefront is showing a bundle saving. */
+function isMissingBundlesTable(err) {
+  if (!err) return false;
+  const code = String(err.code || '');
+  if (code === '42P01' || code === 'PGRST205') return true;
+  const message = `${err.message || ''} ${err.details || ''}`.toLowerCase();
+  if (!message.includes('bundle')) return false;
+  return message.includes('does not exist')
+    || message.includes('could not find the table')
+    || message.includes('schema cache');
 }
 
 function clampClientDate(value) {
@@ -428,14 +445,73 @@ async function placeOrder(req, res) {
     }
 
     // 3. Server-side totals: DB prices + quantities + coupon + shipping.
-    const subtotal = orderItems.reduce((s, i) => s + i.price, 0);
+    const preBundleSubtotal = orderItems.reduce((s, i) => s + Number(i.price || 0), 0);
+
+    // Automatic bundle offers (server-authoritative). Savings are folded into
+    // line totals, not into `discount`: the deployed atomic_place_order() RPC
+    // revalidates `discount` from the locked coupon row, so coupon and bundle
+    // savings must stay in separate places. Subtotal becomes the bundle-adjusted
+    // amount and the coupon is computed from that same amount on both sides.
+    let bundleApplications = [];
+    const bundleLookupFailed = () => {
+      const msg = 'Could not verify current offers. Please try again.';
+      return json(res, 503, { success: false, error: msg, errors: [msg] });
+    };
+    try {
+      const todayBundle = cairoDateString();
+      const { data: bundleRows, error: bundleErr } = await sb
+        .from('bundles')
+        .select('id,name,items,bundlePrice,active,startDate,endDate')
+        .eq('active', true)
+        .abortSignal(orderDbSignal());
+      // The table is optional before migration; that exact case is the only
+      // lookup failure allowed to continue at full price.
+      if (bundleErr && !isMissingBundlesTable(bundleErr)) {
+        safeLogError('Order bundle lookup failed', bundleErr);
+        return bundleLookupFailed();
+      }
+      const rows = !bundleErr && Array.isArray(bundleRows) ? bundleRows : [];
+      if (rows.length) {
+        const redeemable = rows.filter((b) => bundleIsRedeemable(b, todayBundle));
+        if (redeemable.length) {
+          const priced = computeBundlePricing(
+            orderItems.map((line) => ({ productId: line.productId, qty: line.qty, unitPrice: line.unitPrice })),
+            redeemable
+          );
+          bundleApplications = Array.isArray(priced.applications) ? priced.applications : [];
+          if (priced.lineAdjustments instanceof Map) {
+            for (let i = 0; i < orderItems.length; i += 1) {
+              const adj = priced.lineAdjustments.get(i);
+              if (adj && Number.isFinite(adj.lineTotal)) {
+                orderItems[i] = {
+                  ...orderItems[i],
+                  price: adj.lineTotal,
+                  unitPrice: adj.unitPrice,
+                  bundleIds: Array.isArray(adj.bundleIds) ? adj.bundleIds : [],
+                };
+              }
+            }
+          }
+        }
+      }
+    } catch (bundleErr) {
+      if (isMissingBundlesTable(bundleErr)) {
+        // Optional feature not deployed yet: keep the prior checkout contract.
+      } else {
+        safeLogError('Order bundle lookup failed', bundleErr);
+        return bundleLookupFailed();
+      }
+    }
+
+    const subtotal = orderItems.reduce((s, i) => s + Number(i.price || 0), 0);
+    const bundleDiscount = Math.max(0, Math.round((preBundleSubtotal - subtotal) * 100) / 100);
     serverLineByKey = new Map(orderItems.map((line) => [
       `${line.productId}::${line.size || ''}::${line.color || ''}`,
       line,
     ]));
 
     let couponRow = null;
-    let discount = 0;
+    let couponDiscount = 0;
     const couponCode = clientCouponCode;
     if (couponCode) {
       const today = cairoDateString();
@@ -463,14 +539,17 @@ async function placeOrder(req, res) {
         return json(res, 422, { success: false, error: msg, errors: [msg], reason: priced.reason });
       }
       couponRow = c;
-      discount = priced.discount;
+      couponDiscount = priced.discount;
     }
 
+    // Only the coupon discount goes in `discount`; the bundle is already in the
+    // reduced subtotal/line prices. This preserves the existing RPC contract.
+    const discount = Math.max(0, Math.round(couponDiscount * 100) / 100);
     const shippingCost = getShippingCost(customer.city, subtotal);
     const total = Math.max(0, subtotal + shippingCost - discount);
     // From here on every figure is server-authoritative, so an outage alert can
     // drop the "from the customer's screen" caveat.
-    serverPricing = { subtotal, discount, total, couponCode };
+    serverPricing = { subtotal, discount, couponDiscount, bundleDiscount, total, couponCode, bundleApplications };
     pricingAuthoritative = true;
 
     // 4. Create the order row (items/timestamps as jsonb for the atomic RPC).

@@ -2,7 +2,7 @@ import '../styles/admin.css';
 import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  LayoutDashboard, Package, ShoppingCart, Tag, BarChart2,
+  LayoutDashboard, Package, ShoppingCart, Tag, Gift, BarChart2,
   LogOut, Plus, Search, Edit, Trash2, Eye, Download, TrendingUp,
   AlertCircle, CheckCircle, Clock, Truck, XCircle, Bell, Users,
   Upload, Filter, RefreshCw, ChevronLeft, ChevronRight,
@@ -130,6 +130,7 @@ const SIDEBAR = [
   { id:'orders', label:'Orders', icon:ShoppingCart, perm:'orders.read', badge:'pending' },
   { id:'products', label:'Products', icon:Package, perm:'products.read' },
   { id:'discounts', label:'Discounts', icon:Tag, perm:'discounts.read' },
+  { id:'bundles', label:'Bundles', icon:Gift, perm:'discounts.read' },
   { id:'reviews', label:'Reviews', icon:MessageSquare, perm:'reviews.read', badge:'reviews' },
   { id:'analytics', label:'Analytics', icon:BarChart2, perm:'analytics.read' },
   { id:'users', label:'Users', icon:Users, perm:'users.read' },
@@ -213,9 +214,10 @@ export default function AdminApp() {
   const { session, logout, canAccess, loading: authLoading } = useAuth();
   const {
     adminPage, setAdminPage, setPage, orders, unreadOrderCount, markNotificationsRead, getNotifications,
-    newOrderNotification, refreshDiscounts,
+    newOrderNotification, refreshDiscounts, refreshAdminBundles,
     adminProducts, adminProductsLoadStatus, adminProductsError, refreshAdminProducts,
-    discountsLoadStatus, discountsError, orderSummary, ordersLiveStatus, refreshOrderSummary,
+    discountsLoadStatus, discountsError,
+    orderSummary, ordersLiveStatus, refreshOrderSummary,
   } = useStore();
   const [collapsed, setCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -275,15 +277,24 @@ export default function AdminApp() {
   // remains available for an explicit reload.
   useEffect(() => {
     if (!session) {
-      useStore.setState({ discounts: [] });
+      useStore.setState({ discounts: [], bundles: [], adminBundles: [] });
       return undefined;
     }
     refreshDiscounts();
     refreshOrderSummary(false);
+    const canReadBundles = canAccess('bundles');
+    if (canReadBundles) refreshAdminBundles();
     const summaryId = setInterval(() => { refreshOrderSummary(true); }, 10000);
     const discountsId = setInterval(() => { refreshDiscounts(); }, 60000);
-    return () => { clearInterval(summaryId); clearInterval(discountsId); };
-  }, [session, refreshDiscounts, refreshOrderSummary]);
+    const bundlesId = canReadBundles
+      ? setInterval(() => { refreshAdminBundles(); }, 60000)
+      : null;
+    return () => {
+      clearInterval(summaryId);
+      clearInterval(discountsId);
+      if (bundlesId) clearInterval(bundlesId);
+    };
+  }, [session, canAccess, refreshDiscounts, refreshAdminBundles, refreshOrderSummary]);
 
   // Pending reviews badge: refreshed on entry, after moderation (adminPage
   // change) and every minute, so the count is current without a manual reload.
@@ -469,6 +480,7 @@ export default function AdminApp() {
             {adminPage === 'orders' && canAccess('orders') && <OrdersPanel canEdit={canAccess('orders.write')} preOpenOrderId={orderToOpen} onOrderOpened={() => setOrderToOpen(null)} />}
             {adminPage === 'products' && canAccess('products') && <ProductsPanel canEdit={canAccess('products.write')} showForm={productFormOpen} setShowForm={setProductFormOpen} />}
             {adminPage === 'discounts' && canAccess('discounts') && <DiscountsPanel canEdit={canAccess('discounts.write')} />}
+            {adminPage === 'bundles' && canAccess('bundles') && <BundlesPanel canEdit={canAccess('discounts.write')} />}
             {adminPage === 'reviews' && canAccess('reviews') && <ReviewsPanel canEdit={canAccess('reviews.write')} onCountsChange={setPendingReviews} />}
             {adminPage === 'analytics' && canAccess('analytics') && <AnalyticsPanel />}
 
@@ -3136,6 +3148,303 @@ function DiscountsPanel({ canEdit }) {
               <div style={{ display:'flex', gap:10, justifyContent:'center' }}>
                 <button type="button" onClick={confirmDelete} disabled={deletingDiscount} style={{ flex:1, padding:'10px 0', background:'var(--red)', border:'1px solid var(--red-light)', color:'var(--white)', borderRadius:6, fontWeight:600, cursor:deletingDiscount ? 'wait' : 'pointer', opacity:deletingDiscount ? 0.6 : 1, fontSize:13 }}>{deletingDiscount ? 'Deleting...' : 'Delete'}</button>
                 <button type="button" onClick={() => setDiscountToDelete(null)} disabled={deletingDiscount} style={{ flex:1, padding:'10px 0', background:'transparent', border:'1px solid var(--border)', color:'var(--text)', borderRadius:6, cursor:deletingDiscount ? 'wait' : 'pointer', fontSize:13 }}>Cancel</button>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ─── BUNDLES PANEL ────────────────────────────────────────────────────────────
+function BundlesPanel({ canEdit }) {
+  const {
+    adminBundles, adminBundlesLoadStatus, adminBundlesError, refreshAdminBundles,
+    addBundle, updateBundle, deleteBundle,
+    adminProducts, adminProductsLoadStatus, refreshAdminProducts,
+  } = useStore();
+  const [showForm, setShowForm] = useState(false);
+  const [bundleToDelete, setBundleToDelete] = useState(null);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const emptyItem = () => ({ productId: '', qty: 1 });
+  const [form, setForm] = useState({
+    name: '', bundlePrice: '', active: true, startDate: '', endDate: '',
+    items: [emptyItem(), emptyItem()],
+  });
+  const formDialog = useAdminDialog({ open: showForm, onClose: () => { if (!saving) setShowForm(false); }, disabled: saving });
+  const deleteDialog = useAdminDialog({ open: Boolean(bundleToDelete), onClose: () => { if (!deleting) setBundleToDelete(null); }, disabled: deleting });
+  const today = cairoTodayKey();
+
+  useEffect(() => {
+    if (adminProductsLoadStatus === 'idle') refreshAdminProducts();
+  }, [adminProductsLoadStatus, refreshAdminProducts]);
+
+  const selectableProducts = (Array.isArray(adminProducts) ? adminProducts : [])
+    .filter(p => p.active !== false);
+  const productById = new Map(selectableProducts.map(p => [String(p.id), p]));
+
+  const setItem = (index, key, value) => setForm(f => ({
+    ...f,
+    items: f.items.map((item, i) => (i === index ? { ...item, [key]: value } : item)),
+  }));
+
+  const selectedLines = form.items.map(item => {
+    const product = productById.get(String(item.productId));
+    const qty = Number(item.qty);
+    return product && Number.isFinite(qty) && qty > 0
+      ? { product, qty, price: effectivePrice(product) * qty }
+      : null;
+  }).filter(Boolean);
+  const normalTotal = selectedLines.reduce((sum, line) => sum + line.price, 0);
+
+  const handleAdd = async () => {
+    if (saving) return;
+    const name = (form.name || '').trim();
+    if (name.length < 2 || name.length > 120) { toast.error('Please enter a bundle name (2-120 characters).'); return; }
+    const bundlePrice = Number(form.bundlePrice);
+    if (form.bundlePrice === '' || !Number.isFinite(bundlePrice) || bundlePrice <= 0 || bundlePrice > 10000000) {
+      toast.error('Please enter a valid bundle price greater than zero.'); return;
+    }
+    if (form.items.length < 2 || form.items.length > 10) { toast.error('A bundle needs between 2 and 10 products.'); return; }
+    const seen = new Set();
+    for (const item of form.items) {
+      const id = String(item.productId || '').trim();
+      const qty = Number(item.qty);
+      if (!id || !productById.has(id)) { toast.error('Choose a product for every bundle item.'); return; }
+      if (seen.has(id)) { toast.error('Add each product only once per bundle.'); return; }
+      seen.add(id);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 20) { toast.error('Quantity must be between 1 and 20.'); return; }
+    }
+    if (selectedLines.length !== form.items.length) { toast.error('Every bundle item needs an active product.'); return; }
+    if (bundlePrice >= normalTotal) {
+      toast.error('The bundle price must be lower than the normal total of its items.'); return;
+    }
+    if (form.startDate && !/^\d{4}-\d{2}-\d{2}$/.test(form.startDate)) { toast.error('Invalid start date.'); return; }
+    if (form.endDate && !/^\d{4}-\d{2}-\d{2}$/.test(form.endDate)) { toast.error('Invalid end date.'); return; }
+    if (form.startDate && form.endDate && form.endDate < form.startDate) { toast.error('The end date must be after the start date.'); return; }
+
+    setSaving(true);
+    try {
+      await addBundle({
+        name,
+        bundlePrice,
+        active: form.active !== false,
+        startDate: form.startDate || null,
+        endDate: form.endDate || null,
+        items: form.items.map(item => ({ productId: Number(item.productId), qty: Number(item.qty) })),
+      });
+      setShowForm(false);
+      setForm({ name: '', bundlePrice: '', active: true, startDate: '', endDate: '', items: [emptyItem(), emptyItem()] });
+      toast.success('Bundle offer created.');
+    } catch (err) {
+      toast.error((err && err.message) || 'Could not create the bundle offer.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggle = async (bundle) => {
+    if (updatingId === bundle.id) return;
+    setUpdatingId(bundle.id);
+    try {
+      await updateBundle(bundle.id, { active: !bundle.active });
+      toast.success(bundle.active ? 'Bundle paused.' : 'Bundle activated.');
+    } catch (err) {
+      toast.error((err && err.message) || 'Could not update the bundle.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!bundleToDelete || deleting) return;
+    const target = bundleToDelete;
+    setDeleting(true);
+    setBundleToDelete(null);
+    try {
+      await deleteBundle(target.id);
+      toast.success('Bundle offer deleted.');
+    } catch (err) {
+      toast.error((err && err.message) || 'Could not delete the bundle offer.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const loading = adminBundlesLoadStatus === 'idle' || adminBundlesLoadStatus === 'loading';
+  const failed = adminBundlesLoadStatus === 'error';
+  const inputStyle = { width:'100%', padding:'9px 10px', background:'var(--bg3)', border:'1px solid var(--border)', borderRadius:5, color:'var(--text)', fontSize:12 };
+
+  return (
+    <div>
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, marginBottom:16, flexWrap:'wrap' }}>
+        <p style={{ fontSize:12, color:'var(--text3)' }}>
+          Automatic fixed-price offers. Eligible bundles apply at checkout; the server recalculates every price.
+        </p>
+        <div style={{ display:'flex', gap:8 }}>
+          <button type="button" onClick={refreshAdminBundles} style={{ display:'flex', alignItems:'center', gap:6, padding:'7px 12px', background:'var(--bg3)', border:'1px solid var(--border)', borderRadius:5, color:'var(--text2)', cursor:'pointer', fontSize:11 }}>
+            <RefreshCw size={13} /> Refresh
+          </button>
+          {canEdit && (
+            <button type="button" className="gold-btn" style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 16px' }} onClick={() => setShowForm(true)}>
+              <Plus size={14} /> Create Bundle
+            </button>
+          )}
+        </div>
+      </div>
+
+      {failed && (
+        <div role="alert" style={{ marginBottom:16, border:'1px solid rgba(192,57,43,0.35)', background:'rgba(192,57,43,0.07)', borderRadius:8, padding:'10px 14px', display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, flexWrap:'wrap' }}>
+          <p style={{ fontSize:12, color:'var(--red-light)', display:'flex', alignItems:'center', gap:6 }}>
+            <AlertCircle size={14} /> Could not load bundles{adminBundlesError ? ` — ${adminBundlesError}` : ''}
+          </p>
+          <button type="button" onClick={refreshAdminBundles} style={{ padding:'5px 12px', background:'var(--bg3)', border:'1px solid var(--border)', borderRadius:4, color:'var(--text2)', cursor:'pointer', fontSize:11 }}>Retry</button>
+        </div>
+      )}
+
+      <div style={{ display:'grid', gap:12 }}>
+        {loading && <p role="status" style={{ fontSize:12, color:'var(--text3)', padding:'8px 0' }}>Loading bundle offers...</p>}
+        {!loading && !failed && adminBundles.length === 0 && (
+          <div style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:10 }}>
+            <DashEmpty icon={Gift} title="No bundle offers yet" hint="Create a fixed-price offer for two or more products." action={canEdit ? (
+              <button type="button" className="gold-btn" style={{ marginTop:12, display:'inline-flex', alignItems:'center', gap:8, padding:'8px 16px' }} onClick={() => setShowForm(true)}>
+                <Plus size={14} /> Create bundle
+              </button>
+            ) : null} />
+          </div>
+        )}
+        {adminBundles.map((bundle) => {
+          const startDays = daysUntilCairoDate(bundle.startDate, today);
+          const endDays = daysUntilCairoDate(bundle.endDate, today);
+          const inWindow = (startDays === null || startDays <= 0) && (endDays === null || endDays >= 0);
+          const isActive = Boolean(bundle.active) && inWindow;
+          return (
+            <motion.div key={bundle.id} initial={{ opacity:0, y:10 }} animate={{ opacity:1, y:0 }}
+              style={{ background:'var(--surface)', border:`1px solid ${isActive ? 'var(--gold)' : 'var(--border)'}`, borderRadius:8, padding:'16px' }}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:12, flexWrap:'wrap' }}>
+                <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
+                  <strong style={{ fontSize:14, color:'var(--text)' }}>{bundle.name}</strong>
+                  <span style={{ padding:'2px 8px', borderRadius:10, fontSize:10, background:isActive ? 'rgba(201,168,76,0.12)' : 'rgba(100,100,100,0.1)', color:isActive ? 'var(--gold)' : 'var(--text3)' }}>
+                    {isActive ? 'Active' : bundle.active ? 'Scheduled' : 'Inactive'}
+                  </span>
+                </div>
+                <div style={{ display:'flex', gap:6, alignItems:'center' }}>
+                  <span style={{ background:'rgba(201,168,76,0.1)', color:'var(--gold)', padding:'4px 10px', borderRadius:4, fontSize:12, fontWeight:700 }}>
+                    {Number(bundle.bundlePrice || 0).toLocaleString()} EGP
+                  </span>
+                  {canEdit && (
+                    <>
+                      <button type="button" onClick={() => handleToggle(bundle)} disabled={updatingId === bundle.id}
+                        style={{ padding:'4px 8px', background:'var(--bg4)', border:'1px solid var(--border)', color:'var(--text2)', borderRadius:4, cursor:updatingId === bundle.id ? 'wait' : 'pointer', fontSize:11, opacity:updatingId === bundle.id ? 0.6 : 1 }}>
+                        {updatingId === bundle.id ? 'Saving…' : bundle.active ? 'Pause' : 'Activate'}
+                      </button>
+                      <button type="button" onClick={() => setBundleToDelete(bundle)} aria-label={`Delete bundle ${bundle.name}`}
+                        style={{ width:28, height:28, borderRadius:4, background:'rgba(192,57,43,0.1)', border:'1px solid rgba(192,57,43,0.2)', color:'var(--red)', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>
+                        <Trash2 size={12} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              <p style={{ color:'var(--text3)', fontSize:12, marginTop:10 }}>
+                {(Array.isArray(bundle.items) ? bundle.items : []).map(item => {
+                  const product = productById.get(String(item.productId));
+                  return `${item.qty} × ${product?.name || `#${item.productId}`}`;
+                }).join(' + ')}
+              </p>
+              <div style={{ display:'flex', gap:16, marginTop:10, flexWrap:'wrap' }}>
+                {bundle.startDate && <span style={{ display:'inline-flex', alignItems:'center', gap:4, color:'var(--text3)', fontSize:11 }}><CalendarDays aria-hidden="true" size={11} /> {formatDateLabel(bundle.startDate)} → {formatDateLabel(bundle.endDate)}</span>}
+              </div>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      <AnimatePresence>
+        {showForm && (
+          <>
+            <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }} onClick={() => { if (!saving) setShowForm(false); }} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.85)', zIndex:3000, backdropFilter:'blur(10px)' }} />
+            <motion.div {...formDialog.dialogProps} aria-labelledby={formDialog.titleProps.id}
+              initial={{ opacity:0, scale:0.9, y:'-50%', x:'-50%' }} animate={{ opacity:1, scale:1, y:'-50%', x:'-50%' }} exit={{ opacity:0, scale:0.9, y:'-50%', x:'-50%' }}
+              style={{ position:'fixed', top:'50%', left:'50%', transform:'translate(-50%, -50%)', width:'92%', maxWidth:560, maxHeight:'88vh', overflowY:'auto', background:'var(--bg2)', border:'1px solid var(--border)', borderRadius:12, padding:'24px 22px', zIndex:3001 }}
+            >
+              <h3 {...formDialog.titleProps} style={{ color:'var(--text)', fontSize:18, marginBottom:16, fontFamily:'var(--font-display)' }}>Create bundle offer</h3>
+              <label style={{ display:'block', fontSize:11, color:'var(--text3)', marginBottom:6 }} htmlFor="bundle-name">Name</label>
+              <input id="bundle-name" value={form.name} onChange={e => setForm(f => ({ ...f, name:e.target.value }))} style={inputStyle} maxLength={120} />
+
+              <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(150px, 1fr))', gap:12, marginTop:14 }}>
+                <div>
+                  <label style={{ display:'block', fontSize:11, color:'var(--text3)', marginBottom:6 }} htmlFor="bundle-price">Bundle price (EGP)</label>
+                  <input id="bundle-price" type="number" min="1" step="0.01" value={form.bundlePrice} onChange={e => setForm(f => ({ ...f, bundlePrice:e.target.value }))} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={{ display:'block', fontSize:11, color:'var(--text3)', marginBottom:6 }} htmlFor="bundle-start">Start date (optional)</label>
+                  <input id="bundle-start" type="date" value={form.startDate} onChange={e => setForm(f => ({ ...f, startDate:e.target.value }))} style={inputStyle} />
+                </div>
+                <div>
+                  <label style={{ display:'block', fontSize:11, color:'var(--text3)', marginBottom:6 }} htmlFor="bundle-end">End date (optional)</label>
+                  <input id="bundle-end" type="date" value={form.endDate} onChange={e => setForm(f => ({ ...f, endDate:e.target.value }))} style={inputStyle} />
+                </div>
+              </div>
+
+              <p style={{ fontSize:12, color:'var(--text3)', margin:'18px 0 8px' }}>Products in this bundle</p>
+              {form.items.map((item, index) => (
+                <div key={index} style={{ display:'grid', gridTemplateColumns:'1fr 90px auto', gap:8, alignItems:'end', marginBottom:8 }}>
+                  <div>
+                    <label style={{ display:'block', fontSize:10, color:'var(--text3)', marginBottom:4 }} htmlFor={`bundle-item-${index}`}>Product</label>
+                    <select id={`bundle-item-${index}`} value={item.productId} onChange={e => setItem(index, 'productId', e.target.value)} style={inputStyle}>
+                      <option value="">Select product</option>
+                      {selectableProducts.map(p => <option key={p.id} value={p.id}>{p.name} — {effectivePrice(p)} EGP</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display:'block', fontSize:10, color:'var(--text3)', marginBottom:4 }} htmlFor={`bundle-qty-${index}`}>Qty</label>
+                    <input id={`bundle-qty-${index}`} type="number" min="1" max="20" value={item.qty} onChange={e => setItem(index, 'qty', e.target.value)} style={inputStyle} />
+                  </div>
+                  <button type="button" onClick={() => setForm(f => ({ ...f, items: f.items.filter((_, i) => i !== index) }))} disabled={form.items.length <= 2}
+                    aria-label={`Remove bundle item ${index + 1}`} style={{ width:34, height:34, borderRadius:4, border:'1px solid var(--border)', background:'transparent', color:'var(--red)', cursor:form.items.length <= 2 ? 'not-allowed' : 'pointer', opacity:form.items.length <= 2 ? 0.4 : 1 }}>
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+              {form.items.length < 10 && (
+                <button type="button" onClick={() => setForm(f => ({ ...f, items: [...f.items, emptyItem()] }))}
+                  style={{ display:'inline-flex', alignItems:'center', gap:6, marginTop:6, padding:'6px 10px', background:'transparent', border:'1px solid var(--border)', borderRadius:4, color:'var(--text2)', cursor:'pointer', fontSize:11 }}>
+                  <Plus size={12} /> Add product
+                </button>
+              )}
+              {normalTotal > 0 && (
+                <p style={{ fontSize:11, color:'var(--text3)', marginTop:12 }}>Normal total: {normalTotal.toLocaleString()} EGP. The bundle must be priced below this to apply.</p>
+              )}
+
+              <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:12, color:'var(--text2)', marginTop:16 }}>
+                <input type="checkbox" checked={form.active !== false} onChange={e => setForm(f => ({ ...f, active:e.target.checked }))} /> Active
+              </label>
+              <div style={{ display:'flex', gap:10, justifyContent:'flex-end', marginTop:22 }}>
+                <button type="button" onClick={() => setShowForm(false)} disabled={saving} style={{ padding:'9px 16px', background:'transparent', border:'1px solid var(--border)', color:'var(--text)', borderRadius:5, cursor:saving ? 'wait' : 'pointer', fontSize:12 }}>Cancel</button>
+                <button type="button" className="gold-btn" onClick={handleAdd} disabled={saving} aria-busy={saving} style={{ padding:'9px 18px', fontSize:12 }}>{saving ? 'Saving…' : 'Create bundle'}</button>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {bundleToDelete && (
+          <>
+            <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }} onClick={() => { if (!deleting) setBundleToDelete(null); }} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.85)', zIndex:3000, backdropFilter:'blur(10px)' }} />
+            <motion.div {...deleteDialog.dialogProps} aria-labelledby={deleteDialog.titleProps.id}
+              initial={{ opacity:0, scale:0.9, y:'-50%', x:'-50%' }} animate={{ opacity:1, scale:1, y:'-50%', x:'-50%' }} exit={{ opacity:0, scale:0.9, y:'-50%', x:'-50%' }}
+              style={{ position:'fixed', top:'50%', left:'50%', transform:'translate(-50%, -50%)', width:'90%', maxWidth:420, background:'var(--bg2)', border:'1px solid rgba(192,57,43,0.35)', borderRadius:12, padding:'28px 20px', zIndex:3001, textAlign:'center' }}
+            >
+              <h3 {...deleteDialog.titleProps} style={{ color:'var(--text)', fontSize:18, marginBottom:12 }}>Confirm bundle deletion</h3>
+              <p style={{ color:'var(--text3)', fontSize:13, marginBottom:22 }}>Delete <strong style={{ color:'#fff' }}>{bundleToDelete.name}</strong>? Existing orders keep their prices.</p>
+              <div style={{ display:'flex', gap:10, justifyContent:'center' }}>
+                <button type="button" onClick={confirmDelete} disabled={deleting} style={{ flex:1, padding:'10px 0', background:'var(--red)', color:'var(--white)', borderRadius:6, fontWeight:600, cursor:deleting ? 'wait' : 'pointer', fontSize:13 }}>{deleting ? 'Deleting...' : 'Delete'}</button>
+                <button type="button" onClick={() => setBundleToDelete(null)} disabled={deleting} style={{ flex:1, padding:'10px 0', background:'transparent', border:'1px solid var(--border)', color:'var(--text)', borderRadius:6, cursor:deleting ? 'wait' : 'pointer', fontSize:13 }}>Cancel</button>
               </div>
             </motion.div>
           </>

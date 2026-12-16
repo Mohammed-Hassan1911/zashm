@@ -1654,6 +1654,232 @@ function couponIsRedeemable(row, today, { allowExhausted = false } = {}) {
   return couponDiscountValue(row) !== null;
 }
 
+
+// ─── BUNDLE OFFERS ───────────────────────────────────────────────────────────
+// A bundle is a fixed-price offer for a set of products bought together.
+// `items`: [{ productId, qty }] — product-level (variant does not matter).
+// Pricing is server-authoritative: the client displays offers, but the order
+// endpoint recomputes the discount from DB prices + active bundle rows.
+function normalizeBundleItems(raw) {
+  if (!Array.isArray(raw)) return null;
+  const items = [];
+  const seen = new Set();
+  for (const entry of raw) {
+    const productId = intInRange(entry && entry.productId, 1, Number.MAX_SAFE_INTEGER);
+    const qty = intInRange(entry && entry.qty, 1, 20);
+    if (productId === null || qty === null) return null;
+    const key = String(productId);
+    if (seen.has(key)) return null; // same product repeated — ambiguous
+    seen.add(key);
+    items.push({ productId, qty });
+  }
+  if (items.length < 2 || items.length > 10) return null;
+  return items;
+}
+
+function bundleIsRedeemable(row, today) {
+  if (!row || typeof row !== 'object') return false;
+  if (row.active !== true) return false;
+  const start = str(row.startDate || row.start_date);
+  const end = str(row.endDate || row.end_date);
+  if (start && !/^\d{4}-\d{2}-\d{2}$/.test(start)) return false;
+  if (end && !/^\d{4}-\d{2}-\d{2}$/.test(end)) return false;
+  if (start && start > today) return false;
+  if (end && end < today) return false;
+  const price = Number(row.bundlePrice ?? row.bundle_price);
+  if (!Number.isFinite(price) || price <= 0) return false;
+  const items = normalizeBundleItems(row.items);
+  return Array.isArray(items) && items.length >= 2;
+}
+
+function normalizeBundleRow(row) {
+  if (!row || typeof row !== 'object') return null;
+  const items = normalizeBundleItems(row.items);
+  const bundlePrice = Number(row.bundlePrice ?? row.bundle_price);
+  if (!items || !Number.isFinite(bundlePrice) || bundlePrice <= 0) return null;
+  const id = row.id;
+  return {
+    id,
+    name: cleanText(row.name, 2, 120) || `Bundle ${id ?? ''}`.trim(),
+    items,
+    bundlePrice: Math.round(bundlePrice * 100) / 100,
+    active: row.active !== false,
+    startDate: str(row.startDate || row.start_date) || null,
+    endDate: str(row.endDate || row.end_date) || null,
+  };
+}
+
+function validateBundlePayload(b) {
+  const name = cleanText(b && b.name, 2, 120);
+  const items = normalizeBundleItems(b && b.items);
+  const bundlePrice = numInRange(b && (b.bundlePrice ?? b.bundle_price), 1, 10000000);
+  const startDate = str(b && (b.startDate ?? b.start_date));
+  const endDate = str(b && (b.endDate ?? b.end_date));
+  if (!name || !items || bundlePrice === null) return null;
+  if (startDate && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return null;
+  if (endDate && !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return null;
+  if (startDate && endDate && endDate < startDate) return null;
+  if ((b && b.active !== undefined) && typeof b.active !== 'boolean') return null;
+  return {
+    name,
+    items,
+    bundlePrice: Math.round(bundlePrice * 100) / 100,
+    active: b && b.active === undefined ? true : b.active,
+    startDate: startDate || null,
+    endDate: endDate || null,
+  };
+}
+
+const money = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
+/**
+ * Compute automatic fixed-price bundle savings for a cart.
+ *
+ * Bundles are applied to product-level units (size/color is deliberately
+ * irrelevant), greedily by saving per complete set. A unit can only belong to
+ * one bundle. Savings are returned both as a total and as per-line adjusted
+ * prices so `api/orders.js` can fold them into the authoritative line totals;
+ * this keeps the existing atomic_place_order() coupon check unchanged.
+ *
+ * @param {Array<{productId:number, qty:number, unitPrice:number}>} lines
+ * @param {Array} bundles - active, date-valid bundle rows
+ * @returns {{bundleDiscount:number, applications:Array, lineAdjustments:Map<number, object>}}
+ */
+function computeBundlePricing(lines, bundles) {
+  const safeLines = Array.isArray(lines) ? lines.map((l, index) => ({
+    index,
+    productId: Number(l && l.productId),
+    qty: Math.max(0, Math.floor(Number(l && l.qty) || 0)),
+    unitPrice: Number(l && l.unitPrice),
+  })) : [];
+  const result = { bundleDiscount: 0, applications: [], lineAdjustments: new Map() };
+  if (!safeLines.length || !Array.isArray(bundles) || !bundles.length) return result;
+
+  // Each sellable unit gets its own slot. Order is line order, then unit order:
+  // deterministic for both the browser preview and the server.
+  const available = new Map();
+  for (const line of safeLines) {
+    if (!Number.isFinite(line.productId) || line.qty <= 0 ||
+        !Number.isFinite(line.unitPrice) || line.unitPrice < 0) continue;
+    const slots = available.get(line.productId) || [];
+    for (let i = 0; i < line.qty; i += 1) {
+      slots.push({ productId: line.productId, lineIndex: line.index, unitPrice: line.unitPrice });
+    }
+    available.set(line.productId, slots);
+  }
+
+  const candidates = [];
+  for (const raw of bundles) {
+    const bundle = normalizeBundleRow(raw);
+    if (!bundle || bundle.active === false) continue;
+    let sets = Infinity;
+    for (const item of bundle.items) {
+      const slots = available.get(item.productId) || [];
+      sets = Math.min(sets, Math.floor(slots.length / item.qty));
+    }
+    if (!Number.isFinite(sets) || sets <= 0) continue;
+    // A quick estimate is enough to order the candidates; the exact saving is
+    // recomputed from the units actually consumed below.
+    const estimate = bundle.items.reduce((sum, item) => {
+      const slots = available.get(item.productId) || [];
+      return sum + slots.slice(0, item.qty).reduce((s, u) => s + u.unitPrice, 0);
+    }, 0);
+    const savingPerSet = money(estimate - bundle.bundlePrice);
+    if (savingPerSet <= 0) continue;
+    candidates.push({ bundle, savingPerSet });
+  }
+  candidates.sort((a, b) => (b.savingPerSet - a.savingPerSet) ||
+    (Number(a.bundle.id) - Number(b.bundle.id)) ||
+    String(a.bundle.id).localeCompare(String(b.bundle.id)));
+
+  const consumedByLine = new Map();
+
+  for (const candidate of candidates) {
+    const { bundle } = candidate;
+    let sets = Infinity;
+    for (const item of bundle.items) {
+      const slots = available.get(item.productId) || [];
+      sets = Math.min(sets, Math.floor(slots.length / item.qty));
+    }
+    if (!Number.isFinite(sets) || sets <= 0) continue;
+
+    // Peek before consuming: an unprofitable bundle must leave every slot free
+    // for the next candidate.
+    const peek = [];
+    for (const item of bundle.items) {
+      const slots = available.get(item.productId) || [];
+      peek.push(...slots.slice(0, item.qty * sets));
+    }
+    const normalTotal = peek.reduce((sum, u) => sum + u.unitPrice, 0);
+    const bundleTotal = money(bundle.bundlePrice * sets);
+    const saving = money(normalTotal - bundleTotal);
+    if (saving <= 0) continue;
+
+    // Commit: remove exactly the peeked units from their product pools.
+    for (const item of bundle.items) {
+      const slots = available.get(item.productId) || [];
+      available.set(item.productId, slots.slice(item.qty * sets));
+    }
+
+    // Allocate in integer cents with largest-remainder rounding so the
+    // adjusted unit prices always sum EXACTLY to the bundle price (and never
+    // go negative from accumulated float rounding).
+    const bundleCents = Math.round(bundleTotal * 100);
+    const shares = peek.map((unit) => normalTotal > 0
+      ? bundleCents * (unit.unitPrice / normalTotal)
+      : bundleCents / peek.length);
+    const cents = shares.map((share) => Math.floor(share));
+    let leftover = bundleCents - cents.reduce((sum, value) => sum + value, 0);
+    const byRemainder = shares
+      .map((share, index) => ({ index, remainder: share - Math.floor(share) }))
+      .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+    for (let i = 0; i < leftover; i += 1) {
+      cents[byRemainder[i % byRemainder.length].index] += 1;
+    }
+
+    peek.forEach((unit, index) => {
+      const adjusted = cents[index] / 100;
+      const list = consumedByLine.get(unit.lineIndex) || [];
+      list.push({
+        originalUnitPrice: unit.unitPrice,
+        adjustedUnitPrice: adjusted,
+        bundleId: bundle.id,
+        bundleName: bundle.name,
+      });
+      consumedByLine.set(unit.lineIndex, list);
+    });
+
+    result.bundleDiscount = money(result.bundleDiscount + saving);
+    result.applications.push({
+      bundleId: bundle.id,
+      name: bundle.name,
+      bundlePrice: bundle.bundlePrice,
+      sets,
+      normalPrice: money(normalTotal),
+      saving,
+    });
+  }
+
+  // Fold adjustments back into whole cart lines. `unitPrice` here is a blended
+  // display value; `lineTotal` is what the order endpoint stores.
+  result.lineAdjustments = new Map();
+  for (const line of safeLines) {
+    const consumed = consumedByLine.get(line.index) || [];
+    const remaining = line.qty - consumed.length;
+    const adjustedSum = money(consumed.reduce((sum, u) => sum + u.adjustedUnitPrice, 0));
+    const normalSum = money(consumed.reduce((sum, u) => sum + u.originalUnitPrice, 0));
+    const lineTotal = money(adjustedSum + remaining * line.unitPrice);
+    result.lineAdjustments.set(line.index, {
+      unitPrice: line.qty > 0 ? money(lineTotal / line.qty) : line.unitPrice,
+      lineTotal,
+      bundleDiscount: money(normalSum - adjustedSum),
+      bundleIds: [...new Set(consumed.map((u) => u.bundleId))],
+    });
+  }
+
+  return result;
+}
+
 function validateCouponPayload(d) {
   const errors = [];
   const code = str(d.code).trim().toUpperCase();
@@ -2965,6 +3191,12 @@ module.exports = {
   MAX_PRODUCT_IMAGES,
   validateProductPayload,
   validateCouponPayload,
+  // bundles
+  normalizeBundleItems,
+  bundleIsRedeemable,
+  normalizeBundleRow,
+  validateBundlePayload,
+  computeBundlePricing,
   couponDiscountValue,
   couponMinOrderAmount,
   couponMaxDiscount,

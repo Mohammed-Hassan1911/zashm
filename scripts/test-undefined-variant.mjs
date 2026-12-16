@@ -88,6 +88,18 @@ const fakeSb = {
     if (table === 'orders') {
       return { select: () => ({ eq: () => ({ abortSignal() { return this; }, maybeSingle: async () => ({ data: null, error: null }) }) }) };
     }
+    if (table === 'bundles') {
+      // The bundle migration is optional; an empty list keeps this older
+      // regression harness on the pre-feature checkout contract.
+      const result = { data: [], error: null };
+      const builder = {
+        select() { return this; },
+        eq() { return this; },
+        abortSignal() { return this; },
+        then(resolve, reject) { return Promise.resolve(result).then(resolve, reject); },
+      };
+      return builder;
+    }
     throw new Error(`unexpected table in test harness: ${table}`);
   },
   rpc: async (name, args) => {

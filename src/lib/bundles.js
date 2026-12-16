@@ -1,0 +1,145 @@
+/**
+ * Client-side bundle offer helpers (DISPLAY ONLY).
+ *
+ * The server (api/orders.js + api/_lib.js computeBundlePricing) is the source
+ * of truth for money. These helpers mirror the same logic so the cart/product
+ * pages can show the automatic bundle discount before checkout.
+ */
+
+function toNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function normalizeBundleItems(raw) {
+  if (!Array.isArray(raw)) return [];
+  const items = [];
+  const seen = new Set();
+  for (const entry of raw) {
+    // Fail closed exactly like the server: one malformed or repeated entry
+    // invalidates the whole offer, so the preview never shows savings the
+    // checkout cannot honour.
+    const productId = Number(entry && entry.productId);
+    const qty = Number(entry && entry.qty);
+    if (!Number.isInteger(productId) || productId < 1 || productId > Number.MAX_SAFE_INTEGER) return [];
+    if (!Number.isInteger(qty) || qty < 1 || qty > 20) return [];
+    const key = String(productId);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    items.push({ productId, qty });
+  }
+  if (items.length < 2 || items.length > 10) return [];
+  return items;
+}
+
+export function bundleIsActive(row, todayStr) {
+  if (!row || row.active === false) return false;
+  const start = row.startDate ? String(row.startDate).slice(0, 10) : '';
+  const end = row.endDate ? String(row.endDate).slice(0, 10) : '';
+  if (start && /^\d{4}-\d{2}-\d{2}$/.test(start) && start > todayStr) return false;
+  if (end && /^\d{4}-\d{2}-\d{2}$/.test(end) && end < todayStr) return false;
+  const price = toNum(row.bundlePrice);
+  if (!(price > 0)) return false;
+  return normalizeBundleItems(row.items).length >= 2;
+}
+
+function todayCairo() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+/**
+ * @param {Array<{productId:number, qty:number, unitPrice:number}>} lines
+ * @param {Array} bundles
+ */
+export function computeBundlePricing(lines, bundles) {
+  const safeLines = Array.isArray(lines) ? lines.map((l) => ({
+    productId: Number(l && l.productId),
+    qty: Math.max(0, Math.floor(toNum(l && l.qty))),
+    unitPrice: toNum(l && l.unitPrice),
+  })) : [];
+  const result = { bundleDiscount: 0, applications: [] };
+  if (!safeLines.length || !Array.isArray(bundles) || !bundles.length) return result;
+
+  // Mirrors api/_lib.js: one slot per sellable unit, in cart line order.
+  const available = new Map();
+  for (const line of safeLines) {
+    if (!Number.isFinite(line.productId) || line.qty <= 0 || line.unitPrice < 0) continue;
+    const slots = available.get(line.productId) || [];
+    for (let i = 0; i < line.qty; i += 1) slots.push({ unitPrice: line.unitPrice });
+    available.set(line.productId, slots);
+  }
+
+  const today = todayCairo();
+  const candidates = [];
+  for (const raw of bundles) {
+    if (!bundleIsActive(raw, today)) continue;
+    const items = normalizeBundleItems(raw.items);
+    let sets = Infinity;
+    for (const item of items) {
+      const slots = available.get(item.productId) || [];
+      sets = Math.min(sets, Math.floor(slots.length / item.qty));
+    }
+    if (!Number.isFinite(sets) || sets <= 0) continue;
+    const estimate = items.reduce((sum, item) => {
+      const slots = available.get(item.productId) || [];
+      return sum + slots.slice(0, item.qty).reduce((s, u) => s + u.unitPrice, 0);
+    }, 0);
+    const savingPerSet = Math.round((estimate - toNum(raw.bundlePrice)) * 100) / 100;
+    if (savingPerSet <= 0) continue;
+    candidates.push({ bundle: raw, items, savingPerSet });
+  }
+  candidates.sort((a, b) => (b.savingPerSet - a.savingPerSet) ||
+    (Number(a.bundle.id) - Number(b.bundle.id)) ||
+    String(a.bundle.id).localeCompare(String(b.bundle.id)));
+
+  for (const candidate of candidates) {
+    let sets = Infinity;
+    for (const item of candidate.items) {
+      const slots = available.get(item.productId) || [];
+      sets = Math.min(sets, Math.floor(slots.length / item.qty));
+    }
+    if (!Number.isFinite(sets) || sets <= 0) continue;
+
+    // Peek first: an unprofitable bundle must not consume slots needed by a
+    // cheaper candidate. Only commit once the exact saving is positive.
+    const take = [];
+    for (const item of candidate.items) {
+      const slots = available.get(item.productId) || [];
+      take.push(...slots.slice(0, item.qty * sets));
+    }
+    const normalPrice = take.reduce((sum, u) => sum + u.unitPrice, 0);
+    const bundleTotal = Math.round(toNum(candidate.bundle.bundlePrice) * sets * 100) / 100;
+    const saving = Math.round((normalPrice - bundleTotal) * 100) / 100;
+    if (saving <= 0) continue;
+
+    for (const item of candidate.items) {
+      const slots = available.get(item.productId) || [];
+      available.set(item.productId, slots.slice(item.qty * sets));
+    }
+    result.bundleDiscount = Math.round((result.bundleDiscount + saving) * 100) / 100;
+    result.applications.push({
+      bundleId: candidate.bundle.id,
+      name: candidate.bundle.name || 'Bundle offer',
+      bundlePrice: toNum(candidate.bundle.bundlePrice),
+      sets,
+      normalPrice: Math.round(normalPrice * 100) / 100,
+      saving,
+      items: candidate.items,
+    });
+  }
+
+  return result;
+}
+
+export function bundleSavingsForCart(cart, bundles) {
+  const lines = (Array.isArray(cart) ? cart : []).map((item) => ({
+    productId: item?.product?.id ?? item?.productId,
+    qty: item?.qty ?? 0,
+    unitPrice: toNum(item?.product ? (item.product.salePrice > 0 && item.product.salePrice < item.product.price ? item.product.salePrice : item.product.price) : item?.unitPrice),
+  }));
+  return computeBundlePricing(lines, bundles);
+}

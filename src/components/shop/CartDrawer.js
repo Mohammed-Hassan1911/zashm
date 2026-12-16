@@ -12,8 +12,9 @@ import FreeShippingBar from './FreeShippingBar';
 const FALLBACK_IMG = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="80" height="100"%3E%3Crect fill="%23222" width="80" height="100"/%3E%3C/svg%3E';
 
 export default function CartDrawer() {
-  const { cart, cartOpen, setCartOpen, removeFromCart, updateCartQty, cartTotal, cartSubtotal, setPage, appliedDiscount, removeAppliedDiscount, products } = useStore();
+  const { cart, cartOpen, setCartOpen, removeFromCart, updateCartQty, cartTotal, cartSubtotal, cartBundleSavings, setPage, appliedDiscount, removeAppliedDiscount, products } = useStore();
   const total = cartTotal() ?? 0;
+  const bundleSavings = cartBundleSavings() ?? 0;
   const panelRef = React.useRef(null);
   const openerRef = React.useRef(null);
   // Closing the drawer normally restores the shopper's old scroll offset. A
@@ -268,6 +269,12 @@ export default function CartDrawer() {
             {/* Footer */}
             {cart.length > 0 && (
               <div className="cart-drawer-foot">
+                {bundleSavings > 0 && (
+                  <div style={{ display:'flex', justifyContent:'space-between', gap:8, fontSize:12, color:'var(--gold)', marginBottom:8 }}>
+                    <span>{'Bundle offer applied'}</span>
+                    <span>-{bundleSavings.toLocaleString()} EGP</span>
+                  </div>
+                )}
                 {appliedDiscount && (
                   <div className="cart-drawer-discount">
                     <span>🎉 {appliedDiscount.code} applied</span>

@@ -625,6 +625,7 @@ async function main() {
   const viewPhase1 = apply(DB, 'supabase/products_public_view.sql');
   apply(DB, 'supabase/storage_hardening.sql');
   apply(DB, 'supabase/rate_limit_storage.sql');
+  apply(DB, 'supabase/bundle_offers.sql');
 
   ok(/PHASE 3 SKIPPED/.test(viewPhase1), 'products view runs Phase 1 only before the deploy flag');
   ok(scalarNum(DB, `SELECT count(*) FROM pg_proc WHERE proname = 'atomic_place_order'`) === 1,
@@ -646,6 +647,36 @@ async function main() {
   eq(scalar(DB, `SELECT has_function_privilege('service_role',
                     'public.zshm_rate_limit(text,integer,integer,text)', 'EXECUTE')`), 't',
     'service_role can execute the rate-limit RPC');
+  // ── Bundle offers: additive, service-role-only table ────────────────────
+  console.log('\n[1c] bundle_offers: idempotent table-only migration');
+  eq(applyExpectOutcome(DB, 'supabase/bundle_offers.sql').status, 0,
+    'bundle migration can be re-applied without error');
+  eq(scalar(DB, `SELECT relrowsecurity FROM pg_class WHERE oid = 'public.bundles'::regclass`), 't',
+    'bundles table has RLS enabled');
+  eq(scalar(DB, `SELECT has_table_privilege('anon', 'public.bundles', 'SELECT')`), 'f',
+    'anonymous visitors cannot read bundles directly');
+  eq(scalar(DB, `SELECT has_table_privilege('service_role', 'public.bundles', 'INSERT')`), 't',
+    'service role can manage bundles');
+  eq(scalar(DB, `SELECT has_sequence_privilege('service_role',
+                   pg_get_serial_sequence('public.bundles', 'id')::regclass, 'USAGE,SELECT')`), 't',
+    'service role can use the bundle identity sequence');
+  eq(scalarNum(DB, `SELECT count(*) FROM pg_proc
+                      WHERE proname = 'atomic_place_order' AND pronamespace = 'public'::regnamespace`), 1,
+    'bundle migration does not duplicate the atomic order RPC');
+  eq(runSql(DB, `WITH inserted AS (
+                    INSERT INTO public.bundles (name, items, "bundlePrice")
+                    VALUES ('Good bundle', '[{"productId":1,"qty":1},{"productId":2,"qty":2}]'::jsonb, 200)
+                    RETURNING id
+                  )
+                  DELETE FROM public.bundles WHERE id IN (SELECT id FROM inserted)`).status, 0,
+    'valid product-level bundle items are accepted');
+  eq(runSql(DB, `INSERT INTO public.bundles (name, items, "bundlePrice")
+                  VALUES ('Bad bundle', '[{"productId":1,"qty":1},{"productId":1,"qty":1}]'::jsonb, 100)`).status !== 0,
+    true, 'duplicate product items are rejected by the table trigger');
+  eq(runSql(DB, `INSERT INTO public.bundles (name, items, "bundlePrice")
+                  VALUES ('Bad qty', '[{"productId":1,"qty":1},{"productId":2,"qty":21}]'::jsonb, 100)`).status !== 0,
+    true, 'quantities above 20 are rejected by the table trigger');
+
   const verification = runSql(DB, `
     SELECT (
              SELECT relrowsecurity FROM pg_class

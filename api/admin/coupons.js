@@ -12,6 +12,9 @@ const {
   supabaseAdmin,
   validateCouponPayload,
 } = require('../_lib');
+// Vercel Hobby caps the project at 12 Serverless Functions. /api/admin/bundles
+// is rewritten here with a marker instead of adding a 13th function.
+const bundlesHandler = require('./_bundles');
 
 function getId(req, body) {
   const q = (req.query && req.query.id) || (body && body.id) || '';
@@ -247,6 +250,9 @@ async function deleteCoupon(req, res) {
 }
 
 module.exports = async function handler(req, res) {
+  if (req.query && req.query.__zshm_route === 'bundles') {
+    return bundlesHandler(req, res);
+  }
   applyCors(req, res);
   if (req.method === 'OPTIONS') return handleOptions(req, res);
   if (req.method === 'GET') return listCoupons(req, res);

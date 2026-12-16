@@ -147,6 +147,7 @@ export function AuthProvider({ children }) {
       orders: 'orders.read',
       products: 'products.read',
       discounts: 'discounts.read',
+      bundles: 'discounts.read',
       reviews: 'reviews.read',
       analytics: 'analytics.read',
       users: 'users.read',

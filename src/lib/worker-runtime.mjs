@@ -9,6 +9,8 @@ import reviewsHandler from '../../api/reviews.js';
 import adminProductsHandler from '../../api/admin/products.js';
 import adminOrdersHandler from '../../api/admin/orders.js';
 import adminCouponsHandler from '../../api/admin/coupons.js';
+import adminBundlesHandler from '../../api/admin/_bundles.js';
+import bundlesHandler from '../../api/_bundles.js';
 import adminUsersHandler from '../../api/admin/users.js';
 import adminReviewsHandler from '../../api/admin/reviews.js';
 import adminUploadHandler from '../../api/admin/upload.js';
@@ -221,6 +223,8 @@ const API_ROUTES = new Map([
   ['/api/admin/products', { handler: adminProductsHandler }],
   ['/api/admin/orders', { handler: adminOrdersHandler }],
   ['/api/admin/coupons', { handler: adminCouponsHandler }],
+  ['/api/admin/bundles', { handler: adminBundlesHandler }],
+  ['/api/bundles', { handler: bundlesHandler }],
   ['/api/admin/users', { handler: adminUsersHandler }],
   ['/api/admin/reviews', { handler: adminReviewsHandler }],
   ['/api/admin/upload', { handler: adminUploadHandler }],

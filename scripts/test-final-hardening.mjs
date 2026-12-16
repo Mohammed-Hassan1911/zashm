@@ -48,6 +48,11 @@ const sb = {
       _id: null,
       select() { return this; },
       eq(col, val) { if (col === 'id') this._id = val; return this; },
+      abortSignal() { return this; },
+      then(resolve, reject) {
+        // Checkout also reads the optional bundles table; treat it as absent.
+        return Promise.resolve({ data: [], error: null }).then(resolve, reject);
+      },
       async maybeSingle() {
         db.queries.push({ table, id: this._id });
         const row = table === 'orders' ? db.orders.find((o) => String(o.id) === String(this._id)) : null;

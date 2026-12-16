@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { db, trackEvent } from './lib/security';
 import { fetchPublicProducts, SUPABASE_URL } from './lib/supabase'; // قراءة الكتالوج العام فقط
 import { api } from './lib/api';
+import { bundleSavingsForCart } from './lib/bundles';
 import { fetchCatalogSnapshot } from './lib/resilience';
 import { pageUrl, resolveRoute, syncLocationToStore } from './lib/routes';
 import { clearOrderConfirmation } from './lib/orderConfirmation.mjs';
@@ -170,6 +171,8 @@ function normalizeClientDiscount(d) {
 }
 
 // The exact discount the server will compute for this subtotal.
+const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
 function discountAmountFor(subtotal, d) {
   const sub = Number(subtotal) || 0;
   if (!d || sub <= 0) return 0;
@@ -328,6 +331,16 @@ export const useStore = create((set, get) => ({
   discounts: [],
   discountsLoadStatus: 'idle',
   discountsError: null,
+  // Public offers are read-only for shoppers; the admin copy is loaded from
+  // /api/admin/bundles only for users with discounts.read.
+  bundles: [],
+  bundlesLoadStatus: 'idle',
+  bundlesError: null,
+  // Admin list includes paused/scheduled offers; keep it separate so a public
+  // refresh can never hide a row from the management panel.
+  adminBundles: [],
+  adminBundlesLoadStatus: 'idle',
+  adminBundlesError: null,
   orders: getSanitizedOrders(),
   ordersLoading: false,
   ordersError: null,
@@ -436,6 +449,80 @@ export const useStore = create((set, get) => ({
       });
       if (!unauthorized) console.error('Failed to fetch discounts:', err && err.message);
       return null;
+    }
+  },
+
+  refreshBundles: async () => {
+    // Public storefront read (no admin auth). Admin uses /api/admin/bundles.
+    set({ bundlesLoadStatus: 'loading', bundlesError: null });
+    try {
+      const payload = await api.get('/bundles');
+      const data = Array.isArray(payload.bundles) ? payload.bundles : [];
+      set({ bundles: data, bundlesLoadStatus: 'success', bundlesError: null });
+      return data;
+    } catch (err) {
+      // Keep the last good offers: a failed refresh must not silently remove
+      // an offer the shopper was already shown.
+      set({ bundlesLoadStatus: 'error', bundlesError: (err && err.message) || 'Could not load bundles' });
+      return null;
+    }
+  },
+
+  refreshAdminBundles: async () => {
+    set({ adminBundlesLoadStatus: 'loading', adminBundlesError: null });
+    try {
+      const payload = await api.get('/admin/bundles');
+      const data = Array.isArray(payload.bundles) ? payload.bundles : [];
+      set({ adminBundles: data, adminBundlesLoadStatus: 'success', adminBundlesError: null });
+      return data;
+    } catch (err) {
+      const unauthorized = err && (err.status === 401 || err.status === 403);
+      set({
+        ...(unauthorized ? { adminBundles: [] } : {}),
+        adminBundlesLoadStatus: 'error',
+        adminBundlesError: unauthorized ? 'Not authorized to load bundles' : ((err && err.message) || 'Could not load bundles'),
+      });
+      return null;
+    }
+  },
+
+  addBundle: async (bundle) => {
+    const payload = await api.post('/admin/bundles', { bundle });
+    if (!payload || !payload.bundle) throw new Error('Failed to create bundle');
+    const saved = payload.bundle;
+    const put = (list) => [saved, ...(Array.isArray(list) ? list : []).filter(x => String(x.id) !== String(saved.id))];
+    set({ bundles: put(get().bundles), adminBundles: put(get().adminBundles) });
+    return saved;
+  },
+  updateBundle: async (id, updates) => {
+    const previousBundles = get().bundles;
+    const previousAdmin = get().adminBundles;
+    const merge = (b) => String(b.id) === String(id) ? { ...b, ...updates } : b;
+    set({ bundles: previousBundles.map(merge), adminBundles: previousAdmin.map(merge) });
+    try {
+      const payload = await api.patch('/admin/bundles', { id, updates });
+      if (payload && payload.bundle) {
+        const replace = (b) => String(b.id) === String(id) ? { ...b, ...payload.bundle } : b;
+        set({ bundles: get().bundles.map(replace), adminBundles: get().adminBundles.map(replace) });
+        return payload.bundle;
+      }
+      return get().adminBundles.find(b => String(b.id) === String(id));
+    } catch (err) {
+      set({ bundles: previousBundles, adminBundles: previousAdmin });
+      throw err;
+    }
+  },
+  deleteBundle: async (id) => {
+    const previousBundles = get().bundles;
+    const previousAdmin = get().adminBundles;
+    const remove = (list) => (Array.isArray(list) ? list : []).filter(b => String(b.id) !== String(id));
+    set({ bundles: remove(previousBundles), adminBundles: remove(previousAdmin) });
+    try {
+      await api.del('/admin/bundles', { id });
+      return true;
+    } catch (err) {
+      set({ bundles: previousBundles, adminBundles: previousAdmin });
+      throw err;
     }
   },
 
@@ -734,13 +821,22 @@ export const useStore = create((set, get) => ({
     try { localStorage.removeItem('zashm_cart'); } catch (e) { /* storage may be blocked */ }
     set({ cart: [] });
   },
+  // Bundle savings are folded into the subtotal before the coupon is applied,
+  // exactly like api/orders.js. The coupon preview therefore matches the server
+  // and the browser never becomes the pricing authority.
+  cartBundlePricing: () => bundleSavingsForCart(get().cart || [], get().bundles || []),
+  cartBundleSavings: () => roundMoney(get().cartBundlePricing().bundleDiscount),
+  cartBundleApplications: () => get().cartBundlePricing().applications,
+  cartBaseSubtotal: () => roundMoney((get().cart || []).reduce(
+    (sum, i) => sum + (effectivePrice(i.product) * (i.qty ?? 0)), 0
+  )),
+  cartSubtotal: () => Math.max(0, roundMoney(get().cartBaseSubtotal() - get().cartBundleSavings())),
   cartTotal: () => {
     const sub = get().cartSubtotal();
     if (!get().appliedDiscount) return sub;
     return Math.max(0, sub - discountAmountFor(sub, get().appliedDiscount));
   },
-  cartSubtotal: () => (get().cart || []).reduce((sum, i) => sum + (effectivePrice(i.product) * (i.qty ?? 0)), 0),
-  cartDiscountAmount: () => Math.max(0, get().cartSubtotal() - get().cartTotal()),
+  cartDiscountAmount: () => Math.max(0, roundMoney(get().cartSubtotal() - get().cartTotal())),
 
   wishlist: safeParseArray('zashm_wishlist', typeof localStorage !== 'undefined' ? localStorage : null),
   toggleWishlist: (productId) => set(s => {

@@ -80,6 +80,7 @@ function AppInner() {
   const { session, loading } = useAuth(); 
   
   const refreshProducts = useStore((state) => state.refreshProducts);
+  const refreshBundles = useStore((state) => state.refreshBundles);
   const refreshOrders = useStore((state) => state.refreshOrders);
   // The bag drawer owns the screen while it is open; WhatsApp sits above every
   // page layer, so remove it for the lifetime of the dialog.
@@ -199,9 +200,13 @@ function AppInner() {
           void refreshProducts().catch((err) => {
             console.error('Catalogue refresh failed:', err);
           });
+          void refreshBundles().catch((err) => {
+            console.error('Bundle refresh failed:', err);
+          });
         });
       } else {
         await refreshProducts();
+        if (!cancelled) await refreshBundles();
       }
       // الكوبونات لا تُجلب للواجهة إطلاقاً: تُتحقق عبر /api/coupons/validate
       // وتُدار في لوحة التحكم عبر /api/admin/coupons بعد تسجيل الدخول.
@@ -219,7 +224,7 @@ function AppInner() {
         window.cancelIdleCallback(idleHandle);
       }
     };
-  }, [session, refreshProducts, refreshOrders]);
+  }, [session, refreshProducts, refreshBundles, refreshOrders]);
 
   useEffect(() => {
     const connection = typeof navigator !== 'undefined' ? navigator.connection : undefined;
