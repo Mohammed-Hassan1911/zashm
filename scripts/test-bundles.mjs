@@ -104,9 +104,17 @@ console.log('\n[1] static contract: storage, routes and the single pricing path'
   const productSrc = read('../src/pages/ProductPage.js');
   ok(/bundleOfferForProduct\(p, products, bundles\)/.test(productSrc),
     'product page previews only offers that include this product');
-  ok(/className="product-bundle-card"/.test(productSrc), 'product page renders the offer rectangle');
-  ok(/<details className="product-bundle-info"/.test(productSrc),
-    'details stay available below the offer');
+  ok(/product-bundle-card\$\{bundleGlint \? ' is-glinting' : ''\}/.test(productSrc),
+    'product page renders the offer rectangle with a one-shot light pass');
+  const bundleCardStart = productSrc.indexOf('<section className={`product-bundle-card');
+  const bundleCardSrc = productSrc.slice(bundleCardStart, productSrc.indexOf('</section>', bundleCardStart));
+  ok(!/<details className="product-bundle-info"/.test(productSrc),
+    'the product-details dropdown is removed while a bundle offer is shown');
+  ok(!/[\u0600-\u06FF]/.test(bundleCardSrc), 'bundle offer copy is English only');
+  ok(/<strong className="product-bundle-price"[\s\S]*<span className="product-bundle-old">\{'instead of '\}/.test(bundleCardSrc),
+    'the bundle price is followed by a larger instead-of price');
+  ok(/<span className="product-bundle-note">Add both to your bag — the saving is applied automatically\.<\/span>/.test(bundleCardSrc),
+    'the bundle note uses the larger English guidance copy');
   ok(/productRoutePath\(item\.product\)/.test(productSrc),
     'bundle thumbnails and names are real links to the bundled products');
   ok(/onClick={\(event\) => openBundleProduct\(event, item\.product\)}/.test(productSrc),
@@ -118,9 +126,23 @@ console.log('\n[1] static contract: storage, routes and the single pricing path'
   const cssBuilt = read('../src/index.css');
   ok(/\.product-bundle-card \{/.test(cssSource) && /\.product-bundle-card \{/.test(cssBuilt),
     'bundle card styles come from the generated CSS split');
+  ok(!/@keyframes bundle-/.test(cssSource) && !/@keyframes bundle-/.test(cssBuilt),
+    'the bundle shine adds no looping keyframe');
+  ok(/\.product-bundle-card::before \{[\s\S]*?transition: transform 0\.9s ease/.test(cssSource) &&
+    /\.product-bundle-card\.is-glinting::before/.test(cssBuilt),
+    'the bundle shine is one transform-only sweep');
+  ok(/prefers-reduced-motion[\s\S]*?\.product-bundle-card::before \{ display: none;/.test(cssSource),
+    'bundle motion is disabled for reduced-motion visitors');
 
   const cartSrc = read('../src/pages/CartPage.js');
   ok(/Bundle offer/.test(cartSrc), 'cart and checkout disclose the automatic saving');
+  const cartDrawerSrc = read('../src/components/shop/CartDrawer.js');
+  ok(/cartBundleApplications\?\.\(\)/.test(cartDrawerSrc) &&
+    /🎁 تم تفعيل عرض الحزمة! وفّرت/.test(cartDrawerSrc),
+    'cart drawer announces a bundle newly activated by a quantity increase');
+  ok(/cartBundleApplications\?\.\(\)/.test(cartSrc) &&
+    /🎁 تم تفعيل عرض الحزمة! وفّرت/.test(cartSrc),
+    'cart page announces a bundle newly activated by a quantity increase');
   const adminUi = read('../src/pages/AdminApp.js');
   ok(/id:'bundles', label:'Bundles'/.test(adminUi), 'admin sidebar exposes Bundles');
   ok(/function BundlesPanel/.test(adminUi), 'admin panel manages bundles');

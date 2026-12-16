@@ -1,7 +1,7 @@
 import '../styles/product.css';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useMotionValue, useSpring, useReducedMotion } from 'framer-motion';
-import { Heart, ShoppingBag, Truck, RotateCcw, Shield, ChevronLeft, ChevronRight, ChevronDown, AlertTriangle, X, Ruler, ZoomIn } from 'lucide-react';
+import { Heart, ShoppingBag, Truck, RotateCcw, Shield, ChevronLeft, ChevronRight, AlertTriangle, X, Ruler, ZoomIn } from 'lucide-react';
 import { useStore } from '../store';
 import ProductCard from '../components/shop/ProductCard';
 import ProductReviews from '../components/shop/ProductReviews';
@@ -67,6 +67,7 @@ export default function ProductPage() {
   const galleryTrackRef = useRef(null);
   const [galleryFrameWidth, setGalleryFrameWidth] = useState(0);
   const [tab, setTab] = useState('description');
+  const [bundleGlint, setBundleGlint] = useState(false);
 
   // ستايت التحكم في مودال المخزون ومودال دليل المقاسات
   const [stockModal, setStockModal] = useState({ open: false, message: '' });
@@ -344,6 +345,19 @@ export default function ProductPage() {
   // client only previews: checkout recomputes from database prices, so this
   // card never becomes a pricing authority.
   const productBundleOffer = bundleOfferForProduct(p, products, bundles);
+
+  // One transform-only light pass when the offer first appears. It is a
+  // transition, not a looping keyframe, so the card stays cheap to paint.
+  useEffect(() => {
+    if (!productBundleOffer) {
+      setBundleGlint(false);
+      return undefined;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const frame = requestAnimationFrame(() => setBundleGlint(true));
+    return () => cancelAnimationFrame(frame);
+  }, [p?.id, productBundleOffer?.bundle?.id]);
+
   const openBundleProduct = (event, bundledProduct) => {
     // Let the browser handle new tabs and modified clicks; plain taps stay in
     // the SPA so the shopper never loses the catalogue context.
@@ -748,78 +762,58 @@ export default function ProductPage() {
               </div>
             </div>
 
-            {/* A redeemable bundle takes the information slot; the original
-                details stay available one native, keyboard-friendly tap away. */}
+            {/* A redeemable bundle takes the information slot completely: the
+                offer itself is the story while it is active. */}
             <div className="product-detail-block" style={{ '--pp-i': 7, borderTop: '1px solid var(--border)', paddingTop: 24 }}>
               {productBundleOffer ? (
-                <>
-                  <section className="product-bundle-card" aria-labelledby="product-bundle-title">
-                    <div className="product-bundle-card-head">
-                      <div className="product-bundle-heading">
-                        <span className="product-bundle-kicker">{'Curated set · اخترنا معًا'}</span>
-                        <h3 id="product-bundle-title">
-                          {'Bundle offer '}<span>{'عرض الحزمة'}</span>
-                        </h3>
-                      </div>
-                      <span className="product-bundle-save">{`Save ${productBundleOffer.saving.toLocaleString('en-US')} EGP`}</span>
+                <section className={`product-bundle-card${bundleGlint ? ' is-glinting' : ''}`} aria-labelledby="product-bundle-title">
+                  <div className="product-bundle-card-head">
+                    <div className="product-bundle-heading">
+                      <span className="product-bundle-kicker">Curated set · limited offer</span>
+                      <h3 id="product-bundle-title">Bundle offer</h3>
                     </div>
-                    <div className="product-bundle-card-body">
-                      <div className="product-bundle-items">
-                        {productBundleOffer.items.map((item, index) => (
-                          <React.Fragment key={`${item.productId}-${index}`}>
-                            {index > 0 && <span className="product-bundle-plus" aria-hidden="true">+</span>}
-                            <a
-                              className="product-bundle-item"
-                              href={productRoutePath(item.product)}
-                              onClick={(event) => openBundleProduct(event, item.product)}
-                              aria-label={`عرض ${item.product.name || 'منتج'} · View ${item.product.name || 'product'}`}
-                            >
-                              <span className="product-bundle-item-thumb">
-                                <SafeImage
-                                  src={(item.product.images || [])[0] || item.product.image || FALLBACK_IMG}
-                                  data-image-width="thumb"
-                                  alt=""
-                                  fallback={FALLBACK_IMG}
-                                  loading="lazy"
-                                  decoding="async"
-                                />
-                                {item.qty > 1 && <span className="product-bundle-item-qty">{`×${item.qty}`}</span>}
-                              </span>
-                              <span className="product-bundle-item-copy">
-                                <span className="product-bundle-item-name">{item.product.name || 'Product'}</span>
-                                <span className="product-bundle-item-price">{`${item.unitPrice.toLocaleString('en-US')} EGP`}</span>
-                              </span>
-                              <ChevronRight className="product-bundle-item-arrow" size={15} aria-hidden="true" />
-                            </a>
-                          </React.Fragment>
-                        ))}
-                      </div>
-                      <div className="product-bundle-pricing">
-                        <span className="product-bundle-old">{'Instead of '}<s>{`${productBundleOffer.normalPrice.toLocaleString('en-US')} EGP`}</s></span>
+                    <span className="product-bundle-save">{`Save ${productBundleOffer.saving.toLocaleString('en-US')} EGP`}</span>
+                  </div>
+                  <div className="product-bundle-card-body">
+                    <div className="product-bundle-items">
+                      {productBundleOffer.items.map((item, index) => (
+                        <React.Fragment key={`${item.productId}-${index}`}>
+                          {index > 0 && <span className="product-bundle-plus" aria-hidden="true">+</span>}
+                          <a
+                            className="product-bundle-item"
+                            href={productRoutePath(item.product)}
+                            onClick={(event) => openBundleProduct(event, item.product)}
+                            aria-label={`View ${item.product.name || 'product'}`}
+                          >
+                            <span className="product-bundle-item-thumb">
+                              <SafeImage
+                                src={(item.product.images || [])[0] || item.product.image || FALLBACK_IMG}
+                                data-image-width="thumb"
+                                alt=""
+                                fallback={FALLBACK_IMG}
+                                loading="lazy"
+                                decoding="async"
+                              />
+                              {item.qty > 1 && <span className="product-bundle-item-qty">{`×${item.qty}`}</span>}
+                            </span>
+                            <span className="product-bundle-item-copy">
+                              <span className="product-bundle-item-name">{item.product.name || 'Product'}</span>
+                              <span className="product-bundle-item-price">{`${item.unitPrice.toLocaleString('en-US')} EGP`}</span>
+                            </span>
+                            <ChevronRight className="product-bundle-item-arrow" size={15} aria-hidden="true" />
+                          </a>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                    <div className="product-bundle-pricing">
+                      <div className="product-bundle-price-row">
                         <strong className="product-bundle-price">{`${productBundleOffer.bundlePrice.toLocaleString('en-US')} EGP`}</strong>
-                        <span className="product-bundle-note">{'أضف القطعتين إلى الحقيبة — الخصم يُطبّق تلقائيًا. Add both to your bag — the saving is applied automatically.'}</span>
+                        <span className="product-bundle-old">{'instead of '}<s>{`${productBundleOffer.normalPrice.toLocaleString('en-US')} EGP`}</s></span>
                       </div>
+                      <span className="product-bundle-note">Add both to your bag — the saving is applied automatically.</span>
                     </div>
-                  </section>
-                  <details className="product-bundle-info">
-                    <summary>
-                      {'Product details · تفاصيل المنتج'}
-                      <ChevronDown size={14} aria-hidden="true" />
-                    </summary>
-                    <div className="product-bundle-info-body">
-                      {descriptionText && <p style={{ whiteSpace: 'pre-line' }}>{descriptionText}</p>}
-                      <dl className="product-detail-list">
-                        {detailRows.map(([label, value]) => (
-                          <React.Fragment key={label}>
-                            <dt>{label}</dt>
-                            <dd>{value}</dd>
-                          </React.Fragment>
-                        ))}
-                      </dl>
-                      <ul>{careRows.map(d => <li key={d}>{d}</li>)}</ul>
-                    </div>
-                  </details>
-                </>
+                  </div>
+                </section>
               ) : (
                 <>
                   <div
