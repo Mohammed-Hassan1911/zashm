@@ -3840,28 +3840,43 @@ body::before {
   text-align: right;
 }
 @media (max-width: 768px) {
-.product-bundle-card-head { align-items: flex-start; padding: 13px 14px; }
-.product-bundle-heading h3 { font-size: 21px; }
-.product-bundle-save { padding: 6px 10px; font-size: 10.5px; }
-.product-bundle-card-body { flex-direction: column; gap: 13px; padding: 14px; }
+.product-bundle-card-head { align-items: flex-start; padding: 11px 12px; }
+.product-bundle-heading h3 { font-size: 19px; }
+.product-bundle-save { padding: 5px 9px; font-size: 10px; }
+.product-bundle-card-body { flex-direction: column; gap: 10px; padding: 12px; }
 .product-bundle-items { flex-wrap: wrap; }
-.product-bundle-item { flex: 1 1 130px; min-height: 68px; }
-.product-bundle-item-thumb { flex-basis: 46px; width: 46px; height: 56px; }
-.product-bundle-item-name { font-size: 12px; }
+.product-bundle-item { flex: 1 1 130px; min-height: 62px; }
+.product-bundle-item-thumb { flex-basis: 42px; width: 42px; height: 52px; }
+.product-bundle-item-name { font-size: 11.5px; }
 .product-bundle-pricing {
     align-items: flex-start;
     width: 100%;
-    padding: 14px 0 0;
+    padding: 11px 0 0;
     border-top: 1px solid rgba(201, 168, 76, 0.2);
     border-left: 0;
     text-align: left;
   }
 .product-bundle-price-row { justify-content: flex-start; }
-.product-bundle-price { font-size: 28px; }
+.product-bundle-price { font-size: 26px; }
+.product-bundle-note { max-width: none; text-align: left; }
+}
+@media (min-width: 769px) and (max-width: 1180px) {
+.product-bundle-card-body { flex-direction: column; gap: 12px; }
+.product-bundle-items { flex-wrap: wrap; }
+.product-bundle-item { flex: 1 1 150px; }
+.product-bundle-pricing {
+    align-items: flex-start;
+    width: 100%;
+    padding: 12px 0 0;
+    border-top: 1px solid rgba(201, 168, 76, 0.2);
+    border-left: 0;
+    text-align: left;
+  }
+.product-bundle-price-row { justify-content: flex-start; }
 .product-bundle-note { max-width: none; text-align: left; }
 }
 @media (max-width: 340px) {
-.product-bundle-card-head { flex-direction: column; gap: 8px; }
+.product-bundle-card-head { flex-direction: column; gap: 6px; }
 .product-bundle-save { align-self: flex-start; }
 .product-bundle-item { flex-basis: 100%; }
 }
