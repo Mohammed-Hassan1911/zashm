@@ -1,7 +1,7 @@
 import '../styles/product.css';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useMotionValue, useSpring, useReducedMotion } from 'framer-motion';
-import { Heart, ShoppingBag, Truck, RotateCcw, Shield, ChevronLeft, ChevronRight, AlertTriangle, X, Ruler, ZoomIn } from 'lucide-react';
+import { Heart, ShoppingBag, Truck, RotateCcw, Shield, ChevronLeft, ChevronRight, ChevronDown, AlertTriangle, X, Ruler, ZoomIn } from 'lucide-react';
 import { useStore } from '../store';
 import ProductCard from '../components/shop/ProductCard';
 import ProductReviews from '../components/shop/ProductReviews';
@@ -13,6 +13,7 @@ import { toast } from '../components/ui/BackToTop';
 import { setPageMeta, setProductJsonLd, clearProductJsonLd, clearCanonical } from '../lib/seo';
 import { getFocusableElements, focusFirstElement, trapTabKey, redirectOutsideFocus } from '../lib/focus-trap';
 import { discountPercent, effectivePrice, hasInvalidVariantConfig, hasVariantStock, regularPrice, sellableStockFor } from '../lib/pricing';
+import { bundleOfferForProduct } from '../lib/bundles';
 import { FREE_SHIPPING_THRESHOLD } from '../lib/egyptCities';
 import { GARMENT, garmentKind } from '../lib/fit';
 import { resolveRoute } from '../lib/routes';
@@ -54,7 +55,7 @@ function ColorName({ color, className = '' }) {
 }
 
 export default function ProductPage() {
-  const { selectedProduct, addToCart, toggleWishlist, wishlist, products, productsLoading, productsLoadStatus, setPage, addRecentlyViewed, cartSubtotal } = useStore();
+  const { selectedProduct, addToCart, toggleWishlist, wishlist, products, bundles, productsLoading, productsLoadStatus, setPage, addRecentlyViewed, cartSubtotal } = useStore();
   const productId = resolveRoute().productId;
   const p = (products || []).find(product => String(product.id) === String(productId)) ||
     (productId == null ? selectedProduct : null);
@@ -336,6 +337,12 @@ export default function ProductPage() {
     ...(p.sku ? [['SKU', p.sku]] : []),
     ...(p.label ? [['Collection', p.label]] : []),
   ];
+  const careRows = ['Dry clean recommended', 'Do not bleach', 'Cool iron if needed', 'Store in a garment bag'];
+
+  // Show one relevant, actually-cheaper bundle in the information slot. The
+  // client only previews: checkout recomputes from database prices, so this
+  // card never becomes a pricing authority.
+  const productBundleOffer = bundleOfferForProduct(p, products, bundles);
 
   // المخزون القابل للبيع هو التوليفة المعرّفة فقط — src/lib/pricing.js هو المرجع
   // الواحد للواجهة والخادم: مفتاح متبقٍّ من لون محذوف لا يُباع، ووجود
@@ -721,89 +728,149 @@ export default function ProductPage() {
               </div>
             </div>
 
-            {/* Tabs */}
+            {/* A redeemable bundle takes the information slot; the original
+                details stay available one native, keyboard-friendly tap away. */}
             <div className="product-detail-block" style={{ '--pp-i': 7, borderTop: '1px solid var(--border)', paddingTop: 24 }}>
-              <div
-                role="tablist"
-                aria-label="Product information"
-                className="product-tabs"
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: 0,
-                }}
-              >
-                {availableTabs.map(t => (
-                  <button key={t} onClick={() => setTab(t)}
-                    type="button"
-                    role="tab"
-                    id={`product-tab-${t}`}
-                    aria-selected={activeTab === t}
-                    aria-controls={`product-panel-${t}`}
-                    tabIndex={activeTab === t ? 0 : -1}
-                    onKeyDown={(event) => {
-                      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
-                      event.preventDefault();
-                      const index = availableTabs.indexOf(t);
-                      const next = event.key === 'Home'
-                        ? availableTabs[0]
-                        : event.key === 'End'
-                          ? availableTabs[availableTabs.length - 1]
-                          : availableTabs[(index + (event.key === 'ArrowRight' ? 1 : availableTabs.length - 1)) % availableTabs.length];
-                      setTab(next);
-                      document.getElementById(`product-tab-${next}`)?.focus();
-                    }}
-                    className="product-tab"
+              {productBundleOffer ? (
+                <>
+                  <section className="product-bundle-card" aria-label="Bundle offer">
+                    <div className="product-bundle-card-head">
+                      <span className="product-bundle-kicker">{'Bundle offer · عرض الحزمة'}</span>
+                      <span className="product-bundle-save">{`Save ${productBundleOffer.saving.toLocaleString('en-US')} EGP`}</span>
+                    </div>
+                    <div className="product-bundle-card-body">
+                      <div className="product-bundle-items">
+                        {productBundleOffer.items.map((item, index) => (
+                          <React.Fragment key={`${item.productId}-${index}`}>
+                            {index > 0 && <span className="product-bundle-plus" aria-hidden="true">+</span>}
+                            <div className="product-bundle-item">
+                              <span className="product-bundle-item-thumb">
+                                <SafeImage
+                                  src={(item.product.images || [])[0] || item.product.image || FALLBACK_IMG}
+                                  data-image-width="thumb"
+                                  alt=""
+                                  fallback={FALLBACK_IMG}
+                                  loading="lazy"
+                                  decoding="async"
+                                />
+                                {item.qty > 1 && <span className="product-bundle-item-qty">{`×${item.qty}`}</span>}
+                              </span>
+                              <span className="product-bundle-item-name">{item.product.name || 'Product'}</span>
+                            </div>
+                          </React.Fragment>
+                        ))}
+                      </div>
+                      <div className="product-bundle-pricing">
+                        <span className="product-bundle-old">{'Instead of '}<s>{`${productBundleOffer.normalPrice.toLocaleString('en-US')} EGP`}</s></span>
+                        <strong className="product-bundle-price">{`${productBundleOffer.bundlePrice.toLocaleString('en-US')} EGP`}</strong>
+                        <span className="product-bundle-note">{'Buy them together — the saving is applied automatically in your bag.'}</span>
+                      </div>
+                    </div>
+                  </section>
+                  <details className="product-bundle-info">
+                    <summary>
+                      {'Product details'}
+                      <ChevronDown size={14} aria-hidden="true" />
+                    </summary>
+                    <div className="product-bundle-info-body">
+                      {descriptionText && <p style={{ whiteSpace: 'pre-line' }}>{descriptionText}</p>}
+                      <dl className="product-detail-list">
+                        {detailRows.map(([label, value]) => (
+                          <React.Fragment key={label}>
+                            <dt>{label}</dt>
+                            <dd>{value}</dd>
+                          </React.Fragment>
+                        ))}
+                      </dl>
+                      <ul>{careRows.map(d => <li key={d}>{d}</li>)}</ul>
+                    </div>
+                  </details>
+                </>
+              ) : (
+                <>
+                  <div
+                    role="tablist"
+                    aria-label="Product information"
+                    className="product-tabs"
                     style={{
-                      flex: '1 1 80px',
-                      minWidth: 0,
-                      minHeight: 44,
-                      padding: '10px 6px',
-                      fontSize: 'clamp(11px, 2.8vw, 12px)',
-                      letterSpacing: 1,
-                      textTransform: 'uppercase',
-                      background: 'none',
-                      border: 'none',
-                      color: activeTab === t ? 'var(--gold)' : 'var(--text2)',
-                      cursor: 'pointer',
-                      transition: 'color 0.2s',
-                      marginBottom: -1,
-                      overflowWrap: 'anywhere',
-                    }}>
-                    {t}
-                    {activeTab === t && (
-                      <motion.span
-                        layoutId="product-tab-underline"
-                        className="product-tab-underline"
-                        aria-hidden="true"
-                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                      />
-                    )}
-                  </button>
-                ))}
-              </div>
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeTab}
-                  role="tabpanel"
-                  id={`product-panel-${activeTab}`}
-                  aria-labelledby={`product-tab-${activeTab}`}
-                  initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
-                  className="product-panel">
-                  {activeTab === 'description' && <p style={{ whiteSpace: 'pre-line' }}>{descriptionText}</p>}
-                  {activeTab === 'details' && (
-                    <dl className="product-detail-list">
-                      {detailRows.map(([label, value]) => (
-                        <React.Fragment key={label}>
-                          <dt>{label}</dt>
-                          <dd>{value}</dd>
-                        </React.Fragment>
-                      ))}
-                    </dl>
-                  )}
-                  {activeTab === 'care' && <ul>{['Dry clean recommended', 'Do not bleach', 'Cool iron if needed', 'Store in a garment bag'].map(d => <li key={d}>{d}</li>)}</ul>}
-                </motion.div>
-              </AnimatePresence>
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 0,
+                    }}
+                  >
+                    {availableTabs.map(t => (
+                      <button key={t} onClick={() => setTab(t)}
+                        type="button"
+                        role="tab"
+                        id={`product-tab-${t}`}
+                        aria-selected={activeTab === t}
+                        aria-controls={`product-panel-${t}`}
+                        tabIndex={activeTab === t ? 0 : -1}
+                        onKeyDown={(event) => {
+                          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+                          event.preventDefault();
+                          const index = availableTabs.indexOf(t);
+                          const next = event.key === 'Home'
+                            ? availableTabs[0]
+                            : event.key === 'End'
+                              ? availableTabs[availableTabs.length - 1]
+                              : availableTabs[(index + (event.key === 'ArrowRight' ? 1 : availableTabs.length - 1)) % availableTabs.length];
+                          setTab(next);
+                          document.getElementById(`product-tab-${next}`)?.focus();
+                        }}
+                        className="product-tab"
+                        style={{
+                          flex: '1 1 80px',
+                          minWidth: 0,
+                          minHeight: 44,
+                          padding: '10px 6px',
+                          fontSize: 'clamp(11px, 2.8vw, 12px)',
+                          letterSpacing: 1,
+                          textTransform: 'uppercase',
+                          background: 'none',
+                          border: 'none',
+                          color: activeTab === t ? 'var(--gold)' : 'var(--text2)',
+                          cursor: 'pointer',
+                          transition: 'color 0.2s',
+                          marginBottom: -1,
+                          overflowWrap: 'anywhere',
+                        }}>
+                        {t}
+                        {activeTab === t && (
+                          <motion.span
+                            layoutId="product-tab-underline"
+                            className="product-tab-underline"
+                            aria-hidden="true"
+                            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={activeTab}
+                      role="tabpanel"
+                      id={`product-panel-${activeTab}`}
+                      aria-labelledby={`product-tab-${activeTab}`}
+                      initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
+                      className="product-panel">
+                      {activeTab === 'description' && <p style={{ whiteSpace: 'pre-line' }}>{descriptionText}</p>}
+                      {activeTab === 'details' && (
+                        <dl className="product-detail-list">
+                          {detailRows.map(([label, value]) => (
+                            <React.Fragment key={label}>
+                              <dt>{label}</dt>
+                              <dd>{value}</dd>
+                            </React.Fragment>
+                          ))}
+                        </dl>
+                      )}
+                      {activeTab === 'care' && <ul>{careRows.map(d => <li key={d}>{d}</li>)}</ul>}
+                    </motion.div>
+                  </AnimatePresence>
+                </>
+              )}
             </div>
           </motion.div>
         </div>

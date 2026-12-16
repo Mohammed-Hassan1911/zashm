@@ -99,6 +99,19 @@ console.log('\n[1] static contract: storage, routes and the single pricing path'
   const clientSrc = read('../src/lib/bundles.js');
   ok(/if \(!Number\.isInteger\(productId\)/.test(clientSrc), 'client validates bundle product ids like the server');
   ok(/if \(seen\.has\(key\)\) return \[\]/.test(clientSrc), 'client rejects duplicate bundle products like the server');
+  ok(/export function bundleOfferForProduct\(/.test(clientSrc), 'one helper selects the product-page preview');
+
+  const productSrc = read('../src/pages/ProductPage.js');
+  ok(/bundleOfferForProduct\(p, products, bundles\)/.test(productSrc),
+    'product page previews only offers that include this product');
+  ok(/className="product-bundle-card"/.test(productSrc), 'product page renders the offer rectangle');
+  ok(/<details className="product-bundle-info"/.test(productSrc),
+    'details stay available below the offer');
+  ok(/role="tablist"/.test(productSrc), 'products without an offer keep the original tabs');
+  const cssSource = read('../scripts/lib/css-original.css');
+  const cssBuilt = read('../src/index.css');
+  ok(/\.product-bundle-card \{/.test(cssSource) && /\.product-bundle-card \{/.test(cssBuilt),
+    'bundle card styles come from the generated CSS split');
 
   const cartSrc = read('../src/pages/CartPage.js');
   ok(/Bundle offer/.test(cartSrc), 'cart and checkout disclose the automatic saving');
@@ -402,6 +415,45 @@ console.log('\n[2] pure helpers: validation, deterministic application, rounding
     { key: 'b', product: { id: 2, price: 150, salePrice: 0 }, qty: 1 },
   ], [valid]);
   eq(cartSaving.bundleDiscount, 50, 'cart-shaped lines produce the same offer saving');
+
+  const catalogue = [
+    { id: 1, name: 'Shirt', price: 100, salePrice: 0, images: ['shirt.jpg'] },
+    { id: 2, name: 'Pant', price: 150, salePrice: 0, images: ['pant.jpg'] },
+  ];
+  const pairOffer = { id: 9, name: 'Pair', items: [
+    { productId: 1, qty: 1 }, { productId: 2, qty: 1 },
+  ], bundlePrice: 200, active: true };
+  const shown = client.bundleOfferForProduct(catalogue[0], catalogue, [pairOffer]);
+  eq(shown.saving, 50, 'product card reports the real saving');
+  eq(shown.normalPrice, 250, 'product card shows the regular combined price');
+  eq(shown.bundlePrice, 200, 'product card shows the fixed bundle price');
+  eq(shown.items.map((i) => i.product.name), ['Shirt', 'Pant'],
+    'both miniature items resolve from the live catalogue');
+  eq(client.bundleOfferForProduct(catalogue[0], catalogue, [{ ...pairOffer, bundlePrice: 300 }]), null,
+    'a bundle that is not cheaper is never advertised');
+  eq(client.bundleOfferForProduct(catalogue[0], [catalogue[0]], [pairOffer]), null,
+    'a missing partner product hides the offer');
+  eq(client.bundleOfferForProduct(catalogue[0], catalogue, [{ ...pairOffer,
+    items: [{ productId: 2, qty: 1 }, { productId: 3, qty: 1 }] }]), null,
+    'an unrelated bundle is not shown on this product');
+
+  const saleCatalogue = [
+    { id: 1, name: 'Shirt', price: 100, salePrice: 80, images: ['shirt.jpg'] },
+    { id: 2, name: 'Pant', price: 150, salePrice: 120, images: ['pant.jpg'] },
+  ];
+  const saleShown = client.bundleOfferForProduct(saleCatalogue[0], saleCatalogue,
+    [{ ...pairOffer, bundlePrice: 170 }]);
+  eq(saleShown.normalPrice, 200, 'the product card uses effective sale prices');
+  eq(saleShown.saving, 30, 'the advertised saving matches sale-priced checkout lines');
+  eq(client.bundleOfferForProduct(catalogue[0], catalogue, [{ ...pairOffer, active: false }]), null,
+    'an inactive bundle is never advertised on a product page');
+  eq(client.bundleOfferForProduct(catalogue[0], catalogue, [{ ...pairOffer, endDate: '2000-01-01' }]), null,
+    'an expired bundle is never advertised on a product page');
+  eq(client.bundleOfferForProduct(catalogue[0], catalogue, [{ ...pairOffer, startDate: '2099-01-01' }]), null,
+    'a future bundle is never advertised on a product page');
+  const best = client.bundleOfferForProduct(catalogue[0], catalogue,
+    [pairOffer, { ...pairOffer, id: 10, bundlePrice: 190 }]);
+  eq(best.bundle.id, 10, 'the product card chooses the offer with the largest saving');
 }
 
 // ─── [3] real checkout handler ────────────────────────────────────────────────

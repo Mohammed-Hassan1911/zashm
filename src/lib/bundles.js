@@ -6,6 +6,8 @@
  * pages can show the automatic bundle discount before checkout.
  */
 
+import { effectivePrice } from './pricing.js';
+
 function toNum(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -142,4 +144,47 @@ export function bundleSavingsForCart(cart, bundles) {
     unitPrice: toNum(item?.product ? (item.product.salePrice > 0 && item.product.salePrice < item.product.price ? item.product.salePrice : item.product.price) : item?.unitPrice),
   }));
   return computeBundlePricing(lines, bundles);
+}
+
+/**
+ * Pick one display-only offer for a product page. Every product in the bundle
+ * must resolve in the current catalogue and the offer must actually be cheaper;
+ * otherwise no card is shown. The checkout still recomputes the same saving
+ * from database prices, so this preview never becomes a pricing authority.
+ */
+export function bundleOfferForProduct(product, products, bundles) {
+  if (!product) return null;
+  const catalogue = Array.isArray(products) ? products : [];
+  let best = null;
+  for (const bundle of (Array.isArray(bundles) ? bundles : [])) {
+    const items = normalizeBundleItems(bundle.items);
+    if (items.length < 2 || !items.some((i) => String(i.productId) === String(product.id))) continue;
+    const resolved = items.map((item) => {
+      const match = String(item.productId) === String(product.id)
+        ? product
+        : catalogue.find((candidate) => String(candidate.id) === String(item.productId));
+      if (!match) return null;
+      return { ...item, product: match, unitPrice: effectivePrice(match) };
+    });
+    if (resolved.some((item) => !item)) continue;
+    const priced = computeBundlePricing(
+      resolved.map(({ productId, qty, unitPrice }) => ({ productId, qty, unitPrice })),
+      [bundle]
+    );
+    const application = priced.applications[0];
+    if (!application || !(application.saving > 0)) continue;
+    const offer = {
+      bundle,
+      items: resolved,
+      normalPrice: application.normalPrice,
+      bundlePrice: application.bundlePrice,
+      saving: application.saving,
+      sets: application.sets,
+    };
+    if (!best || offer.saving > best.saving ||
+        (offer.saving === best.saving && Number(bundle.id) < Number(best.bundle.id))) {
+      best = offer;
+    }
+  }
+  return best;
 }
