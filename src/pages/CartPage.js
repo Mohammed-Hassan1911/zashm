@@ -230,9 +230,16 @@ export function CartPage() {
   const issueByKey = new Map(lineIssues.map(i => [i.key, i]));
 
   const changeQty = (item, nextQty) => {
+    const beforeIds = new Set((useStore.getState().cartBundleApplications?.() || []).map((app) => `${app.bundleId}-${app.sets}`));
     const result = updateCartQty(item?.key, nextQty);
     if (result && result.success === false) {
       toast(result.error || 'Maximum available quantity reached.', 'warning');
+      return;
+    }
+    const newApps = (result?.bundleApplications || []).filter((app) => !beforeIds.has(`${app.bundleId}-${app.sets}`));
+    if (newApps.length > 0) {
+      const saving = newApps.reduce((sum, app) => sum + (Number(app.saving) || 0), 0);
+      toast(`🎁 تم تفعيل عرض الحزمة! وفّرت ${saving.toLocaleString('en-US')} جنيه.`, 'success');
     }
   };
 

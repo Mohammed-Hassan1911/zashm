@@ -107,6 +107,12 @@ console.log('\n[1] static contract: storage, routes and the single pricing path'
   ok(/className="product-bundle-card"/.test(productSrc), 'product page renders the offer rectangle');
   ok(/<details className="product-bundle-info"/.test(productSrc),
     'details stay available below the offer');
+  ok(/productRoutePath\(item\.product\)/.test(productSrc),
+    'bundle thumbnails and names are real links to the bundled products');
+  ok(/onClick={\(event\) => openBundleProduct\(event, item\.product\)}/.test(productSrc),
+    'bundle links navigate inside the SPA');
+  ok(/setSelectedProduct\(\{ \.\.\.bundledProduct, _ts: Date\.now\(\) \}\)/.test(productSrc),
+    'a bundle link selects the exact product that was clicked');
   ok(/role="tablist"/.test(productSrc), 'products without an offer keep the original tabs');
   const cssSource = read('../scripts/lib/css-original.css');
   const cssBuilt = read('../src/index.css');
@@ -436,6 +442,9 @@ console.log('\n[2] pure helpers: validation, deterministic application, rounding
   eq(client.bundleOfferForProduct(catalogue[0], catalogue, [{ ...pairOffer,
     items: [{ productId: 2, qty: 1 }, { productId: 3, qty: 1 }] }]), null,
     'an unrelated bundle is not shown on this product');
+  const withThirdProduct = [...catalogue, { id: 3, name: 'Scarf', price: 80, salePrice: 0, images: ['scarf.jpg'] }];
+  eq(client.bundleOfferForProduct(withThirdProduct[2], withThirdProduct, [pairOffer]), null,
+    'a product outside the bundle never shows the offer');
 
   const saleCatalogue = [
     { id: 1, name: 'Shirt', price: 100, salePrice: 80, images: ['shirt.jpg'] },

@@ -13,6 +13,7 @@ import { toast } from '../components/ui/BackToTop';
 import { setPageMeta, setProductJsonLd, clearProductJsonLd, clearCanonical } from '../lib/seo';
 import { getFocusableElements, focusFirstElement, trapTabKey, redirectOutsideFocus } from '../lib/focus-trap';
 import { discountPercent, effectivePrice, hasInvalidVariantConfig, hasVariantStock, regularPrice, sellableStockFor } from '../lib/pricing';
+import { productRoutePath } from '../lib/product-url.mjs';
 import { bundleOfferForProduct } from '../lib/bundles';
 import { FREE_SHIPPING_THRESHOLD } from '../lib/egyptCities';
 import { GARMENT, garmentKind } from '../lib/fit';
@@ -55,7 +56,7 @@ function ColorName({ color, className = '' }) {
 }
 
 export default function ProductPage() {
-  const { selectedProduct, addToCart, toggleWishlist, wishlist, products, bundles, productsLoading, productsLoadStatus, setPage, addRecentlyViewed, cartSubtotal } = useStore();
+  const { selectedProduct, addToCart, toggleWishlist, wishlist, products, bundles, productsLoading, productsLoadStatus, setPage, setSelectedProduct, addRecentlyViewed, cartSubtotal } = useStore();
   const productId = resolveRoute().productId;
   const p = (products || []).find(product => String(product.id) === String(productId)) ||
     (productId == null ? selectedProduct : null);
@@ -343,6 +344,16 @@ export default function ProductPage() {
   // client only previews: checkout recomputes from database prices, so this
   // card never becomes a pricing authority.
   const productBundleOffer = bundleOfferForProduct(p, products, bundles);
+  const openBundleProduct = (event, bundledProduct) => {
+    // Let the browser handle new tabs and modified clicks; plain taps stay in
+    // the SPA so the shopper never loses the catalogue context.
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (!bundledProduct?.id) return;
+    setSelectedProduct({ ...bundledProduct, _ts: Date.now() });
+    addRecentlyViewed(bundledProduct.id);
+    setPage('product');
+  };
 
   // المخزون القابل للبيع هو التوليفة المعرّفة فقط — src/lib/pricing.js هو المرجع
   // الواحد للواجهة والخادم: مفتاح متبقٍّ من لون محذوف لا يُباع، ووجود
@@ -371,6 +382,7 @@ export default function ProductPage() {
       return;
     }
 
+    const bundleBefore = (useStore.getState().cartBundleApplications?.() || []);
     const result = addToCart(p, needsVariant ? selSize : '', needsVariant ? selColor : '', qty);
     
     if (result && result.success) {
@@ -380,7 +392,15 @@ export default function ProductPage() {
       const shippingNote = remaining === 0
         ? ' Free shipping unlocked.'
         : ` ${remaining.toLocaleString('en-US')} EGP away from free shipping.`;
-      showToast(`${p.name ?? 'Product'} added to your bag!${shippingNote}`, 'success');
+      const afterApps = result.bundleApplications || [];
+      const beforeIds = new Set(bundleBefore.map((app) => `${app.bundleId}-${app.sets}`));
+      const newApps = afterApps.filter((app) => !beforeIds.has(`${app.bundleId}-${app.sets}`));
+      if (newApps.length > 0) {
+        const saving = newApps.reduce((sum, app) => sum + (Number(app.saving) || 0), 0);
+        showToast(`${p.name ?? 'Product'} added to your bag! 🎁 Bundle offer applied — you saved ${saving.toLocaleString('en-US')} EGP.${shippingNote}`, 'success');
+      } else {
+        showToast(`${p.name ?? 'Product'} added to your bag!${shippingNote}`, 'success');
+      }
     } else {
       setStockModal({ open: true, message: result?.error || 'Requested quantity is not available.' });
     }
@@ -733,9 +753,14 @@ export default function ProductPage() {
             <div className="product-detail-block" style={{ '--pp-i': 7, borderTop: '1px solid var(--border)', paddingTop: 24 }}>
               {productBundleOffer ? (
                 <>
-                  <section className="product-bundle-card" aria-label="Bundle offer">
+                  <section className="product-bundle-card" aria-labelledby="product-bundle-title">
                     <div className="product-bundle-card-head">
-                      <span className="product-bundle-kicker">{'Bundle offer · عرض الحزمة'}</span>
+                      <div className="product-bundle-heading">
+                        <span className="product-bundle-kicker">{'Curated set · اخترنا معًا'}</span>
+                        <h3 id="product-bundle-title">
+                          {'Bundle offer '}<span>{'عرض الحزمة'}</span>
+                        </h3>
+                      </div>
                       <span className="product-bundle-save">{`Save ${productBundleOffer.saving.toLocaleString('en-US')} EGP`}</span>
                     </div>
                     <div className="product-bundle-card-body">
@@ -743,7 +768,12 @@ export default function ProductPage() {
                         {productBundleOffer.items.map((item, index) => (
                           <React.Fragment key={`${item.productId}-${index}`}>
                             {index > 0 && <span className="product-bundle-plus" aria-hidden="true">+</span>}
-                            <div className="product-bundle-item">
+                            <a
+                              className="product-bundle-item"
+                              href={productRoutePath(item.product)}
+                              onClick={(event) => openBundleProduct(event, item.product)}
+                              aria-label={`عرض ${item.product.name || 'منتج'} · View ${item.product.name || 'product'}`}
+                            >
                               <span className="product-bundle-item-thumb">
                                 <SafeImage
                                   src={(item.product.images || [])[0] || item.product.image || FALLBACK_IMG}
@@ -755,21 +785,25 @@ export default function ProductPage() {
                                 />
                                 {item.qty > 1 && <span className="product-bundle-item-qty">{`×${item.qty}`}</span>}
                               </span>
-                              <span className="product-bundle-item-name">{item.product.name || 'Product'}</span>
-                            </div>
+                              <span className="product-bundle-item-copy">
+                                <span className="product-bundle-item-name">{item.product.name || 'Product'}</span>
+                                <span className="product-bundle-item-price">{`${item.unitPrice.toLocaleString('en-US')} EGP`}</span>
+                              </span>
+                              <ChevronRight className="product-bundle-item-arrow" size={15} aria-hidden="true" />
+                            </a>
                           </React.Fragment>
                         ))}
                       </div>
                       <div className="product-bundle-pricing">
                         <span className="product-bundle-old">{'Instead of '}<s>{`${productBundleOffer.normalPrice.toLocaleString('en-US')} EGP`}</s></span>
                         <strong className="product-bundle-price">{`${productBundleOffer.bundlePrice.toLocaleString('en-US')} EGP`}</strong>
-                        <span className="product-bundle-note">{'Buy them together — the saving is applied automatically in your bag.'}</span>
+                        <span className="product-bundle-note">{'أضف القطعتين إلى الحقيبة — الخصم يُطبّق تلقائيًا. Add both to your bag — the saving is applied automatically.'}</span>
                       </div>
                     </div>
                   </section>
                   <details className="product-bundle-info">
                     <summary>
-                      {'Product details'}
+                      {'Product details · تفاصيل المنتج'}
                       <ChevronDown size={14} aria-hidden="true" />
                     </summary>
                     <div className="product-bundle-info-body">

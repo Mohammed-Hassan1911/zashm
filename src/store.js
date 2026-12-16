@@ -652,10 +652,14 @@ export const useStore = create((set, get) => ({
       return { cart: saved };
     });
 
+    const afterCart = get().cart || [];
+    const afterPricing = bundleSavingsForCart(afterCart, get().bundles || []);
+    const afterApps = afterPricing.applications || [];
+
     if (typeof trackEvent === 'function') {
       trackEvent('add_to_cart', { productId: product.id, qty });
     }
-    return { success: true };
+    return { success: true, bundleApplications: afterApps };
   },
 
   removeFromCart: (key) => set(s => { const cart = (s.cart || []).filter(i => i.key !== key); const saved = get()._saveCart(cart); return { cart: saved }; }),
@@ -688,10 +692,23 @@ export const useStore = create((set, get) => ({
       }
     }
 
+    const bundleBefore = bundleSavingsForCart(cart || [], get().bundles || []).applications || [];
     const newCart = cart.map(item => item.key === key ? { ...item, qty: newQty } : item);
     const saved = get()._saveCart(newCart);
     set({ cart: saved });
-    return { success: true };
+
+    const afterPricing = bundleSavingsForCart(saved || [], get().bundles || []);
+    const afterApps = afterPricing.applications || [];
+    const beforeIds = new Set(bundleBefore.map((app) => `${app.bundleId}-${app.sets}`));
+    const newApps = afterApps.filter((app) => !beforeIds.has(`${app.bundleId}-${app.sets}`));
+    if (newApps.length > 0) {
+      const saving = Number(newApps[0].saving) || 0;
+      toast(`🎁 تم تفعيل عرض الحزمة! وفّرت ${saving.toLocaleString('en-US')} جنيه.`, 'success');
+    } else if ((afterPricing.bundleDiscount || 0) > 0 && bundleBefore.length === 0) {
+      toast('🎁 تم تفعيل عرض الحزمة في حقيبتك.', 'success');
+    }
+
+    return { success: true, bundleApplications: afterApps };
   },
 
   // ─── PROACTIVE BAG CHECK (never mutates the cart) ────────────────────────────
