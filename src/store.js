@@ -93,6 +93,15 @@ function sanitizeOrderItem(item, products = []) {
     unitPrice: unitPrice ?? 0,
     price: item?.price ?? (unitPrice ?? 0) * qty,
     image: item?.image ?? (product?.images || [])[0] ?? '',
+    // Bundle saving is persisted on the stored order line (api/orders.js) and
+    // must survive sanitization so the confirmation/invoice, tracking, and admin
+    // views can show it after refresh/reload.
+    bundleDiscount: Number(item?.bundleDiscount) || 0,
+    bundleNames: Array.isArray(item?.bundleNames)
+      ? item.bundleNames.slice(0, 5)
+        .map((n) => String(n == null ? '' : n).replace(/\s+/g, ' ').trim().slice(0, 60))
+        .filter(Boolean)
+      : [],
   };
 }
 
