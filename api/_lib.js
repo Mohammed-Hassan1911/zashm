@@ -2231,6 +2231,35 @@ function orderItemLines(items, limit = ORDER_ITEM_MAX) {
 }
 
 /**
+ * Bundle benefit persisted on an order. `discount` is coupon-only because the
+ * atomic RPC revalidates it against the locked coupon row, so every
+ * customer-facing view must derive the bundle saving from the stored line
+ * metadata instead of reading live catalogue prices.
+ */
+function orderBundleSummary(order = {}) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  let saving = 0;
+  const names = [];
+  for (const item of items) {
+    const value = Number(item && item.bundleDiscount);
+    if (Number.isFinite(value) && value > 0) saving = money(saving + value);
+    const rawNames = item && item.bundleNames;
+    if (Array.isArray(rawNames)) {
+      for (const raw of rawNames) {
+        const name = safeLineText(raw, 60);
+        if (name && !names.includes(name)) names.push(name);
+      }
+    }
+  }
+  const subtotal = Number(order.subtotal);
+  return {
+    saving,
+    names,
+    originalSubtotal: money((Number.isFinite(subtotal) ? subtotal : 0) + saving),
+  };
+}
+
+/**
  * Customer confirmation message — the exact text the owner sends on WhatsApp.
  *
  * Sources, in order: the order row, then `tracking_url`/`trackingUrl`, then the
@@ -2251,6 +2280,7 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
   const addressText = safeLineText(order.address, 220);
   const notesText = safeLineText(order.notes, 260);
   const discountCodeText = safeLineText(order.discountCode, 30);
+  const bundleSummary = orderBundleSummary(order);
   const subtotal = Number.isFinite(Number(order.subtotal)) ? Number(order.subtotal) : 0;
   const discount = Number.isFinite(Number(order.discount)) ? Number(order.discount) : 0;
   const total = Number.isFinite(Number(order.total)) ? Number(order.total) : 0;
@@ -2292,6 +2322,11 @@ function buildOrderTelegramMessage(order = {}, trackingUrl, options = {}) {
   lines.push('');
 
   lines.push('💰 ملخص الحساب');
+  if (bundleSummary.saving > 0) {
+    lines.push(`• المجموع قبل خصم الباندل: ${moneyEGP(bundleSummary.originalSubtotal)}${clientLabel}`);
+    const offer = bundleSummary.names.length ? ` (${bundleSummary.names.join(' + ')})` : '';
+    lines.push(`• خصم الباندل${offer}: − ${moneyEGP(bundleSummary.saving)}${clientLabel}`);
+  }
   lines.push(`• المجموع الفرعي: ${moneyEGP(subtotal)}${clientLabel}`);
   // Free shipping is a benefit the customer earned, so the summary names it
   // instead of silently dropping the row. The threshold (subtotal >= 2,500)
@@ -3215,6 +3250,7 @@ module.exports = {
   maskOrderForLimitedAccess,
   sendTelegramNotification,
   buildOrderTelegramMessage,
+  orderBundleSummary,
   buildWhatsAppPrefillMessage,
   buildOrderStatusMessage,
   buildOrderFeedbackMessage,

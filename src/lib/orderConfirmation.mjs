@@ -41,6 +41,15 @@ function normalizeConfirmation(order) {
       color: typeof item?.color === 'string' ? item.color : '',
       qty: toAmount(item?.qty),
       price: toAmount(item?.price),
+      // The invoice rebuilds the bundle benefit from stored line metadata.
+      // Dropping these on a refresh would silently hide a saving the customer
+      // was already shown at checkout.
+      bundleDiscount: toAmount(item?.bundleDiscount),
+      bundleNames: Array.isArray(item?.bundleNames)
+        ? item.bundleNames.slice(0, 5)
+          .map((name) => String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, 60))
+          .filter(Boolean)
+        : [],
     })),
   };
 }

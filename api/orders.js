@@ -479,6 +479,7 @@ async function placeOrder(req, res) {
             redeemable
           );
           bundleApplications = Array.isArray(priced.applications) ? priced.applications : [];
+          const bundleNamesById = new Map(bundleApplications.map((a) => [a.bundleId, a.name]));
           if (priced.lineAdjustments instanceof Map) {
             for (let i = 0; i < orderItems.length; i += 1) {
               const adj = priced.lineAdjustments.get(i);
@@ -488,6 +489,13 @@ async function placeOrder(req, res) {
                   price: adj.lineTotal,
                   unitPrice: adj.unitPrice,
                   bundleIds: Array.isArray(adj.bundleIds) ? adj.bundleIds : [],
+                  // Persist the benefit on the line: `discount` stays coupon-only
+                  // for the atomic RPC, so notifications, receipts and the admin
+                  // trace derive the bundle saving from the stored order itself.
+                  bundleDiscount: Number.isFinite(Number(adj.bundleDiscount)) ? Number(adj.bundleDiscount) : 0,
+                  bundleNames: [...new Set((Array.isArray(adj.bundleIds) ? adj.bundleIds : [])
+                    .map((id) => bundleNamesById.get(id))
+                    .filter(Boolean))],
                 };
               }
             }

@@ -340,6 +340,27 @@ try {
     ok(fresh.includes('💳 الدفع قبل التجهيز'), 'a just-placed order without a status still asks');
   });
 
+  await section('[2f] a bundle saving is named in the Telegram summary', async () => {
+    const bundled = {
+      ...ORDER,
+      discount: 0,
+      discountCode: null,
+      subtotal: 1650,
+      total: 1715,
+      items: [
+        { ...ORDER.items[0], price: 1150, bundleDiscount: 150, bundleNames: ['Pair offer'] },
+        ORDER.items[1],
+      ],
+    };
+    const message = buildOrderTelegramMessage(bundled, TRACKING_URL);
+    ok(message.includes('• المجموع قبل خصم الباندل: 1,800 EGP'), 'the pre-bundle subtotal is shown');
+    ok(message.includes('• خصم الباندل (Pair offer): − 150 EGP'), 'the named saving is shown');
+    ok(message.includes('• المجموع الفرعي: 1,650 EGP'), 'the stored net subtotal stays authoritative');
+    ok((message.match(/• الإجمالي:/g) || []).length === 1, 'the saving is not double-counted');
+    ok(!EXPECTED_CUSTOMER_MESSAGE.includes('خصم الباندل'), 'orders without a bundle keep the exact legacy text');
+    eq(lib.orderBundleSummary(bundled).saving, 150, 'the shared helper reads the saved line metadata');
+  });
+
   await section('[3] Telegram receives plain text plus an inline keyboard', async () => {
     capture();
     process.env.TELEGRAM_BOT_TOKEN = TELEGRAM_TOKEN;

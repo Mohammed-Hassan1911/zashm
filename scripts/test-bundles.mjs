@@ -138,11 +138,36 @@ console.log('\n[1] static contract: storage, routes and the single pricing path'
     'small screens stack bundle items cleanly without large empty gaps');
   ok(/\{index > 0 && <span className="product-bundle-plus" aria-hidden="true">\+<\/span>\}/.test(productSrc),
     'a plus separates consecutive bundle products');
-  ok(/\.product-bundle-plus \{ display: flex; align-items: center; justify-content: center;[^}]*font-size: 18px;[^}]*margin: -9px 0;/.test(cssSource) &&
+  ok(/\.product-bundle-plus \{ display: flex; align-items: center; justify-content: center;[^}]*font-size: 20px;[^}]*margin: -10px 0;/.test(cssSource) &&
     !/\.product-bundle-plus \{ display: none;/.test(cssSource),
     'the mobile plus is larger and fills the gap between stacked tiles without adding a row');
   ok(/@media \(min-width: 769px\) and \(max-width: 1180px\) \{[\s\S]*?\.product-bundle-card-body \{ flex-direction: column;/.test(cssSource),
     'tablet widths stack the offer instead of crushing the bundle tiles');
+
+  // The saved order is the only source for the benefit after checkout: the
+  // coupon-only `discount` column must not be widened to carry bundle money.
+  ok(/bundleDiscount: Number\.isFinite\(Number\(adj\.bundleDiscount\)\)/.test(orderSrc) &&
+    /bundleNames: \[\.\.\.new Set/.test(orderSrc),
+    'checkout persists the bundle saving and name on the stored lines');
+  ok(/function orderBundleSummary\(/.test(libSrc) &&
+    /خصم الباندل/.test(libSrc),
+    'the Telegram builder derives the bundle saving from the stored order');
+  const clientBundleSrc = read('../src/lib/bundles.js');
+  ok(/export function orderBundleSummary\(/.test(clientBundleSrc),
+    'storefront reads the persisted bundle saving through one shared helper');
+  const invoicePageSrc = read('../src/pages/CartPage.js');
+  const trackPageSrc = read('../src/pages/TrackOrder.js');
+  const adminDetailSrc = read('../src/pages/AdminApp.js');
+  const confirmationSrc = read('../src/lib/orderConfirmation.mjs');
+  ok(/bundleDiscount: toAmount\(item\?\.bundleDiscount\)/.test(confirmationSrc) &&
+    /bundleNames: Array\.isArray\(item\?\.bundleNames\)/.test(confirmationSrc),
+    'the session confirmation keeps bundle metadata across a reload');
+  ok(/orderBundleSummary\(success\)/.test(invoicePageSrc) && /Bundle saving/.test(invoicePageSrc),
+    'the post-order invoice names the bundle saving');
+  ok(/orderBundleSummary\(currentOrder\)/.test(trackPageSrc) && /Bundle saving/.test(trackPageSrc),
+    'the customer tracking trace names the bundle saving');
+  ok(/orderBundleSummary\(selected\)/.test(adminDetailSrc) && /Bundle saving/.test(adminDetailSrc),
+    'the admin order detail names the bundle saving');
 
   const cartSrc = read('../src/pages/CartPage.js');
   ok(/Bundle offer/.test(cartSrc), 'cart and checkout disclose the automatic saving');
@@ -513,6 +538,13 @@ console.log('\n[3] checkout: bundle savings are folded into subtotal, coupon sta
   eq(order.items[1].unitPrice, 120, 'saving is prorated onto the second line');
   eq(Array.isArray(order.items[0].bundleIds) && order.items[0].bundleIds.length === 1, true,
     'applied bundle is recorded on the line');
+  eq(order.items.reduce((s, i) => s + (Number(i.bundleDiscount) || 0), 0), 50,
+    'the 50 EGP bundle saving is persisted on the stored lines');
+  eq(order.items[0].bundleNames, ['Pair offer'], 'the applied offer name is persisted on the line');
+  const summary = lib.orderBundleSummary(order);
+  eq(summary.saving, 50, 'the shared helper reads the saving from the stored order');
+  eq(summary.originalSubtotal, 250, 'the original subtotal is reconstructed from stored line metadata');
+  eq(summary.names, ['Pair offer'], 'the offer name is available to receipts and traces');
 }
 
 console.log('\n[4] coupon + bundle: one stack, no double count');

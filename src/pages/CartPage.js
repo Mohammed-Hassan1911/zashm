@@ -12,6 +12,7 @@ import { filterGovernorates, getShippingCost, toCanonicalGovernorate, FREE_SHIPP
 import { clearCheckoutIdempotencyKey, getCheckoutIdempotencyKey } from '../lib/orderIdempotency.mjs';
 import { buildCheckoutErrorNotice, focusCheckoutField } from '../lib/checkoutErrors.mjs';
 import { effectivePrice } from '../lib/pricing';
+import { orderBundleSummary } from '../lib/bundles';
 import { clearOrderConfirmation, readOrderConfirmation, saveOrderConfirmation } from '../lib/orderConfirmation.mjs';
 import { itemVariationLabel } from '../lib/cart-variant';
 import { safeSameOriginPath } from '../lib/safe-url.mjs';
@@ -831,6 +832,7 @@ export function CheckoutPage() {
     })();
     const invoiceItems = Array.isArray(success.items) ? success.items : [];
     const invoiceCount = invoiceItems.reduce((n, item) => n + (Number(item.qty) || 0), 0);
+    const bundleSummary = orderBundleSummary(success);
 
     const copyOrderId = async () => {
       try {
@@ -1043,6 +1045,18 @@ export function CheckoutPage() {
             </ul>
 
             <div className="order-invoice-totals">
+              {bundleSummary.saving > 0 && (
+                <>
+                  <div>
+                    <span>{'Subtotal before bundle'}</span>
+                    <span>{bundleSummary.originalSubtotal.toLocaleString()} EGP</span>
+                  </div>
+                  <div className="is-credit">
+                    <span>{`Bundle saving${bundleSummary.names.length ? ` (${bundleSummary.names.join(' + ')})` : ''}`}</span>
+                    <span>− {bundleSummary.saving.toLocaleString()} EGP</span>
+                  </div>
+                </>
+              )}
               <div>
                 <span>{'Subtotal'}</span>
                 <span>{Number(success.subtotal || 0).toLocaleString()} EGP</span>

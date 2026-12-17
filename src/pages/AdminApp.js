@@ -16,6 +16,7 @@ import { paginate, sanitizeInput, validateProductForm, setPageMeta } from '../li
 import { getColorSwatch } from '../lib/productColors.mjs';
 import { EGYPT_GOVERNORATES } from '../lib/egyptCities';
 import { effectivePrice, hasInvalidVariantConfig, orphanedVariantStock, declaredVariantStockTotal, uniqueDeclaredOptions, isSellableVariant } from '../lib/pricing';
+import { orderBundleSummary } from '../lib/bundles';
 import { sanitizeSizeRanges, sizeRangeProblems } from '../lib/fit';
 import {
   computeSalesOverview,
@@ -1142,6 +1143,7 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
   const copyTimerRef = useRef(null);
   const historyDialog = useAdminDialog({ open: showHistoryModal, onClose: () => setShowHistoryModal(false) });
   const detailsDialog = useAdminDialog({ open: Boolean(selected), onClose: () => setSelected(null) });
+  const selectedBundleSummary = selected ? orderBundleSummary(selected) : null;
   useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
   // `expectedStatus` is the status the admin saw when they opened the dialog.
   // It is captured here — NOT re-read from the store at confirmation time —
@@ -1693,6 +1695,20 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                 </div>
 
                 <div style={{ background:'var(--bg3)', borderRadius:6, padding:14 }}>
+                  {selectedBundleSummary?.saving > 0 && (
+                    <>
+                      <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
+                        <span style={{ color:'var(--text3)', fontSize:12 }}>Subtotal before bundle</span>
+                        <span style={{ fontSize:12 }}>{selectedBundleSummary.originalSubtotal.toLocaleString()} EGP</span>
+                      </div>
+                      <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
+                        <span style={{ color:'var(--gold)', fontSize:12 }}>
+                          {`Bundle saving${selectedBundleSummary.names.length ? ` (${selectedBundleSummary.names.join(' + ')})` : ''}`}
+                        </span>
+                        <span style={{ color:'var(--gold)', fontSize:12 }}>−{selectedBundleSummary.saving.toLocaleString()} EGP</span>
+                      </div>
+                    </>
+                  )}
                   <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
                     <span style={{ color:'var(--text3)', fontSize:12 }}>Subtotal</span>
                     <span style={{ fontSize:12 }}>{selected.subtotal?.toLocaleString()} EGP</span>

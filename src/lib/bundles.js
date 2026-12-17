@@ -188,3 +188,31 @@ export function bundleOfferForProduct(product, products, bundles) {
   }
   return best;
 }
+
+/**
+ * Read the bundle benefit stored on a placed order. The saved `subtotal` is
+ * already bundle-adjusted and `discount` is coupon-only, so receipts and the
+ * admin trace reconstruct the original amount from the per-line metadata that
+ * api/orders.js persists — never from live catalogue prices.
+ */
+export function orderBundleSummary(order) {
+  const items = Array.isArray(order && order.items) ? order.items : [];
+  let saving = 0;
+  const names = [];
+  for (const item of items) {
+    const value = toNum(item && item.bundleDiscount);
+    if (value > 0) saving = Math.round((saving + value) * 100) / 100;
+    if (Array.isArray(item && item.bundleNames)) {
+      for (const raw of item.bundleNames) {
+        const name = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (name && !names.includes(name)) names.push(name);
+      }
+    }
+  }
+  const subtotal = toNum(order && order.subtotal);
+  return {
+    saving,
+    names,
+    originalSubtotal: Math.round((subtotal + saving) * 100) / 100,
+  };
+}

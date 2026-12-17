@@ -5,6 +5,7 @@ import { isOutageError } from '../lib/resilience';
 import { readTrackCredential, saveTrackCredential } from '../lib/trackCredential.mjs';
 import { Search, Package, MapPin, Calendar, ArrowRight } from 'lucide-react';
 import SafeImage from '../components/ui/SafeImage';
+import { orderBundleSummary } from '../lib/bundles';
 
 // Mirrors the admin status timeline in AdminApp.js: customers and staff must
 // see the same checkmark colours for every step of the same order.
@@ -144,6 +145,7 @@ export default function TrackOrder() {
   // as a named benefit instead of hiding the row.
   const hasShippingTotals = Boolean(currentOrder && currentOrder.city && Number(currentOrder.subtotal) > 0);
   const freeShipping = hasShippingTotals && shippingAmount === 0;
+  const bundleSummary = orderBundleSummary(currentOrder);
 
   // Re-runs the exact same tokenised lookup; the effect already holds the id
   // and credential in state, so no new URL or storage write is needed.
@@ -371,6 +373,12 @@ export default function TrackOrder() {
 
             {/* تفاصيل الحسابات النهائية */}
             <div className="track-totals">
+              {bundleSummary.saving > 0 && (
+                <div className="track-total-row track-discount">
+                  <span>{`Bundle saving${bundleSummary.names.length ? ` (${bundleSummary.names.join(' + ')})` : ''}`}</span>
+                  <span>−{bundleSummary.saving.toLocaleString()} EGP</span>
+                </div>
+              )}
               {Number(currentOrder.subtotal) > 0 && (
                 <div className="track-total-row">
                   <span>Subtotal</span>
