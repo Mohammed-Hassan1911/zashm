@@ -1703,7 +1703,7 @@ function OrdersPanel({ canEdit, preOpenOrderId, onOrderOpened }) {
                       </div>
                       <div style={{ display:'flex', justifyContent:'space-between', marginBottom:6 }}>
                         <span style={{ color:'var(--gold)', fontSize:12 }}>
-                          {`Bundle saving${selectedBundleSummary.names.length ? ` (${selectedBundleSummary.names.join(' + ')})` : ''}`}
+                          {`Bundle discount${selectedBundleSummary.names.length ? ` (${selectedBundleSummary.names.join(' + ')})` : ''}`}
                         </span>
                         <span style={{ color:'var(--gold)', fontSize:12 }}>−{selectedBundleSummary.saving.toLocaleString()} EGP</span>
                       </div>

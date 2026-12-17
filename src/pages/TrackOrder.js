@@ -375,7 +375,7 @@ export default function TrackOrder() {
             <div className="track-totals">
               {bundleSummary.saving > 0 && (
                 <div className="track-total-row track-discount">
-                  <span>{`Bundle saving${bundleSummary.names.length ? ` (${bundleSummary.names.join(' + ')})` : ''}`}</span>
+                  <span>{`Bundle discount${bundleSummary.names.length ? ` (${bundleSummary.names.join(' + ')})` : ''}`}</span>
                   <span>−{bundleSummary.saving.toLocaleString()} EGP</span>
                 </div>
               )}

@@ -162,11 +162,11 @@ console.log('\n[1] static contract: storage, routes and the single pricing path'
   ok(/bundleDiscount: toAmount\(item\?\.bundleDiscount\)/.test(confirmationSrc) &&
     /bundleNames: Array\.isArray\(item\?\.bundleNames\)/.test(confirmationSrc),
     'the session confirmation keeps bundle metadata across a reload');
-  ok(/orderBundleSummary\(success\)/.test(invoicePageSrc) && /Bundle saving/.test(invoicePageSrc),
+  ok(/orderBundleSummary\(success\)/.test(invoicePageSrc) && /Bundle discount/.test(invoicePageSrc),
     'the post-order invoice names the bundle saving');
-  ok(/orderBundleSummary\(currentOrder\)/.test(trackPageSrc) && /Bundle saving/.test(trackPageSrc),
+  ok(/orderBundleSummary\(currentOrder\)/.test(trackPageSrc) && /Bundle discount/.test(trackPageSrc),
     'the customer tracking trace names the bundle saving');
-  ok(/orderBundleSummary\(selected\)/.test(adminDetailSrc) && /Bundle saving/.test(adminDetailSrc),
+  ok(/orderBundleSummary\(selected\)/.test(adminDetailSrc) && /Bundle discount/.test(adminDetailSrc),
     'the admin order detail names the bundle saving');
 
   const cartSrc = read('../src/pages/CartPage.js');
