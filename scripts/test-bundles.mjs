@@ -133,8 +133,14 @@ console.log('\n[1] static contract: storage, routes and the single pricing path'
     'the bundle shine is one transform-only sweep');
   ok(/prefers-reduced-motion[\s\S]*?\.product-bundle-card::before \{ display: none;/.test(cssSource),
     'bundle motion is disabled for reduced-motion visitors');
-  ok(/@media \(max-width: 768px\) \{[\s\S]*?\.product-bundle-item \{ flex: 1 1 130px; min-height: 62px; \}/.test(cssSource),
-    'small screens get a slightly shorter bundle tile without shrinking the price copy');
+  ok(/@media \(max-width: 768px\) \{[\s\S]*?\.product-bundle-items \{ display: flex; flex-direction: column; align-items: stretch;/.test(cssSource) &&
+    /\.product-bundle-item \{ flex: 0 0 auto; width: 100%; min-height: 54px;/.test(cssSource),
+    'small screens stack bundle items cleanly without large empty gaps');
+  ok(/\{index > 0 && <span className="product-bundle-plus" aria-hidden="true">\+<\/span>\}/.test(productSrc),
+    'a plus separates consecutive bundle products');
+  ok(/\.product-bundle-plus \{ display: flex; align-items: center; justify-content: center;[^}]*font-size: 18px;[^}]*margin: -9px 0;/.test(cssSource) &&
+    !/\.product-bundle-plus \{ display: none;/.test(cssSource),
+    'the mobile plus is larger and fills the gap between stacked tiles without adding a row');
   ok(/@media \(min-width: 769px\) and \(max-width: 1180px\) \{[\s\S]*?\.product-bundle-card-body \{ flex-direction: column;/.test(cssSource),
     'tablet widths stack the offer instead of crushing the bundle tiles');
 

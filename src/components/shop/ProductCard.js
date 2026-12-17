@@ -142,16 +142,13 @@ export default function ProductCard({ product, index = 0, priority = false }) {
           in its own reserved row above the photo. */}
       <div
         className="product-card-labels product-card-labels-above"
-        aria-label={(product?.label || isSoldOut) ? 'Product label and status' : undefined}
-        aria-hidden={!product?.label && !isSoldOut ? 'true' : undefined}
+        aria-label={product?.label ? 'Product label' : undefined}
+        aria-hidden={!product?.label ? 'true' : undefined}
       >
         {product?.label && (
           <span className={`label-badge ${LABEL_CLASS[product.label] || ''}`}>
             {product.label}
           </span>
-        )}
-        {isSoldOut && (
-          <span className="product-card-sold-out">Sold Out</span>
         )}
       </div>
 
@@ -169,6 +166,11 @@ export default function ProductCard({ product, index = 0, priority = false }) {
         onMouseEnter={handleImageEnter}
         onMouseLeave={() => setHovered(false)}
       >
+        {isSoldOut && (
+          <span className="product-card-sold-overlay">
+            <span className="product-card-sold-out">Sold Out</span>
+          </span>
+        )}
         <img
           src={primary.src}
           srcSet={primary.srcSet || undefined}

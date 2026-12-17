@@ -1910,6 +1910,35 @@ try {
   try { await rm(envDir, { recursive: true, force: true }); } catch {}
 }
 
+console.log('\n[15] sold-out label sits on the outside card photo');
+{
+  const card = read('src/components/shop/ProductCard.js');
+  const labelsStart = card.indexOf('className="product-card-labels product-card-labels-above"');
+  const labelsSrc = card.slice(labelsStart, card.indexOf('PRODUCT IMAGE', labelsStart));
+  const css = readCss();
+  const soldStart = css.indexOf('.product-card-sold-overlay');
+  const soldCss = css.slice(soldStart, css.indexOf('Footer wordmark', soldStart));
+
+  await step('the small pill is removed from the label row above the photo', () => {
+    assert.ok(labelsStart >= 0, 'the outside card still has its own label row');
+    assert.ok(!/isSoldOut|product-card-sold-out/.test(labelsSrc), 'the label row no longer shrinks the status');
+  });
+  await step('the sold-out plate is centred inside the image frame', () => {
+    assert.ok(/className="product-card-image"[\s\S]{0,900}?\{isSoldOut && \(\s*<span className="product-card-sold-overlay">\s*<span className="product-card-sold-out">Sold Out<\/span>/.test(card),
+      'the visible phrase lives over the photo');
+    assert.ok(/\.product-card-sold-overlay \{[^}]*position: absolute;[^}]*inset: 0;[^}]*align-items: center;[^}]*justify-content: center;/.test(soldCss),
+      'the veil covers the image and centres its plate');
+  });
+  await step('the sold-out phrase is legible on a phone', () => {
+    assert.ok(/\.product-card-sold-out \{[^}]*color: var\(--red-light\);[^}]*font-size: 13px;[^}]*letter-spacing: 2px;/.test(soldCss),
+      'the plate uses clear red type');
+    assert.ok(!/\.product-card-sold-out \{ font-size: 6\.5px/.test(css),
+      'the old 6.5px mobile pill is gone');
+    assert.ok(/\.product-card-sold-out \{ font-size: 11px; letter-spacing: 1\.5px; padding: 7px 10px; \}/.test(css),
+      'small screens keep a readable plate');
+  });
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) {
   for (const f of failures) console.log('  - ' + f);
