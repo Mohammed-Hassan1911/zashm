@@ -2065,3 +2065,13 @@ harder gameplay; then commit, push and deploy.
 - Gates: `npm test` → 16 SQL suites actually ran, 0 skipped / 0 failed;
   `npm run build` and deployable `build-production` → `READY TO DEPLOY`;
   `gate:production` → `READY`; `wrangler deploy --dry-run` clean.
+
+Released 2026-12-25: commit `787b274` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `cb3f0f70-ffab-46dd-b491-b0fcaf967c1e` (100%). Live
+`index-D2dynz-0.js`, `ProductPage-71FLoZwb.js` and `AdminApp-B58nHVoU.js` are
+sha256-identical to `build-production`; live smoke 116/0;
+`X-Robots-Tag: noindex, nofollow, noarchive` preserved; `/api/game` OPTIONS 204;
+`/api/admin/game-coupons` unauth 401; live browser check 12/0 (Start-only lock,
+3‑2‑1 countdown, −2s mismatch penalty, win banner, no exceptions). Rollback
+target for this version is `ab937772-4591-4b9e-9963-11d28d87850c`:
+`npx wrangler rollback ab937772-4591-4b9e-9963-11d28d87850c --config wrangler.production.toml`.
