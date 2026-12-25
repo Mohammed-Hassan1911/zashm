@@ -2123,3 +2123,13 @@ commit/push/deploy.
 - Gates: `npm test` → 16 SQL suites actually ran, 0 skipped / 0 failed;
   `npm run build` and deployable `build-production` → `READY TO DEPLOY`;
   `gate:production` → `READY`; `wrangler deploy --dry-run` clean.
+
+Released 2026-12-25: commit `cde418e` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `57d9b272-4a64-45f8-b6ec-519458188643` (100%). Live
+`index-CjYz3LeL.js` and `ProductPage-rj9hkFdC.js` are sha256-identical to
+`build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow,
+noarchive` preserved; `/api/game` OPTIONS 204; live browser check 13/0 includes
+the gift-box tap reveal with server-provided Arabic discount percentage and
+unique code. Rollback target for this version is
+`8852da28-9cd6-4467-9717-1b2bfa53ed95`:
+`npx wrangler rollback 8852da28-9cd6-4467-9717-1b2bfa53ed95 --config wrangler.production.toml`.
