@@ -154,9 +154,9 @@ export default function MemoryDiscountGame() {
         return;
       }
       setCountdown(step);
-      countdownRef.current = window.setTimeout(tick, 800);
+      countdownRef.current = window.setTimeout(tick, 950);
     };
-    countdownRef.current = window.setTimeout(tick, 800);
+    countdownRef.current = window.setTimeout(tick, 950);
   };
 
   const flashPenalty = () => {
@@ -511,27 +511,23 @@ export default function MemoryDiscountGame() {
                       })}
                     </div>
 
-                    <AnimatePresence>
-                      {status === 'countdown' && countdown > 0 && (
-                        <motion.div
-                          key={countdown}
-                          aria-live="assertive"
-                          initial={reduceMotion ? false : { opacity: 0, scale: 0.7 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={reduceMotion ? undefined : { opacity: 0, scale: 1.35 }}
-                          transition={{ duration: reduceMotion ? 0 : 0.22, ease: 'easeOut' }}
-                          style={{
-                            position: 'absolute', inset: 0, zIndex: 2,
-                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
-                            background: 'rgba(12,11,10,0.84)', borderRadius: 8,
-                            backdropFilter: 'blur(2px)',
-                          }}
-                        >
-                          <span style={{ fontSize: 10, letterSpacing: 4, textTransform: 'uppercase', color: 'var(--gold)' }}>Get ready</span>
-                          <strong style={{ fontFamily: 'Georgia, serif', fontSize: 64, lineHeight: 1, color: '#f6e2ad', textShadow: '0 0 28px rgba(201,168,76,0.5)' }}>{countdown}</strong>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                    {status === 'countdown' && countdown > 0 && (
+                      <motion.div
+                        key={countdown}
+                        aria-live="assertive"
+                        initial={reduceMotion ? false : { opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ duration: reduceMotion ? 0 : 0.3, ease: 'easeOut' }}
+                        style={{
+                          position: 'absolute', inset: 0, zIndex: 2,
+                          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
+                          background: 'rgba(12,11,10,0.62)', borderRadius: 8,
+                        }}
+                      >
+                        <span style={{ fontSize: 10, letterSpacing: 3, textTransform: 'uppercase', color: 'rgba(212,175,97,0.8)' }}>Get ready</span>
+                        <strong style={{ fontFamily: 'Georgia, serif', fontWeight: 400, fontSize: 44, lineHeight: 1, color: '#e8c870', textShadow: '0 0 14px rgba(201,168,76,0.22)' }}>{countdown}</strong>
+                      </motion.div>
+                    )}
                   </div>
 
                   <div style={{ minHeight: 68, marginTop: 18, textAlign: 'center' }} aria-live="polite">

@@ -2075,3 +2075,16 @@ sha256-identical to `build-production`; live smoke 116/0;
 3‑2‑1 countdown, −2s mismatch penalty, win banner, no exceptions). Rollback
 target for this version is `ab937772-4591-4b9e-9963-11d28d87850c`:
 `npx wrangler rollback ab937772-4591-4b9e-9963-11d28d87850c --config wrangler.production.toml`.
+
+### 13.39 Calmer 3‑2‑1 countdown (2026-12-25, owner-approved)
+
+Owner feedback: the previous 3‑2‑1 countdown felt jumpy/heavy; requested a
+calmer, simpler animation, then commit/push/deploy.
+
+- `src/components/shop/MemoryDiscountGame.js`: replaced the scale-in / scale-out
+  AnimatePresence loop and blurred dark scrim with a single gentle opacity fade
+  (0 → 1 in 300ms, no scale, no exit bounce, no blur), 950ms per beat, smaller
+  44px regular-weight gold numeral and a softer 0.62 backdrop.
+- `scripts/test-memory-game.mjs`: asserts the calm fade contract (27/0);
+  `game-countdown` 12/0; `npm test` 16 SQL suites actually ran, 0 skipped / 0
+  failed; `build` + `gate:production` + `wrangler deploy --dry-run` clean.

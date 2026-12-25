@@ -46,6 +46,9 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/if \(autoStart\) startTimer\(\)/.test(game), 'countdown completion starts the 30-second timer on a fresh deck');
   ok(/const COUNTDOWN_SECONDS = 3;/.test(game) && /launchCountdown\(sessionId\)/.test(game),
     'Start runs a 3-2-1 countdown before play');
+  ok(/initial=\{reduceMotion \? false : \{ opacity: 0 \}\}\s*animate=\{\{ opacity: 1 \}\}/.test(game)
+    && !/scale: 0\.7|scale: 1\.35|backdropFilter: 'blur/.test(game),
+    'countdown uses a gentle fade without scaling, exit bounce or blur');
   ok(/onClick=\{playAgain\}/.test(game) && /status === 'idle' \? 'Start \/ Shuffle' : 'Play again'/.test(game),
     'Start / Shuffle and Play again both run the countdown');
   ok(/status !== 'playing'/.test(game) && !/if \(status === 'idle'\) \{\s*setStatus\('playing'\)/.test(game),
