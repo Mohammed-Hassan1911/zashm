@@ -270,6 +270,7 @@ console.log('\n[4] unique reward issuance, single use and 3-per-visitor cap');
   const first = await call({ action: 'reward', token }, { cookie });
   eq(first.statusCode, 200, 'valid win returns 200');
   eq(typeof first.json.code, 'string', 'returns one code');
+  eq(first.json.percentage, 10, 'returns the coupon discount percentage for the gift reveal');
   ok(/^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(first.json.code), 'code matches the game coupon format');
   const claimedRow = db.tables.coupons.find((r) => r.code === first.json.code);
   ok(/^ZASHM_GAME:assigned:/.test(claimedRow.description), 'claimed coupon is marked assigned');

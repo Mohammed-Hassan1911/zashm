@@ -3,12 +3,13 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Gift, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { focusFirstElement, redirectOutsideFocus, trapTabKey } from '../../lib/focus-trap';
-import { GAME_ART, GameCardBack } from './GameCardArt';
+import { GAME_ART, GameCardBack, GiftBoxArt } from './GameCardArt';
 
-const TOTAL_TIME = 30;
+const TOTAL_TIME = 35;
 const COUNTDOWN_SECONDS = 3;
+const COUNTDOWN_BEAT_MS = 700;
 const MISMATCH_PENALTY = 2;
-const FLIP_BACK_MS = 420;
+const FLIP_BACK_MS = 360;
 
 function shuffle(arr) {
   const a = arr.slice();
@@ -29,13 +30,12 @@ function makeDeck() {
 }
 
 /**
- * "Play a game and get a discount" — a 12-card / 6-pair, 30-second memory game
+ * "Play a game and get a discount" — a 12-card / 6-pair, 35-second memory game
  * drawer mounted directly under "Find my size" on product pages.
  *
  * The reward code is never in the browser bundle: opening the drawer asks
- * /api/game for a signed play token, and a win redeems that token server-side
- * against a real, usage-limited dashboard coupon. The UI stays playable when
- * no reward is configured or the API is unavailable.
+ * /api/game for a signed play token, and a win reveals a gift box that opens to
+ * the server-issued coupon and its discount percentage.
  */
 export default function MemoryDiscountGame() {
   const reduceMotion = useReducedMotion();
@@ -56,6 +56,8 @@ export default function MemoryDiscountGame() {
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState('');
   const [rewardCode, setRewardCode] = useState('');
+  const [rewardPercentage, setRewardPercentage] = useState(null);
+  const [giftOpened, setGiftOpened] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const dialogRef = useRef(null);
@@ -133,13 +135,15 @@ export default function MemoryDiscountGame() {
     setClaiming(false);
     setClaimError('');
     setRewardCode('');
+    setRewardPercentage(null);
+    setGiftOpened(false);
     setCopied(false);
     lockRef.current = false;
     if (autoStart) startTimer();
   };
 
-  // 3-2-1 launch sequence: cards stay locked until the countdown reaches zero,
-  // then a freshly shuffled deck starts the 30-second clock.
+  // Calm 3-2-1 launch: cards stay locked until the countdown reaches zero,
+  // then a freshly shuffled deck starts the 35-second clock.
   const launchCountdown = (sessionId) => {
     stopCountdown();
     setStatus('countdown');
@@ -154,9 +158,9 @@ export default function MemoryDiscountGame() {
         return;
       }
       setCountdown(step);
-      countdownRef.current = window.setTimeout(tick, 950);
+      countdownRef.current = window.setTimeout(tick, COUNTDOWN_BEAT_MS);
     };
-    countdownRef.current = window.setTimeout(tick, 950);
+    countdownRef.current = window.setTimeout(tick, COUNTDOWN_BEAT_MS);
   };
 
   const flashPenalty = () => {
@@ -165,7 +169,7 @@ export default function MemoryDiscountGame() {
     penaltyRef.current = window.setTimeout(() => {
       setPenalty(false);
       penaltyRef.current = null;
-    }, 700);
+    }, 600);
   };
 
   const beginSession = async ({ keepStatus = false, withCountdown = false } = {}) => {
@@ -188,7 +192,7 @@ export default function MemoryDiscountGame() {
       stopCountdown();
       setCountdown(0);
       setStatus('idle');
-      setStartError(err && err.message ? err.message : 'Could not start the game. Please try again.');
+      setStartError(err && err.message ? err.message : 'Could not start. Try again.');
     } finally {
       if (sessionRef.current === sessionId) setStarting(false);
     }
@@ -202,11 +206,16 @@ export default function MemoryDiscountGame() {
       const data = await apiFetch('/game', { method: 'POST', body: { action: 'reward', token } });
       if (claimRef.current !== claimId) return;
       const code = String((data && data.code) || '').trim().toUpperCase();
-      if (code) setRewardCode(code);
-      else setClaimError('The reward is not available right now.');
+      const pct = Number(data && data.percentage);
+      if (code) {
+        setRewardCode(code);
+        setRewardPercentage(Number.isFinite(pct) && pct > 0 ? pct : null);
+      } else {
+        setClaimError('Reward unavailable.');
+      }
     } catch (err) {
       if (claimRef.current !== claimId) return;
-      setClaimError(err && err.message ? err.message : 'Could not claim the reward. Please try again.');
+      setClaimError(err && err.message ? err.message : 'Could not open your gift.');
     } finally {
       if (claimRef.current === claimId) setClaiming(false);
     }
@@ -353,6 +362,15 @@ export default function MemoryDiscountGame() {
 
   const cardsDisabled = starting || Boolean(startError) || !playToken || status !== 'playing';
   const controlDisabled = starting || !playToken || status === 'countdown';
+  const cornerStyle = (position) => ({
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    pointerEvents: 'none',
+    borderColor: 'rgba(232,200,112,0.55)',
+    borderStyle: 'solid',
+    ...position,
+  });
 
   return (
     <div className="size-finder" style={{ marginTop: -16, marginBottom: 28 }}>
@@ -369,7 +387,7 @@ export default function MemoryDiscountGame() {
         </span>
         <span className="size-finder-trigger-text">
           <span className="size-finder-trigger-title">Play a game and get a discount</span>
-          <span className="size-finder-trigger-meta">Match 6 pairs in 30 seconds · limited reward</span>
+          <span className="size-finder-trigger-meta">35s · 6 pairs · limited reward</span>
         </span>
         <ArrowRight size={16} aria-hidden="true" className="size-finder-trigger-arrow" />
       </button>
@@ -418,156 +436,217 @@ export default function MemoryDiscountGame() {
                   </div>
                 </div>
 
-                <div style={{ paddingTop: 18 }}>
-                  <p style={{ margin: '0 auto 18px', maxWidth: 480, fontSize: 12, color: 'var(--text2)', lineHeight: 1.8, textAlign: 'center' }}>
-                    Press Start for a 3‑2‑1 countdown, then match all 6 pairs in 30 seconds to unlock your own limited discount code. Wrong pairs cost 2 seconds.
-                  </p>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', maxWidth: 480, margin: '0 auto 10px' }}>
-                    <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--text3)' }}>
+                <div style={{ paddingTop: 16 }}>
+                  {/* Compact HUD: every stat in one slim luxury bar */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', maxWidth: 480, margin: '0 auto 12px' }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span style={{
+                        display: 'inline-flex', alignItems: 'center', gap: 6,
+                        padding: '6px 12px', borderRadius: 999,
+                        border: `1px solid ${timeLeft <= 10 ? 'rgba(224,120,109,0.45)' : 'rgba(201,168,76,0.26)'}`,
+                        background: 'rgba(201,168,76,0.05)',
+                        fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--text3)',
+                      }}>
                         Time <motion.strong
                           animate={timeLeft <= 10 && status === 'playing' ? { opacity: [1, 0.55, 1] } : { opacity: 1 }}
                           transition={{ duration: 0.7, repeat: timeLeft <= 10 && status === 'playing' ? Infinity : 0, ease: 'easeInOut' }}
                           style={{
                             color: timeLeft <= 5 ? '#e0786d' : timeLeft <= 10 ? '#e8c870' : 'var(--gold)',
-                            fontSize: 14,
-                            marginLeft: 6,
+                            fontSize: 13,
                           }}
                         >{timeLeft}s</motion.strong>
                       </span>
-                      <span style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--text3)' }}>
-                        Pairs <strong style={{ color: 'var(--gold)', fontSize: 14, marginLeft: 6 }}>{matched.length / 2}/6</strong>
+                      <span style={{
+                        padding: '6px 12px', borderRadius: 999,
+                        border: '1px solid rgba(201,168,76,0.2)',
+                        fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--text3)',
+                      }}>
+                        Pairs <strong style={{ color: 'var(--gold)', fontSize: 13, marginLeft: 5 }}>{matched.length / 2}/6</strong>
                       </span>
-                      <span style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--text3)' }}>
-                        Moves <strong style={{ color: 'var(--gold)', fontSize: 14, marginLeft: 6 }}>{moves}</strong>
-                      </span>
-                      {streak >= 2 && (
-                        <span style={{ fontSize: 10, letterSpacing: 2, textTransform: 'uppercase', color: '#f6e2ad' }}>
-                          Streak ×{streak}
+                      {status === 'playing' && (
+                        <span style={{ fontSize: 10, letterSpacing: 1.5, color: 'var(--text3)' }}>
+                          {streak >= 2 ? <strong style={{ color: '#f6e2ad' }}>×{streak}</strong> : `${moves} moves`}
                         </span>
                       )}
-                      {penalty && <strong style={{ fontSize: 11, letterSpacing: 1, color: '#e0786d' }}>−2s</strong>}
+                      {penalty && <strong style={{ fontSize: 11, color: '#e0786d' }}>−2s</strong>}
                     </div>
                     <button
                       type="button"
                       className="outline-btn home-glass-btn"
                       onClick={playAgain}
                       disabled={controlDisabled}
-                      style={{ padding: '10px 18px', minHeight: 40 }}
+                      style={{ padding: '9px 16px', minHeight: 38, fontSize: 10, letterSpacing: 1.5 }}
                     >
-                      {status === 'idle' ? 'Start / Shuffle' : 'Play again'}
+                      {status === 'idle' ? 'Start' : 'Again'}
                     </button>
                   </div>
 
-                  <div style={{ maxWidth: 480, margin: '0 auto 12px', height: 2, background: 'rgba(201,168,76,0.14)', borderRadius: 2, overflow: 'hidden' }} aria-hidden="true">
-                    <div style={{
-                      height: '100%',
-                      width: `${(matched.length / deck.length) * 100}%`,
-                      background: 'linear-gradient(90deg, #9c7734, #f6e2ad)',
-                      transition: 'width 220ms ease',
-                    }} />
-                  </div>
+                  {/* The vault: a framed gold-lit table for the cards or the gift */}
+                  <div style={{
+                    position: 'relative',
+                    maxWidth: 480,
+                    margin: '0 auto',
+                    padding: 'clamp(10px, 2.5vw, 16px)',
+                    borderRadius: 14,
+                    border: '1px solid rgba(201,168,76,0.2)',
+                    background:
+                      'radial-gradient(85% 65% at 50% 40%, rgba(201,168,76,0.09), rgba(201,168,76,0) 72%), linear-gradient(165deg, rgba(255,244,214,0.035), rgba(0,0,0,0.16))',
+                    boxShadow: 'inset 0 1px 0 rgba(255,244,214,0.08), 0 18px 46px rgba(0,0,0,0.26)',
+                  }}>
+                    <span aria-hidden="true" style={cornerStyle({ top: 5, left: 5, borderWidth: '1px 0 0 1px' })} />
+                    <span aria-hidden="true" style={cornerStyle({ top: 5, right: 5, borderWidth: '1px 1px 0 0' })} />
+                    <span aria-hidden="true" style={cornerStyle({ bottom: 5, left: 5, borderWidth: '0 0 1px 1px' })} />
+                    <span aria-hidden="true" style={cornerStyle({ bottom: 5, right: 5, borderWidth: '0 1px 1px 0' })} />
 
-                  <div style={{ position: 'relative', maxWidth: 480, margin: '0 auto' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 'clamp(7px, 1.8vw, 9px)' }}>
-                      {deck.map((card, index) => {
-                        const isOpen = flipped.includes(index) || matchedSet.has(index);
-                        const isMatched = matchedSet.has(index);
-                        const Art = card.Art;
-                        return (
-                          <motion.button
-                            key={card.id}
-                            type="button"
-                            disabled={cardsDisabled || isMatched}
-                            onClick={() => handleCardClick(index)}
-                            whileTap={cardsDisabled || isMatched ? undefined : { scale: 0.95 }}
-                            animate={isMatched
-                              ? { boxShadow: ['0 0 0 rgba(201,168,76,0)', '0 0 20px rgba(201,168,76,0.42)', '0 0 10px rgba(201,168,76,0.2)'] }
-                              : { boxShadow: '0 0 0 rgba(201,168,76,0)' }}
-                            transition={{ duration: 0.5, ease: 'easeOut' }}
-                            aria-label={isOpen ? `Card ${index + 1}: ${card.label}` : `Hidden card ${index + 1}`}
-                            aria-pressed={isOpen}
-                            title={isOpen ? card.label : undefined}
-                            style={{
-                              aspectRatio: '1 / 1',
-                              borderRadius: 8,
-                              border: `1px solid ${isMatched ? 'rgba(201,168,76,0.78)' : isOpen ? 'rgba(201,168,76,0.44)' : 'rgba(201,168,76,0.2)'}`,
-                              background: isOpen
-                                ? 'radial-gradient(circle at 50% 45%, rgba(201,168,76,0.15), rgba(20,18,16,0.5))'
-                                : 'rgba(255,255,255,0.025)',
-                              cursor: cardsDisabled ? 'default' : 'pointer',
-                              padding: 3,
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              transition: 'border-color 160ms ease, background 160ms ease',
-                              minHeight: 48,
-                            }}
-                          >
-                            <span aria-hidden="true" style={{ display: 'block', width: '100%', height: '100%', opacity: isOpen ? 1 : 0.88 }}>
-                              {isOpen ? <Art /> : <GameCardBack />}
-                            </span>
-                          </motion.button>
-                        );
-                      })}
+                    <div style={{ height: 2, background: 'rgba(201,168,76,0.12)', borderRadius: 2, overflow: 'hidden', marginBottom: 12 }} aria-hidden="true">
+                      <div style={{
+                        height: '100%',
+                        width: `${status === 'won' ? 100 : (matched.length / deck.length) * 100}%`,
+                        background: 'linear-gradient(90deg, #9c7734, #f6e2ad)',
+                        transition: 'width 220ms ease',
+                      }} />
                     </div>
 
-                    {status === 'countdown' && countdown > 0 && (
-                      <motion.div
-                        key={countdown}
-                        aria-live="assertive"
-                        initial={reduceMotion ? false : { opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ duration: reduceMotion ? 0 : 0.3, ease: 'easeOut' }}
-                        style={{
-                          position: 'absolute', inset: 0, zIndex: 2,
-                          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
-                          background: 'rgba(12,11,10,0.62)', borderRadius: 8,
-                        }}
-                      >
-                        <span style={{ fontSize: 10, letterSpacing: 3, textTransform: 'uppercase', color: 'rgba(212,175,97,0.8)' }}>Get ready</span>
-                        <strong style={{ fontFamily: 'Georgia, serif', fontWeight: 400, fontSize: 44, lineHeight: 1, color: '#e8c870', textShadow: '0 0 14px rgba(201,168,76,0.22)' }}>{countdown}</strong>
-                      </motion.div>
+                    {status === 'won' ? (
+                      <div style={{ minHeight: 264, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+                        {!giftOpened ? (
+                          <>
+                            <motion.button
+                              type="button"
+                              aria-label="Open your gift"
+                              onClick={() => setGiftOpened(true)}
+                              whileHover={reduceMotion ? undefined : { y: -4 }}
+                              whileTap={reduceMotion ? undefined : { scale: 0.96 }}
+                              transition={{ duration: 0.2, ease: 'easeOut' }}
+                              style={{
+                                width: 148, height: 148,
+                                border: 'none', background: 'transparent',
+                                padding: 0, cursor: 'pointer',
+                                filter: 'drop-shadow(0 12px 28px rgba(201,168,76,0.22))',
+                              }}
+                            >
+                              <GiftBoxArt />
+                            </motion.button>
+                            <p style={{ margin: '8px 0 0', fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: 'var(--gold-light)' }}>
+                              Tap to open
+                            </p>
+                          </>
+                        ) : (
+                          <motion.div
+                            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: reduceMotion ? 0 : 0.28, ease: 'easeOut' }}
+                            style={{ width: '100%' }}
+                            aria-live="polite"
+                          >
+                            {claiming && <p style={{ fontSize: 12, color: 'var(--text2)' }}>Opening your gift…</p>}
+                            {rewardCode && (
+                              <>
+                                <p style={{ margin: '0 0 4px', fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: 'var(--text3)' }}>Your gift</p>
+                                <p style={{ margin: '0 0 16px', fontFamily: 'Georgia, serif', fontSize: 34, color: '#f6e2ad', letterSpacing: 1 }}>
+                                  {rewardPercentage != null ? `خصم ${rewardPercentage}%` : 'Discount unlocked'}
+                                </p>
+                                <div style={{
+                                  display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'center',
+                                  border: '1px solid rgba(201,168,76,0.42)', borderRadius: 8,
+                                  padding: '10px 14px', background: 'rgba(0,0,0,0.24)',
+                                }}>
+                                  <code style={{ fontSize: 15, letterSpacing: 2, color: 'var(--gold-light)' }}>{rewardCode}</code>
+                                  <button type="button" onClick={copyCode} className="outline-btn home-glass-btn" style={{ padding: '7px 12px', minHeight: 34, fontSize: 10 }}>
+                                    {copied ? 'Copied' : 'Copy'}
+                                  </button>
+                                </div>
+                                <p style={{ margin: '12px 0 0', fontSize: 10, color: 'var(--text3)' }}>Single use at checkout</p>
+                              </>
+                            )}
+                            {!claiming && !rewardCode && claimError && (
+                              <div>
+                                <p style={{ fontSize: 12, color: '#d8b1a8', marginBottom: 10 }}>{claimError}</p>
+                                <button type="button" className="outline-btn home-glass-btn" onClick={() => claimReward(playToken)} style={{ padding: '8px 14px', minHeight: 36, fontSize: 10 }}>Retry reward</button>
+                              </div>
+                            )}
+                            {!claiming && !rewardCode && !claimError && !rewardAvailable && (
+                              <p style={{ fontSize: 12, color: 'var(--gold-light)' }}>You won. Your reward will be announced soon.</p>
+                            )}
+                          </motion.div>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{ position: 'relative' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 'clamp(7px, 1.8vw, 9px)' }}>
+                          {deck.map((card, index) => {
+                            const isOpen = flipped.includes(index) || matchedSet.has(index);
+                            const isMatched = matchedSet.has(index);
+                            const Art = card.Art;
+                            return (
+                              <motion.button
+                                key={card.id}
+                                type="button"
+                                disabled={cardsDisabled || isMatched}
+                                onClick={() => handleCardClick(index)}
+                                whileHover={cardsDisabled || isMatched || reduceMotion ? undefined : { y: -2 }}
+                                whileTap={cardsDisabled || isMatched ? undefined : { scale: 0.95 }}
+                                animate={isMatched
+                                  ? { boxShadow: ['0 0 0 rgba(201,168,76,0)', '0 0 20px rgba(201,168,76,0.42)', '0 0 10px rgba(201,168,76,0.2)'] }
+                                  : { boxShadow: '0 0 0 rgba(201,168,76,0)' }}
+                                transition={{ duration: 0.45, ease: 'easeOut' }}
+                                aria-label={isOpen ? `Card ${index + 1}: ${card.label}` : `Hidden card ${index + 1}`}
+                                aria-pressed={isOpen}
+                                title={isOpen ? card.label : undefined}
+                                style={{
+                                  aspectRatio: '1 / 1',
+                                  borderRadius: 8,
+                                  border: `1px solid ${isMatched ? 'rgba(201,168,76,0.78)' : isOpen ? 'rgba(201,168,76,0.44)' : 'rgba(201,168,76,0.2)'}`,
+                                  background: isOpen
+                                    ? 'radial-gradient(circle at 50% 45%, rgba(201,168,76,0.15), rgba(20,18,16,0.5))'
+                                    : 'rgba(255,255,255,0.025)',
+                                  cursor: cardsDisabled ? 'default' : 'pointer',
+                                  padding: 3,
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                  transition: 'border-color 140ms ease, background 140ms ease',
+                                  minHeight: 48,
+                                }}
+                              >
+                                <span aria-hidden="true" style={{ display: 'block', width: '100%', height: '100%', opacity: isOpen ? 1 : 0.88 }}>
+                                  {isOpen ? <Art /> : <GameCardBack />}
+                                </span>
+                              </motion.button>
+                            );
+                          })}
+                        </div>
+
+                        {status === 'countdown' && countdown > 0 && (
+                          <motion.div
+                            key={countdown}
+                            aria-live="assertive"
+                            initial={reduceMotion ? false : { opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            transition={{ duration: reduceMotion ? 0 : 0.3, ease: 'easeOut' }}
+                            style={{
+                              position: 'absolute', inset: 0, zIndex: 2,
+                              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
+                              background: 'rgba(12,11,10,0.62)', borderRadius: 8,
+                            }}
+                          >
+                            <span style={{ fontSize: 10, letterSpacing: 3, textTransform: 'uppercase', color: 'rgba(212,175,97,0.8)' }}>Get ready</span>
+                            <strong style={{ fontFamily: 'Georgia, serif', fontWeight: 400, fontSize: 44, lineHeight: 1, color: '#e8c870', textShadow: '0 0 14px rgba(201,168,76,0.22)' }}>{countdown}</strong>
+                          </motion.div>
+                        )}
+                      </div>
                     )}
                   </div>
 
-                  <div style={{ minHeight: 68, marginTop: 18, textAlign: 'center' }} aria-live="polite">
-                    {starting && <p style={{ fontSize: 12, color: 'var(--text3)' }}>Preparing your game…</p>}
+                  {/* Minimal status line — no long instructions or disclaimers */}
+                  <div style={{ minHeight: 48, marginTop: 12, textAlign: 'center' }} aria-live="polite">
+                    {starting && <p style={{ fontSize: 11, color: 'var(--text3)' }}>Preparing…</p>}
                     {startError && (
                       <div>
-                        <p style={{ fontSize: 12, color: '#d8b1a8', marginBottom: 8 }}>{startError}</p>
-                        <button type="button" className="outline-btn home-glass-btn" onClick={playAgain} style={{ padding: '8px 14px', minHeight: 36, fontSize: 10 }}>Retry</button>
+                        <p style={{ fontSize: 11, color: '#d8b1a8', marginBottom: 6 }}>{startError}</p>
+                        <button type="button" className="outline-btn home-glass-btn" onClick={playAgain} style={{ padding: '7px 12px', minHeight: 32, fontSize: 10 }}>Retry</button>
                       </div>
                     )}
-                    {!starting && !startError && status === 'idle' && <p style={{ fontSize: 12, color: 'var(--text3)' }}>Press Start / Shuffle for a 3‑2‑1 countdown. Cards stay locked until the game begins.</p>}
-                    {!starting && !startError && status === 'countdown' && <p style={{ fontSize: 12, color: 'var(--gold-light)' }}>Get ready — 3… 2… 1…</p>}
-                    {!starting && !startError && status === 'playing' && <p style={{ fontSize: 12, color: 'var(--text2)' }}>Find all 6 pairs. Every miss costs 2 seconds.</p>}
-                    {status === 'lost' && <p style={{ fontSize: 12, color: '#d8b1a8' }}>Time is up. Press Play again for another chance.</p>}
-                    {status === 'won' && claiming && <p style={{ fontSize: 12, color: 'var(--text2)' }}>Checking your reward…</p>}
-                    {status === 'won' && (
-                      <p style={{ fontSize: 11, letterSpacing: 4, textTransform: 'uppercase', color: '#f6e2ad', marginBottom: 8 }}>
-                        ✦ Unlocked in {TOTAL_TIME - timeLeft}s · {moves} moves ✦
-                      </p>
-                    )}
-                    {status === 'won' && rewardCode && (
-                      <div>
-                        <p style={{ fontSize: 12, color: 'var(--gold-light)', marginBottom: 8 }}>You unlocked a reward.</p>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, border: '1px solid rgba(201,168,76,0.35)', padding: '10px 14px', borderRadius: 6, background: 'rgba(0,0,0,0.18)' }}>
-                          <code style={{ fontSize: 14, letterSpacing: 2, color: 'var(--gold-light)' }}>{rewardCode}</code>
-                          <button type="button" onClick={copyCode} className="outline-btn home-glass-btn" style={{ padding: '8px 12px', minHeight: 36, fontSize: 10 }}>{copied ? 'Copied' : 'Copy'}</button>
-                        </div>
-                        <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 8 }}>Your unique code — single use at checkout while the offer lasts.</p>
-                      </div>
-                    )}
-                    {status === 'won' && !claiming && !rewardCode && claimError && (
-                      <div>
-                        <p style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 8 }}>{claimError}</p>
-                        <button type="button" className="outline-btn home-glass-btn" onClick={() => claimReward(playToken)} style={{ padding: '8px 14px', minHeight: 36, fontSize: 10 }}>Retry reward</button>
-                      </div>
-                    )}
-                    {status === 'won' && !claiming && !rewardCode && !claimError && !rewardAvailable && (
-                      <p style={{ fontSize: 12, color: 'var(--gold-light)' }}>You won. The reward code will be announced soon.</p>
-                    )}
-                    <p style={{ fontSize: 10, color: 'var(--text3)', marginTop: 10 }}>Rewards are limited per visitor and while the offer lasts.</p>
+                    {!starting && !startError && status === 'idle' && <p style={{ fontSize: 11, color: 'var(--text3)' }}>Press Start · 3‑2‑1 · 35 seconds</p>}
+                    {!starting && !startError && status === 'lost' && <p style={{ fontSize: 11, color: '#d8b1a8' }}>Time&apos;s up · Play again</p>}
                   </div>
                 </div>
               </div>

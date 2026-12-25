@@ -147,6 +147,55 @@ export const GAME_ART = [
   { id: 'handbag', label: 'Handbag', Art: Handbag },
 ];
 
+/** Luxury gift box for the win reveal — the lid lifts gently on hover/open. */
+export function GiftBoxArt({ open = false }) {
+  return (
+    <svg viewBox="0 0 120 120" width="100%" height="100%" role="img" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="gift-gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#f6e2ad" />
+          <stop offset="50%" stopColor="#d4af61" />
+          <stop offset="100%" stopColor="#9c7734" />
+        </linearGradient>
+        <radialGradient id="gift-halo" cx="50%" cy="52%" r="50%">
+          <stop offset="0%" stopColor="#d4af61" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#d4af61" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx="60" cy="60" r="48" fill="url(#gift-halo)" />
+      {/* Soft sparkles */}
+      <g fill="#f6e2ad" opacity={open ? 0.9 : 0.55}>
+        <path d="M22 35 L24 41 L30 43 L24 45 L22 51 L20 45 L14 43 L20 41 Z" />
+        <path d="M98 30 L100 35 L105 37 L100 39 L98 44 L96 39 L91 37 L96 35 Z" />
+        <path d="M101 78 L102.5 82 L106.5 83.5 L102.5 85 L101 89 L99.5 85 L95.5 83.5 L99.5 82 Z" />
+        <path d="M18 82 L19.5 86 L23.5 87.5 L19.5 89 L18 93 L16.5 89 L12.5 87.5 L16.5 86 Z" />
+      </g>
+      {/* Box body */}
+      <g stroke="url(#gift-gold)" strokeWidth="1.6" strokeLinejoin="round">
+        <rect x="26" y="54" width="68" height="46" rx="4" fill="url(#gift-gold)" fillOpacity="0.16" />
+        <rect x="54" y="54" width="12" height="46" fill="url(#gift-gold)" fillOpacity="0.52" stroke="none" />
+        <path d="M26 69 H94" strokeOpacity="0.4" />
+      </g>
+      {/* Lid + bow lift together */}
+      <g
+        style={{
+          transformOrigin: '60px 46px',
+          transform: open ? 'translateY(-9px) rotate(-2deg)' : 'translateY(0)',
+          transition: 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+      >
+        <g stroke="url(#gift-gold)" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
+          <rect x="20" y="42" width="80" height="15" rx="3" fill="url(#gift-gold)" fillOpacity="0.3" />
+          <rect x="54" y="42" width="12" height="15" fill="url(#gift-gold)" fillOpacity="0.62" stroke="none" />
+          <path d="M60 42 C48 40 44 30 50 25 C56 21 60 31 60 42 Z" fill="url(#gift-gold)" fillOpacity="0.22" />
+          <path d="M60 42 C72 40 76 30 70 25 C64 21 60 31 60 42 Z" fill="url(#gift-gold)" fillOpacity="0.22" />
+          <circle cx="60" cy="42" r="3.4" fill="url(#gift-gold)" stroke="none" />
+        </g>
+      </g>
+    </svg>
+  );
+}
+
 export function GameCardBack() {
   return (
     <svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true" focusable="false">

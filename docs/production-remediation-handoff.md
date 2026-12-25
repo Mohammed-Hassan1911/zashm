@@ -2096,3 +2096,30 @@ Worker version `8852da28-9cd6-4467-9717-1b2bfa53ed95` (100%). Live
 noarchive` preserved; live browser countdown check 12/0. Rollback target for
 this version is `cb3f0f70-ffab-46dd-b491-b0fcaf967c1e`:
 `npx wrangler rollback cb3f0f70-ffab-46dd-b491-b0fcaf967c1e --config wrangler.production.toml`.
+
+### 13.40 Gift-box reveal, 35-second faster game and luxury polish (2026-12-25, owner-approved)
+
+Owner request: 35-second timer, faster/lighter play, less text, a gift box that
+the winner taps to open and reveals the code plus the discount percentage in
+Arabic, and a much more polished look from start to finish; then
+commit/push/deploy.
+
+- `api/_game.js`: `claimFromPool()` now returns `{ code, percentage }` from the
+  redeemed coupon's `value`/`discountValue`, and `/api/game` reward responds
+  `{ code, percentage }` (additive, backwards-compatible field).
+- `src/components/shop/GameCardArt.js`: added `GiftBoxArt` (gold-on-onyx box,
+  ribbon, bow, sparkles, lifting lid).
+- `src/components/shop/MemoryDiscountGame.js`:
+  - `TOTAL_TIME = 35`, `COUNTDOWN_BEAT_MS = 700`, `FLIP_BACK_MS = 360`;
+    Start-only 3‑2‑1 calm fade and 2s mismatch penalty preserved.
+  - Shortened copy throughout (compact Start/Again control, slim stat pills,
+    single-line idle/lost hints, no long intro/disclaimers).
+  - Framed gold-lit "vault" with corner hairlines, slim progress bar, hover
+    lift on cards, urgent timer pulse, and a win stage with a tappable gift box
+    (`Open your gift`) that opens to `خصم X%` + code + Copy.
+- Regression coverage: `test-memory-game` 31/0, `test-game-api` 60/0
+  (percentage returned), `game-countdown` 13/0, `game-play` 9/0,
+  `drawer-viewports` 20/0, `gift-viewports` 3/0 (320/375/1440).
+- Gates: `npm test` → 16 SQL suites actually ran, 0 skipped / 0 failed;
+  `npm run build` and deployable `build-production` → `READY TO DEPLOY`;
+  `gate:production` → `READY`; `wrangler deploy --dry-run` clean.

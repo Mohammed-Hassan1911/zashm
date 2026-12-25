@@ -171,7 +171,13 @@ async function claimFromPool() {
         .select('code,type,value,discountValue,minOrderAmount,maxDiscount,active,startDate,endDate,usageLimit,usageCount')
         .maybeSingle();
       if (updErr) throw updErr;
-      if (claimed && couponIsRedeemable(claimed, today)) return claimed.code;
+      if (claimed && couponIsRedeemable(claimed, today)) {
+        const percentage = Number(claimed.value ?? claimed.discountValue);
+        return {
+          code: claimed.code,
+          percentage: Number.isFinite(percentage) ? percentage : null,
+        };
+      }
     }
   }
   return null;
@@ -239,17 +245,17 @@ async function claimReward(req, res, body) {
     return json(res, 429, { error: 'Reward limit reached for today. You can still play.' });
   }
 
-  let code;
+  let reward;
   try {
-    code = await claimFromPool();
+    reward = await claimFromPool();
   } catch (err) {
     console.error('Game reward claim failed:', (err && err.code) || 'unknown');
     return json(res, 500, { error: 'Could not claim the reward right now. Please try again.' });
   }
-  if (!code) {
+  if (!reward) {
     return json(res, 409, { error: 'This reward is no longer available.' });
   }
-  return json(res, 200, { code });
+  return json(res, 200, { code: reward.code, percentage: reward.percentage });
 }
 
 async function handler(req, res) {

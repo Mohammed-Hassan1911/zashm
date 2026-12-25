@@ -28,8 +28,9 @@ console.log('\n[1] game contract');
 {
   const art = readFileSync(new URL('../src/components/shop/GameCardArt.js', import.meta.url), 'utf8');
   eq((art.match(/id: '[a-z]+', label:/g) || []).length, 6, '6 distinct luxury art pieces');
-  ok(/linearGradient/.test(art) && /GameCardBack/.test(art), 'bespoke gold SVG art with a matching card back');
-  eq((game.match(/const TOTAL_TIME = 30;/) || []).length, 1, '30-second timer');
+  ok(/linearGradient/.test(art) && /GameCardBack/.test(art) && /GiftBoxArt/.test(art),
+    'bespoke gold SVG art, card back and luxury gift box');
+  eq((game.match(/const TOTAL_TIME = 35;/) || []).length, 1, '35-second timer');
   ok(/\[\.\.\.GAME_ART, \.\.\.GAME_ART\]/.test(game), '12 cards built from 6 pairs');
   ok(/Play again/.test(game), 'Play again control exists');
   ok(/action: 'start'/.test(game) && /action: 'reward'/.test(game), 'starts a server play session and redeems the reward server-side');
@@ -43,22 +44,30 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/role="dialog"/.test(game) && /aria-modal="true"/.test(game), 'drawer is an accessible modal dialog');
   ok(/event\.key === 'Escape'/.test(game) && /closeDrawer\(\)/.test(game), 'Escape closes the drawer');
   ok(/focusFirstElement/.test(game) && /trapTabKey/.test(game) && /redirectOutsideFocus/.test(game), 'reuses the shared modal focus trap');
-  ok(/if \(autoStart\) startTimer\(\)/.test(game), 'countdown completion starts the 30-second timer on a fresh deck');
+  ok(/if \(autoStart\) startTimer\(\)/.test(game), 'countdown completion starts the 35-second timer on a fresh deck');
   ok(/const COUNTDOWN_SECONDS = 3;/.test(game) && /launchCountdown\(sessionId\)/.test(game),
     'Start runs a 3-2-1 countdown before play');
   ok(/initial=\{reduceMotion \? false : \{ opacity: 0 \}\}\s*animate=\{\{ opacity: 1 \}\}/.test(game)
     && !/scale: 0\.7|scale: 1\.35|backdropFilter: 'blur/.test(game),
     'countdown uses a gentle fade without scaling, exit bounce or blur');
-  ok(/onClick=\{playAgain\}/.test(game) && /status === 'idle' \? 'Start \/ Shuffle' : 'Play again'/.test(game),
-    'Start / Shuffle and Play again both run the countdown');
+  ok(/onClick=\{playAgain\}/.test(game) && /status === 'idle' \? 'Start' : 'Again'/.test(game),
+    'Start and Again both run the countdown');
   ok(/status !== 'playing'/.test(game) && !/if \(status === 'idle'\) \{\s*setStatus\('playing'\)/.test(game),
     'cards cannot start the game — only the Start control does');
-  ok(/Press Start \/ Shuffle for a 3/.test(game), 'idle hint tells the shopper to press Start / Shuffle');
-  ok(/const MISMATCH_PENALTY = 2;/.test(game) && /const FLIP_BACK_MS = 420;/.test(game),
-    'mismatches cost 2 seconds and flip back faster for a harder challenge');
+  ok(/Press Start · 3‑2‑1 · 35 seconds/.test(game), 'idle hint is short and states the countdown and timer');
+  ok(/const MISMATCH_PENALTY = 2;/.test(game) && /const FLIP_BACK_MS = 360;/.test(game) && /const COUNTDOWN_BEAT_MS = 700;/.test(game),
+    'faster flip-back, snappier countdown and 2-second mismatch penalty');
+  ok(/aria-label="Open your gift"/.test(game) && /Tap to open/.test(game) && /setGiftOpened\(true\)/.test(game),
+    'win reveals a tappable gift box that opens the reward');
+  ok(/خصم \$\{rewardPercentage\}%/.test(game) && /setRewardPercentage/.test(game),
+    'opened gift shows the server-provided discount percentage in Arabic');
+  ok(/cornerStyle/.test(game) && /radial-gradient\(85% 65%/.test(game),
+    'framed gold-lit vault replaces the plain board');
   const artSrc = readFileSync(new URL('../src/components/shop/GameCardArt.js', import.meta.url), 'utf8');
   ok(/transform="translate\(8 8\) scale\(0\.75\)"/.test(artSrc),
     'card artwork is scaled down inside a refined frame');
+  ok(/gift-gold/.test(artSrc) && /gift-halo/.test(artSrc) && /translateY\(-9px\)/.test(artSrc),
+    'gift box has gold gradients, sparkles and a lifting lid');
   ok(/Retry reward/.test(game), 'claim failure offers a retry');
   ok(/triggerRef\.current\?\.focus/.test(game), 'focus returns to the trigger on close');
   ok(/body\.style\.position = 'fixed'/.test(game) && /window\.scrollTo\(0, scrollY\)/.test(game), 'background scroll is locked and restored');
