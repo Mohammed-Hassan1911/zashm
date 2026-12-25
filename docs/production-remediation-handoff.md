@@ -1968,3 +1968,43 @@ matrix passes 572/0 with **zero unnamed images** and 24px footer targets at
 Still unverified: live admin writes, Supabase backup/restore, external
 uptime/alerting, Vercel middleware runtime, real-device Safari/Firefox, and the
 domain-cutover env/noindex changes.
+
+### 13.36 Self-service admin game coupon pool (2026-12-25, owner-approved)
+
+Owner request: dashboard section to generate ~50 game discount codes per period,
+one different single-use code per winner, one percentage per batch, polished card
+art; then commit, push and deploy. Owner also applied `supabase/rate_limit_storage.sql`
+in the Supabase SQL Editor (`service_can_execute = true` verified) so
+`rateLimitSharedStrict` / `rateLimitPeekShared` have a durable shared provider
+without Upstash.
+
+- No schema migration and no `GAME_REWARD_CODE` env var: game coupons are rows in
+  `public.coupons` tagged `ZASHM_GAME:available:<batch>` /
+  `ZASHM_GAME:assigned:<batch>`, `PLAYXXXXXXXX`, `usageLimit: 1`.
+- Admin → Game Discounts (`src/pages/AdminApp.js`, `src/store.js`,
+  `src/lib/auth.js`): percentage, 1–50 codes (default 50), dates, Replace/Add,
+  stats, copy, pause/resume, safe delete. `/api/admin/game-coupons` mounts on
+  `api/admin/coupons.js?__zshm_route=game` (Vercel) and directly in the Worker.
+- `/api/game` (`api/_game.js`): HMAC visitor cookie + single-use play token,
+  strict shared caps (12/IP/15m, 3/visitor/24h, 1/token), CAS claim from the pool.
+- Six gold-on-onyx SVG illustrations (`src/components/shop/GameCardArt.js`) for
+  the 12-card Match & Unlock drawer on product pages.
+- Gates: `npm test` → **16 SQL suites actually ran, 0 skipped / 0 failed**
+  (`game-api 59/0`, `game-coupons 254/0`, `memory-game 20/0`,
+  `cloudflare-worker 244/0`); `npm run build` and deployable `build-production`
+  → `READY TO DEPLOY`; `gate:production` → `READY: 0 problem(s)`;
+  `wrangler deploy --dry-run` clean. Browser: gameplay 11/0 (distinct codes,
+  SVG art, Play again timer, focus trap), admin UI 6/0, drawer viewports 20/0,
+  storefront matrix 383/0 with 38 warnings.
+- Released: commit `8a8f47d` pushed to `origin/fix/mobile-ux-a11y-audit`;
+  Worker version `7d57b2c9-9699-4e9a-90f4-f53b1517d9fd` (100%).
+  Live `index-C0XOseiK.js` and `AdminApp-CwtTaYzu.js` are sha256-identical to
+  `build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow, noarchive`
+  preserved; `/api/game` OPTIONS 204 and start 200 (`rewardAvailable: false` until
+  the owner generates the first batch); `/api/admin/game-coupons` unauth 401;
+  `/api/presence` 404. Rollback target for this version is
+  `ef321f63-5c0e-4232-b690-fe07ecb6788b`:
+  `npx wrangler rollback ef321f63-5c0e-4232-b690-fe07ecb6788b --config wrangler.production.toml`.
+- Note: `main` remains behind this branch; CI only triggers on `main`, so all
+  gates were run locally before release. Owner still needs to generate the first
+  batch in Admin → Game Discounts.
