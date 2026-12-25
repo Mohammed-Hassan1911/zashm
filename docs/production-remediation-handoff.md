@@ -2030,3 +2030,13 @@ created.
 - Gates: `npm test` → 16 SQL suites actually ran, 0 skipped / 0 failed;
   `npm run build` + deployable `build-production` → `READY TO DEPLOY`;
   `gate:production` → `READY`; `wrangler deploy --dry-run` clean.
+
+Released 2026-12-25: commit `29356e3` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `ab937772-4591-4b9e-9963-11d28d87850c` (100%). Live
+`index-BzNcVu5C.js` and `AdminApp-BQScNwQ0.js` are sha256-identical to
+`build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow, noarchive`
+preserved; `/api/game` OPTIONS 204; `/api/admin/game-coupons` unauth 401; live
+browser check confirms Start / Shuffle immediately starts the 30s countdown
+(3/0). Rollback target for this version is
+`7d57b2c9-9699-4e9a-90f4-f53b1517d9fd`:
+`npx wrangler rollback 7d57b2c9-9699-4e9a-90f4-f53b1517d9fd --config wrangler.production.toml`.
