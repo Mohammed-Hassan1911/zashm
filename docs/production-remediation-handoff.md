@@ -2088,3 +2088,11 @@ calmer, simpler animation, then commit/push/deploy.
 - `scripts/test-memory-game.mjs`: asserts the calm fade contract (27/0);
   `game-countdown` 12/0; `npm test` 16 SQL suites actually ran, 0 skipped / 0
   failed; `build` + `gate:production` + `wrangler deploy --dry-run` clean.
+
+Released 2026-12-25: commit `c339d0c` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `8852da28-9cd6-4467-9717-1b2bfa53ed95` (100%). Live
+`index-225V3oLb.js` and `ProductPage-cL2YWASF.js` are sha256-identical to
+`build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow,
+noarchive` preserved; live browser countdown check 12/0. Rollback target for
+this version is `cb3f0f70-ffab-46dd-b491-b0fcaf967c1e`:
+`npx wrangler rollback cb3f0f70-ffab-46dd-b491-b0fcaf967c1e --config wrangler.production.toml`.
