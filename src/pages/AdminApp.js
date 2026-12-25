@@ -3495,7 +3495,7 @@ function GameDiscountsPanel({ canEdit }) {
     d.setUTCDate(d.getUTCDate() + 30);
     return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
   }, [today]);
-  const [form, setForm] = useState({ percentage: '10', count: '50', startDate: today, endDate: defaultEnd, mode: 'replace' });
+  const [form, setForm] = useState({ percentage: '10', count: '50', startDate: today, endDate: defaultEnd, mode: 'add' });
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [filter, setFilter] = useState('all');
@@ -3577,7 +3577,7 @@ function GameDiscountsPanel({ canEdit }) {
         </div>
         <p style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.7, margin: '0 0 16px' }}>
           Each player who wins Match &amp; Unlock receives one unique, single-use percentage code from this pool.
-          Set the percentage once — every code in the batch has the same value. Rotate the pool whenever you want fresh codes.
+          Set the percentage once — every code in the batch has the same value. New batches add to the active pool by default, so old codes keep working until they are claimed or used.
         </p>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 14 }}>
@@ -3604,8 +3604,8 @@ function GameDiscountsPanel({ canEdit }) {
           <div>
             <label htmlFor="game-mode" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Batch mode</label>
             <select id="game-mode" value={form.mode} disabled={!canEdit || saving} onChange={e => update('mode', e.target.value)} style={{ width: '100%' }}>
-              <option value="replace">Replace old ready codes</option>
-              <option value="add">Add to current pool</option>
+              <option value="add">Keep old codes active (Add)</option>
+              <option value="replace">Pause old ready codes (Replace)</option>
             </select>
           </div>
         </div>

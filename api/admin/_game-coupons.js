@@ -104,7 +104,9 @@ function validateBatchInput(body) {
   const startDate = body.startDate || today;
   const endDate = body.endDate || datePlusDays(startDate, 30);
   if (!DATE_RE.test(startDate) || !DATE_RE.test(endDate) || endDate < startDate) return null;
-  const mode = body.mode === 'add' ? 'add' : 'replace';
+  // Default to Add so previously generated ready codes stay active and are
+  // handed out alongside the new batch; Replace is an explicit rotation choice.
+  const mode = body.mode === 'replace' ? 'replace' : 'add';
   return { percentage, count, startDate, endDate, mode };
 }
 

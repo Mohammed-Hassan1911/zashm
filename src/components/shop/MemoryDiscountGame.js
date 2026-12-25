@@ -368,7 +368,7 @@ export default function MemoryDiscountGame() {
                     <button
                       type="button"
                       className="outline-btn home-glass-btn"
-                      onClick={() => (status === 'idle' ? resetBoard(false) : playAgain())}
+                      onClick={playAgain}
                       style={{ padding: '10px 18px', minHeight: 40 }}
                     >
                       {status === 'idle' ? 'Start / Shuffle' : 'Play again'}
@@ -420,7 +420,7 @@ export default function MemoryDiscountGame() {
                         <button type="button" className="outline-btn home-glass-btn" onClick={() => beginSession({ keepStatus: true })} style={{ padding: '8px 14px', minHeight: 36, fontSize: 10 }}>Retry</button>
                       </div>
                     )}
-                    {!starting && !startError && status === 'idle' && <p style={{ fontSize: 12, color: 'var(--text3)' }}>Tap a card to begin. You have 30 seconds.</p>}
+                    {!starting && !startError && status === 'idle' && <p style={{ fontSize: 12, color: 'var(--text3)' }}>Press Start / Shuffle to begin. You have 30 seconds.</p>}
                     {!starting && !startError && status === 'playing' && <p style={{ fontSize: 12, color: 'var(--text2)' }}>Find the matching pairs.</p>}
                     {status === 'lost' && <p style={{ fontSize: 12, color: '#d8b1a8' }}>Time is up. Try again.</p>}
                     {status === 'won' && claiming && <p style={{ fontSize: 12, color: 'var(--text2)' }}>Checking your reward…</p>}

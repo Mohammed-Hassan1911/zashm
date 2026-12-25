@@ -2008,3 +2008,25 @@ without Upstash.
 - Note: `main` remains behind this branch; CI only triggers on `main`, so all
   gates were run locally before release. Owner still needs to generate the first
   batch in Admin → Game Discounts.
+
+### 13.37 Game Start button fix and Add-by-default batches (2026-12-25, owner-approved)
+
+Owner report: pressing Start / Shuffle did not visibly start the game, and
+request that previously generated ready codes remain active when new batches are
+created.
+
+- `src/components/shop/MemoryDiscountGame.js`: the idle Start / Shuffle button
+  now calls `playAgain` (shuffle + immediate 30s timer + fresh `/api/game` start
+  token) instead of `resetBoard(false)`; idle hint updated to "Press Start /
+  Shuffle to begin". Card-tap-to-begin remains as a fallback.
+- `api/admin/_game-coupons.js` and `src/pages/AdminApp.js`: batch mode now
+  defaults to `add` ("Keep old codes active (Add)"), so old ready codes stay
+  active and are handed out alongside new codes up to the 100-ready cap.
+  `replace` ("Pause old ready codes") is an explicit choice and never deletes rows.
+- Regression coverage: `test-memory-game` 23/0 (Start starts timer immediately,
+  idle hint), `test-game-coupons` 257/0 (default Add keeps old rows active,
+  explicit Replace pauses without deleting, 100-code cap), `game-play` 11/0,
+  `start-fix` 3/0, `admin-game-ui` 8/0 (old 50 + new 50 = 100 ready).
+- Gates: `npm test` → 16 SQL suites actually ran, 0 skipped / 0 failed;
+  `npm run build` + deployable `build-production` → `READY TO DEPLOY`;
+  `gate:production` → `READY`; `wrangler deploy --dry-run` clean.

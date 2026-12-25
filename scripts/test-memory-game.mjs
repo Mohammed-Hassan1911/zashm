@@ -44,6 +44,11 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/event\.key === 'Escape'/.test(game) && /closeDrawer\(\)/.test(game), 'Escape closes the drawer');
   ok(/focusFirstElement/.test(game) && /trapTabKey/.test(game) && /redirectOutsideFocus/.test(game), 'reuses the shared modal focus trap');
   ok(/if \(autoStart\) startTimer\(\)/.test(game), 'Play again restarts the 30-second timer');
+  ok(/onClick=\{playAgain\}/.test(game) && /status === 'idle' \? 'Start \/ Shuffle' : 'Play again'/.test(game),
+    'Start / Shuffle starts the 30-second timer immediately instead of only reshuffling');
+  ok(!/status === 'idle' \? resetBoard\(false\)/.test(game),
+    'the Start button no longer leaves the board idle');
+  ok(/Press Start \/ Shuffle to begin/.test(game), 'idle hint tells the shopper to press Start / Shuffle');
   ok(/Retry reward/.test(game), 'claim failure offers a retry');
   ok(/triggerRef\.current\?\.focus/.test(game), 'focus returns to the trigger on close');
   ok(/body\.style\.position = 'fixed'/.test(game) && /window\.scrollTo\(0, scrollY\)/.test(game), 'background scroll is locked and restored');
