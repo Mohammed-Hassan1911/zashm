@@ -29,6 +29,7 @@ const {
 } = require('./_lib');
 const errorsHandler = require('./_errors');
 const bundlesHandler = require('./_bundles');
+const gameHandler = require('./_game');
 
 // A real scrypt hash used when the email does not exist, so "no such user" and
 // "wrong password" cost the same. Never matches a real password.
@@ -56,6 +57,9 @@ module.exports = async function handler(req, res) {
   }
   if (req.query && req.query.__zshm_route === 'bundles') {
     return bundlesHandler(req, res);
+  }
+  if (req.query && req.query.__zshm_route === 'game') {
+    return gameHandler(req, res);
   }
 
   applyCors(req, res);

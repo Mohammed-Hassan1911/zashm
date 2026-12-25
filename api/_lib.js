@@ -3198,6 +3198,7 @@ module.exports = {
   readBearer,
   readSession,
   parseCookies,
+  appendSetCookie,
   setSessionCookie,
   setCsrfCookie,
   clearSessionCookie,

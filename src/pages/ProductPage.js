@@ -6,6 +6,7 @@ import { useStore } from '../store';
 import ProductCard from '../components/shop/ProductCard';
 import ProductReviews from '../components/shop/ProductReviews';
 import SizeFinder from '../components/shop/SizeFinder';
+import MemoryDiscountGame from '../components/shop/MemoryDiscountGame';
 import SafeImage from '../components/ui/SafeImage';
 import ProductImageLightbox from '../components/ui/ProductImageLightbox';
 import { ProductPageSkeleton } from '../components/ui/PageSkeletons';
@@ -305,6 +306,24 @@ export default function ProductPage() {
     return undefined;
   }, [p, productsLoading, productsLoadStatus]);
 
+  // Show one relevant, actually-cheaper bundle in the information slot. The
+  // client only previews: checkout recomputes from database prices, so this
+  // card never becomes a pricing authority. Kept above the early return so
+  // hook order never changes between the loading and loaded renders.
+  const productBundleOffer = bundleOfferForProduct(p, products, bundles);
+
+  // One transform-only light pass when the offer first appears. It is a
+  // transition, not a looping keyframe, so the card stays cheap to paint.
+  useEffect(() => {
+    if (!productBundleOffer) {
+      setBundleGlint(false);
+      return undefined;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const frame = requestAnimationFrame(() => setBundleGlint(true));
+    return () => cancelAnimationFrame(frame);
+  }, [p?.id, productBundleOffer?.bundle?.id]);
+
   // A cold /product/:id load has no product row yet. Show the product-shaped
   // skeleton while the catalogue is still loading instead of a short "not
   // found" box that later grows into the full page (that growth shifted the
@@ -340,23 +359,6 @@ export default function ProductPage() {
     ...(p.label ? [['Collection', p.label]] : []),
   ];
   const careRows = ['Dry clean recommended', 'Do not bleach', 'Cool iron if needed', 'Store in a garment bag'];
-
-  // Show one relevant, actually-cheaper bundle in the information slot. The
-  // client only previews: checkout recomputes from database prices, so this
-  // card never becomes a pricing authority.
-  const productBundleOffer = bundleOfferForProduct(p, products, bundles);
-
-  // One transform-only light pass when the offer first appears. It is a
-  // transition, not a looping keyframe, so the card stays cheap to paint.
-  useEffect(() => {
-    if (!productBundleOffer) {
-      setBundleGlint(false);
-      return undefined;
-    }
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const frame = requestAnimationFrame(() => setBundleGlint(true));
-    return () => cancelAnimationFrame(frame);
-  }, [p?.id, productBundleOffer?.bundle?.id]);
 
   const openBundleProduct = (event, bundledProduct) => {
     // Let the browser handle new tabs and modified clicks; plain taps stay in
@@ -669,6 +671,8 @@ export default function ProductPage() {
               stockFor={(size) => sellableStockFor(p, size, selColor)}
               onOpenSizeGuide={() => setSizeGuideOpen(true)}
             />
+
+            <MemoryDiscountGame />
 
             {/* The reassurance reads before the action, so the buy row is the
                 last thing the eye lands on. */}

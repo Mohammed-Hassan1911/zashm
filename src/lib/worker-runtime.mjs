@@ -5,10 +5,12 @@ import ordersHandler from '../../api/orders.js';
 import authHandler from '../../api/auth.js';
 import sitemapHandler, { resolveSiteOrigin, siteOriginsForRewrite } from '../../api/sitemap.mjs';
 import couponValidateHandler from '../../api/coupons/validate.js';
+import gameHandler from '../../api/_game.js';
 import reviewsHandler from '../../api/reviews.js';
 import adminProductsHandler from '../../api/admin/products.js';
 import adminOrdersHandler from '../../api/admin/orders.js';
 import adminCouponsHandler from '../../api/admin/coupons.js';
+import adminGameCouponsHandler from '../../api/admin/_game-coupons.js';
 import adminBundlesHandler from '../../api/admin/_bundles.js';
 import bundlesHandler from '../../api/_bundles.js';
 import adminUsersHandler from '../../api/admin/users.js';
@@ -219,10 +221,12 @@ const API_ROUTES = new Map([
   ['/api/auth', { handler: authHandler }],
   ['/api/errors', { handler: authHandler, query: { __zshm_route: 'errors' } }],
   ['/api/coupons/validate', { handler: couponValidateHandler }],
+  ['/api/game', { handler: gameHandler, query: { __zshm_route: 'game' } }],
   ['/api/reviews', { handler: reviewsHandler }],
   ['/api/admin/products', { handler: adminProductsHandler }],
   ['/api/admin/orders', { handler: adminOrdersHandler }],
   ['/api/admin/coupons', { handler: adminCouponsHandler }],
+  ['/api/admin/game-coupons', { handler: adminGameCouponsHandler }],
   ['/api/admin/bundles', { handler: adminBundlesHandler }],
   ['/api/bundles', { handler: bundlesHandler }],
   ['/api/admin/users', { handler: adminUsersHandler }],

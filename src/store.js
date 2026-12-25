@@ -340,6 +340,11 @@ export const useStore = create((set, get) => ({
   discounts: [],
   discountsLoadStatus: 'idle',
   discountsError: null,
+  // Admin-only pool for the Match & Unlock game: unique, single-use codes.
+  gameCoupons: [],
+  gameCouponsStats: { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 },
+  gameCouponsLoadStatus: 'idle',
+  gameCouponsError: null,
   // Public offers are read-only for shoppers; the admin copy is loaded from
   // /api/admin/bundles only for users with discounts.read.
   bundles: [],
@@ -1302,6 +1307,47 @@ export const useStore = create((set, get) => ({
       await get().refreshDiscounts();
       throw err;
     }
+  },
+
+  refreshGameCoupons: async () => {
+    set({ gameCouponsLoadStatus: 'loading', gameCouponsError: null });
+    try {
+      const payload = await api.get('/admin/game-coupons');
+      set({
+        gameCoupons: Array.isArray(payload.coupons) ? payload.coupons : [],
+        gameCouponsStats: payload.stats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 },
+        gameCouponsLoadStatus: 'success',
+        gameCouponsError: null,
+      });
+      return payload;
+    } catch (err) {
+      const unauthorized = err && (err.status === 401 || err.status === 403);
+      set({
+        ...(unauthorized ? { gameCoupons: [] } : {}),
+        gameCouponsLoadStatus: 'error',
+        gameCouponsError: (err && err.message) || 'Could not load game discounts',
+      });
+      if (!unauthorized) console.error('refreshGameCoupons failed:', err && err.message);
+      return null;
+    }
+  },
+
+  generateGameCoupons: async (input) => {
+    const payload = await api.post('/admin/game-coupons', input);
+    await get().refreshGameCoupons();
+    return payload;
+  },
+
+  updateGameCoupon: async (id, active) => {
+    const payload = await api.patch('/admin/game-coupons', { id, active });
+    await get().refreshGameCoupons();
+    return payload;
+  },
+
+  deleteGameCoupon: async (id) => {
+    const payload = await api.del('/admin/game-coupons', { id });
+    await get().refreshGameCoupons();
+    return payload;
   },
 
   importProducts: async (list) => {

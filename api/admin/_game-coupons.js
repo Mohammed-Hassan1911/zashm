@@ -1,0 +1,321 @@
+'use strict';
+
+/**
+ * Admin "Game Discounts" pool management, mounted on the existing
+ * /api/admin/coupons serverless function via __zshm_route=game.
+ *
+ *   GET    /api/admin/game-coupons             -> { coupons, stats }
+ *   POST   /api/admin/game-coupons             -> generate a batch (max 50)
+ *   PATCH  /api/admin/game-coupons             -> { id, active } pause/resume
+ *   DELETE /api/admin/game-coupons             -> { id } delete an unused code
+ *
+ * All mutations require discounts.write; reads require discounts.read.
+ */
+
+const crypto = require('crypto');
+const {
+  json,
+  applyCors,
+  handleOptions,
+  readBody,
+  clientIp,
+  rateLimitShared,
+  tooMany,
+  requirePerm,
+  supabaseAdmin,
+  cairoDateString,
+} = require('../_lib');
+const {
+  POOL_AVAILABLE,
+  POOL_QUERY,
+  GAME_CODE_RE,
+  GAME_COUPON_COLUMNS,
+  parsePoolDescription,
+  makeBatchId,
+  randomGameCode,
+  poolStats,
+} = require('../_game-pool');
+
+const MAX_PER_BATCH = 50;
+const MAX_AVAILABLE_POOL = 100;
+const MAX_LIST = 500;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function logError(action, err) {
+  console.error(action, (err && err.code) || 'unknown');
+}
+
+function getId(req, body) {
+  const q = (req.query && req.query.id) || (body && body.id) || '';
+  const id = String(q).trim();
+  return /^[1-9]\d{0,18}$/.test(id) ? id : '';
+}
+
+function datePlusDays(dateStr, days) {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+async function loadGameCoupons(sb) {
+  const { data, error } = await sb.from('coupons')
+    .select(GAME_COUPON_COLUMNS)
+    .like('description', POOL_QUERY)
+    .order('id', { ascending: false })
+    .limit(MAX_LIST);
+  if (error) throw error;
+  const rows = (Array.isArray(data) ? data : []).filter((r) => parsePoolDescription(r.description));
+  return {
+    rows,
+    stats: poolStats(rows, cairoDateString()),
+  };
+}
+
+async function listGameCoupons(req, res) {
+  const session = await requirePerm(req, res, 'discounts.read');
+  if (!session) return;
+  const check = await rateLimitShared(`admingamecouponread:${clientIp(req)}`, 120, 60 * 1000);
+  if (!check.allowed) return tooMany(res, check.resetIn);
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const { rows, stats } = await loadGameCoupons(supabaseAdmin());
+    return json(res, 200, { coupons: rows, stats });
+  } catch (err) {
+    logError('Game coupon list failed:', err);
+    return json(res, 500, { error: 'Could not load game discounts' });
+  }
+}
+
+function validateBatchInput(body) {
+  const rawPct = body && body.percentage;
+  const percentage = Number(rawPct);
+  if (rawPct === '' || rawPct === null || rawPct === undefined ||
+      !Number.isFinite(percentage) || percentage <= 0 || percentage > 100 ||
+      Math.round(percentage * 100) !== percentage * 100) {
+    return null;
+  }
+  const count = body.count === undefined || body.count === '' || body.count === null
+    ? MAX_PER_BATCH
+    : Number(body.count);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_PER_BATCH) return null;
+
+  const today = cairoDateString();
+  const startDate = body.startDate || today;
+  const endDate = body.endDate || datePlusDays(startDate, 30);
+  if (!DATE_RE.test(startDate) || !DATE_RE.test(endDate) || endDate < startDate) return null;
+  const mode = body.mode === 'add' ? 'add' : 'replace';
+  return { percentage, count, startDate, endDate, mode };
+}
+
+async function generateBatch(req, res, body) {
+  const session = await requirePerm(req, res, 'discounts.write');
+  if (!session) return;
+  const check = await rateLimitShared(`adminwrite:${clientIp(req)}`, 60, 60 * 1000);
+  if (!check.allowed) return tooMany(res, check.resetIn);
+
+  const input = validateBatchInput(body);
+  if (!input) {
+    return json(res, 422, {
+      error: 'Enter a percentage (0-100, max 2 decimals), 1-50 codes, and valid start/end dates.',
+    });
+  }
+
+  try {
+    const sb = supabaseAdmin();
+    const { stats: before, rows } = await loadGameCoupons(sb);
+    if (input.mode === 'add' && before.available + input.count > MAX_AVAILABLE_POOL) {
+      return json(res, 409, {
+        error: `At most ${MAX_AVAILABLE_POOL} unused game codes can be available at once. Use "Replace batch" to rotate them.`,
+      });
+    }
+
+    // Find the highest existing id so batch ids never collide with earlier rows.
+    const { data: lastRow, error: lastErr } = await sb.from('coupons')
+      .select('id').order('id', { ascending: false }).limit(1);
+    if (lastErr) throw lastErr;
+    const maxId = Array.isArray(lastRow) && lastRow[0] && Number.isFinite(Number(lastRow[0].id))
+      ? Number(lastRow[0].id)
+      : 0;
+    const baseId = Math.max(Date.now(), maxId + 1);
+    const existingCodes = new Set(rows.map((r) => r.code));
+
+    let created = null;
+    let insertErr = null;
+    for (let attempt = 0; attempt < 3 && !created; attempt += 1) {
+      const batchId = makeBatchId(crypto);
+      const description = POOL_AVAILABLE + batchId;
+      const codes = [];
+      while (codes.length < input.count) {
+        const code = randomGameCode(crypto);
+        if (existingCodes.has(code)) continue;
+        existingCodes.add(code);
+        codes.push(code);
+      }
+      const records = codes.map((code, i) => ({
+        id: baseId + i,
+        code,
+        type: 'percentage',
+        value: input.percentage,
+        discountValue: input.percentage,
+        active: true,
+        description,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        usageLimit: 1,
+        usageCount: 0,
+        minOrderAmount: 0,
+        maxDiscount: null,
+        createdAt: new Date().toISOString(),
+      }));
+      const result = await sb.from('coupons').insert(records).select(GAME_COUPON_COLUMNS);
+      if (result.error) {
+        // A code collision (SQLSTATE 23505) is retried with a new batch.
+        if (result.error.code === '23505' && attempt < 2) continue;
+        insertErr = result.error;
+      } else {
+        created = result.data || [];
+      }
+    }
+    if (insertErr) throw insertErr;
+    if (!created) return json(res, 500, { error: 'Could not generate unique game codes. Please retry.' });
+
+    let deactivated = 0;
+    if (input.mode === 'replace') {
+      const newBatch = parsePoolDescription(created[0] && created[0].description);
+      const oldAvailable = rows.filter((r) => {
+        const parsed = parsePoolDescription(r.description);
+        return parsed && parsed.state === 'available' &&
+          (!newBatch || parsed.batch !== newBatch.batch);
+      });
+      if (oldAvailable.length) {
+        const ids = oldAvailable.map((r) => r.id);
+        const upd = await sb.from('coupons').update({ active: false }).in('id', ids).eq('active', true);
+        if (upd.error) throw upd.error;
+        deactivated = ids.length;
+      }
+    }
+
+    const { stats } = await loadGameCoupons(sb);
+    return json(res, 200, {
+      success: true,
+      createdCount: created.length,
+      codes: created.map((c) => c.code),
+      deactivated,
+      stats,
+    });
+  } catch (err) {
+    logError('Game coupon batch failed:', err);
+    const msg = err && err.code === '23505'
+      ? 'A generated code already exists. Please retry.'
+      : 'Could not generate game discounts';
+    return json(res, err && err.code === '23505' ? 409 : 500, { error: msg });
+  }
+}
+
+async function updateGameCoupon(req, res, body) {
+  const session = await requirePerm(req, res, 'discounts.write');
+  if (!session) return;
+  const check = await rateLimitShared(`adminwrite:${clientIp(req)}`, 60, 60 * 1000);
+  if (!check.allowed) return tooMany(res, check.resetIn);
+
+  const id = getId(req, body);
+  const active = body && body.active;
+  if (!id || typeof active !== 'boolean') {
+    return json(res, 400, { error: 'A game discount id and active flag are required' });
+  }
+  try {
+    const sb = supabaseAdmin();
+    const { data: existing, error: findErr } = await sb.from('coupons')
+      .select(GAME_COUPON_COLUMNS).eq('id', id).maybeSingle();
+    if (findErr) throw findErr;
+    if (!existing || !parsePoolDescription(existing.description)) {
+      return json(res, 404, { error: 'Game discount not found' });
+    }
+    const { error } = await sb.from('coupons').update({ active }).eq('id', id);
+    if (error) throw error;
+    const { data: fresh } = await sb.from('coupons')
+      .select(GAME_COUPON_COLUMNS).eq('id', id).maybeSingle();
+    const { stats } = await loadGameCoupons(sb);
+    return json(res, 200, { success: true, coupon: fresh, stats });
+  } catch (err) {
+    logError('Game coupon update failed:', err);
+    return json(res, 500, { error: 'Could not update game discount' });
+  }
+}
+
+async function deleteGameCoupon(req, res, body) {
+  const session = await requirePerm(req, res, 'discounts.write');
+  if (!session) return;
+  const check = await rateLimitShared(`adminwrite:${clientIp(req)}`, 60, 60 * 1000);
+  if (!check.allowed) return tooMany(res, check.resetIn);
+
+  const id = getId(req, body);
+  if (!id) return json(res, 400, { error: 'A game discount id is required' });
+  try {
+    const sb = supabaseAdmin();
+    const { data: coupon, error: findErr } = await sb.from('coupons')
+      .select('id,code,description,usageCount').eq('id', id).maybeSingle();
+    if (findErr) throw findErr;
+    if (!coupon) return json(res, 404, { error: 'Game discount not found' });
+    const parsed = parsePoolDescription(coupon.description);
+    if (!parsed) return json(res, 404, { error: 'Game discount not found' });
+    if (parsed.state !== 'available' || Number(coupon.usageCount || 0) > 0) {
+      return json(res, 409, { error: 'Only unclaimed game codes can be deleted.' });
+    }
+    // Same open-order guard as the regular discount console.
+    const { data: orders, error: ordersErr } = await sb.from('orders')
+      .select('id,status').eq('discountCode', coupon.code);
+    if (ordersErr) throw ordersErr;
+    const openOrders = (orders || []).filter(
+      (o) => String(o.status || '').toLowerCase() !== 'cancelled'
+    );
+    if (openOrders.length) {
+      return json(res, 409, {
+        error: 'This code is used by open orders and cannot be deleted.',
+      });
+    }
+    const { error } = await sb.from('coupons').delete().eq('id', id);
+    if (error) {
+      if (error.code === '23503') {
+        return json(res, 409, { error: 'This code is used by open orders and cannot be deleted.' });
+      }
+      throw error;
+    }
+    const { stats } = await loadGameCoupons(sb);
+    return json(res, 200, { success: true, stats });
+  } catch (err) {
+    logError('Game coupon delete failed:', err);
+    return json(res, 500, { error: 'Could not delete game discount' });
+  }
+}
+
+module.exports = async function handler(req, res) {
+  applyCors(req, res);
+  if (req.method === 'OPTIONS') return handleOptions(req, res);
+  if (req.method === 'GET') return listGameCoupons(req, res);
+  let body = {};
+  if (req.method === 'POST' || req.method === 'PATCH') {
+    try {
+      body = await readBody(req, 32 * 1024);
+    } catch (e) {
+      return json(res, e.status || 400, { error: 'Invalid request body' });
+    }
+  } else if (req.method === 'DELETE') {
+    try { body = await readBody(req, 8 * 1024); } catch { /* tolerated */ }
+  } else {
+    res.setHeader('Allow', 'GET, POST, PATCH, DELETE, OPTIONS');
+    return json(res, 405, { error: 'Method not allowed' });
+  }
+  if (req.method === 'POST') return generateBatch(req, res, body);
+  if (req.method === 'PATCH') return updateGameCoupon(req, res, body);
+  return deleteGameCoupon(req, res, body);
+};
+
+module.exports._test = {
+  MAX_PER_BATCH,
+  MAX_AVAILABLE_POOL,
+  validateBatchInput,
+  GAME_CODE_RE,
+  randomGameCode,
+};

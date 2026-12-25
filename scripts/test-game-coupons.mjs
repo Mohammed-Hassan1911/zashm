@@ -1,0 +1,219 @@
+/**
+ * Behaviour + contract tests for the admin "Game Discounts" pool.
+ * Exercises api/admin/_game-coupons.js and api/admin/coupons.js dispatch
+ * against an in-memory coupons/orders table.
+ *
+ *   node scripts/test-game-coupons.mjs
+ */
+import { EventEmitter } from 'node:events';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { createFakeDb } = require('./lib/fake-game-db.cjs');
+
+let pass = 0;
+let fail = 0;
+function ok(value, label) {
+  if (value) { pass += 1; if (process.env.VERBOSE) console.log(`  ok  ${label}`); }
+  else { fail += 1; console.log(`  FAIL ${label}`); }
+}
+function eq(actual, expected, label) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  ok(a === e, `${label}${a === e ? '' : `\n       expected ${e}\n       actual   ${a}`}`);
+}
+
+const db = createFakeDb();
+const libPath = require.resolve('../api/_lib.js');
+const poolPath = require.resolve('../api/_game-pool.js');
+
+const fakeLib = {
+  json: (res, status, body) => {
+    res.statusCode = status;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify(body));
+  },
+  applyCors: () => {},
+  handleOptions: (req, res) => { res.statusCode = 204; res.end(); },
+  readBody: (req, maxBytes) => new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > maxBytes) reject(Object.assign(new Error('Too large'), { status: 413 })); else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(Object.assign(new Error('Bad JSON'), { status: 400 })); } });
+  }),
+  clientIp: () => '127.0.0.1',
+  rateLimitShared: async () => ({ allowed: true, remaining: 100, resetIn: 60, degraded: false }),
+  tooMany: (res, resetIn) => { res.statusCode = 429; res.end(JSON.stringify({ error: 'Too many requests', resetIn })); },
+  requirePerm: async (req, res, perm) => {
+    const perms = String((req.headers && req.headers['x-test-perms']) || '').split(',');
+    if (perms.includes(perm)) return { userId: 1, role: 'admin' };
+    fakeLib.json(res, 403, { error: 'Forbidden' });
+    return null;
+  },
+  supabaseAdmin: () => db,
+  cairoDateString: () => '2026-12-25',
+};
+
+require.cache[libPath] = { id: libPath, filename: libPath, loaded: true, children: [], paths: [], exports: fakeLib };
+const pool = require('../api/_game-pool.js');
+require.cache[poolPath] = { id: poolPath, filename: poolPath, loaded: true, children: [], paths: [], exports: pool };
+
+const handler = require('../api/admin/_game-coupons.js');
+const adminCoupons = require('../api/admin/coupons.js');
+
+class Res {
+  constructor() { this.statusCode = 200; this.headers = {}; this.body = ''; }
+  setHeader(k, v) { this.headers[String(k).toLowerCase()] = v; }
+  end(body) { this.body = body === undefined ? '' : String(body); }
+  get json() { try { return JSON.parse(this.body); } catch { return {}; } }
+}
+
+async function call(body, { method = 'POST', perms = 'discounts.read,discounts.write', query = {} } = {}) {
+  const req = new EventEmitter();
+  req.method = method;
+  req.query = query;
+  req.headers = { 'content-type': 'application/json', 'x-test-perms': perms };
+  const res = new Res();
+  const p = handler(req, res);
+  if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
+    setImmediate(() => {
+      req.emit('data', Buffer.from(JSON.stringify(body || {})));
+      req.emit('end');
+    });
+  }
+  await p;
+  return res;
+}
+
+console.log('\n[1] code generator and pool contract');
+{
+  const crypto = require('node:crypto');
+  const codes = new Set();
+  for (let i = 0; i < 200; i += 1) {
+    const code = pool.randomGameCode(crypto);
+    ok(pool.GAME_CODE_RE.test(code), 'generated code matches PLAYXXXXXXXX');
+    codes.add(code);
+  }
+  eq(codes.size, 200, '200 generated codes are unique');
+  eq(pool.parsePoolDescription('ZASHM_GAME:available:aaaaaaaaaaaa'), { state: 'available', batch: 'aaaaaaaaaaaa' }, 'parses available tag');
+  eq(pool.parsePoolDescription('ZASHM_GAME:assigned:bbbbbbbbbbbb'), { state: 'assigned', batch: 'bbbbbbbbbbbb' }, 'parses assigned tag');
+  eq(pool.parsePoolDescription('SAVE10'), null, 'ignores normal discount codes');
+}
+
+console.log('\n[2] authorization');
+{
+  eq((await call({}, { method: 'GET', perms: '' })).statusCode, 403, 'GET requires discounts.read');
+  eq((await call({ percentage: 10 }, { perms: 'discounts.read' })).statusCode, 403, 'generate requires discounts.write');
+  eq((await call({ id: 1, active: false }, { method: 'PATCH', perms: 'discounts.read' })).statusCode, 403, 'pause requires discounts.write');
+  eq((await call({ id: 1 }, { method: 'DELETE', perms: 'discounts.read' })).statusCode, 403, 'delete requires discounts.write');
+  eq((await call({}, { method: 'GET' })).statusCode, 200, 'discounts.read can list the pool');
+}
+
+console.log('\n[3] batch generation and validation');
+{
+  const bad = [
+    { percentage: 0, count: 50 },
+    { percentage: 101, count: 50 },
+    { percentage: 10.123, count: 50 },
+    { percentage: 10, count: 0 },
+    { percentage: 10, count: 51 },
+    { percentage: 10, count: 50, startDate: '2026-12-30', endDate: '2026-12-01' },
+    { percentage: 10, count: 50, endDate: 'bad-date' },
+  ];
+  for (const input of bad) {
+    eq((await call(input)).statusCode, 422, `rejects ${JSON.stringify(input)}`);
+  }
+  const res = await call({ percentage: 12.5, count: 50, startDate: '2026-12-25', endDate: '2027-01-24' });
+  eq(res.statusCode, 200, 'generates a 50-code batch');
+  eq(res.json.createdCount, 50, 'createdCount is 50');
+  eq(new Set(res.json.codes).size, 50, 'all 50 codes are unique');
+  eq(res.json.stats.available, 50, 'stats reports 50 ready codes');
+  const rows = db.tables.coupons;
+  eq(rows.length, 50, '50 coupon rows were inserted');
+  ok(rows.every((r) => r.type === 'percentage' && r.value === 12.5 && r.discountValue === 12.5), 'all codes share the owner percentage');
+  ok(rows.every((r) => r.usageLimit === 1 && r.usageCount === 0 && r.active === true), 'all codes are single-use and active');
+  ok(rows.every((r) => /^ZASHM_GAME:available:[a-f0-9]{12}$/.test(r.description)), 'all codes carry the available pool tag');
+}
+
+console.log('\n[4] replacing and adding batches');
+{
+  const replace = await call({ percentage: 15, count: 50, mode: 'replace' });
+  eq(replace.statusCode, 200, 'replace succeeds');
+  eq(replace.json.deactivated, 50, 'old ready batch was paused');
+  eq(replace.json.stats.available, 50, 'new batch is the only ready pool');
+  eq(db.tables.coupons.filter((r) => r.active === false).length, 50, 'old rows kept inactive for history (no destructive delete)');
+
+  const exactCap = await call({ percentage: 15, count: 50, mode: 'add' });
+  eq(exactCap.statusCode, 200, 'add can fill the pool up to 100 ready codes');
+  eq(exactCap.json.stats.available, 100, 'pool now has 100 ready codes');
+  const tooMany = await call({ percentage: 15, count: 1, mode: 'add' });
+  eq(tooMany.statusCode, 409, 'add cannot exceed the 100-code available cap');
+  const replaceAgain = await call({ percentage: 10, count: 50, mode: 'replace' });
+  eq(replaceAgain.statusCode, 200, 'rotating again works indefinitely');
+  eq(replaceAgain.json.stats.available, 50, 'only the fresh 50 are ready');
+}
+
+console.log('\n[5] pause, resume and safe deletion');
+{
+  const list = await call({}, { method: 'GET' });
+  const ready = list.json.coupons.filter((r) => /^ZASHM_GAME:available:/.test(r.description) && r.active);
+  eq(ready.length, 50, 'GET returns 50 ready codes after the last rotation');
+  eq(ready.length, 50, 'GET returns 50 active codes');
+
+  const nonGame = { id: 999, code: 'SAVE10', description: 'Summer promo', active: true, usageCount: 0 };
+  db.tables.coupons.unshift(nonGame);
+  eq((await call({ id: 999, active: false }, { method: 'PATCH' })).statusCode, 404, 'cannot mutate a normal discount through game routes');
+  eq((await call({ id: 999 }, { method: 'DELETE' })).statusCode, 404, 'cannot delete a normal discount through game routes');
+
+  const target = ready[0];
+  eq((await call({ id: target.id, active: false }, { method: 'PATCH' })).statusCode, 200, 'pause succeeds');
+  eq((await call({}, { method: 'GET' })).json.stats.available, 49, 'paused code leaves the ready pool');
+  eq((await call({ id: target.id, active: true }, { method: 'PATCH' })).statusCode, 200, 'resume succeeds');
+
+  const mutate = (id, patch) => Object.assign(db.tables.coupons.find((r) => r.id === id), patch);
+  mutate(ready[1].id, { description: ready[1].description.replace('ZASHM_GAME:available:', 'ZASHM_GAME:assigned:') });
+  eq((await call({ id: ready[1].id }, { method: 'DELETE' })).statusCode, 409, 'assigned code cannot be deleted');
+
+  mutate(ready[2].id, { usageCount: 1 });
+  eq((await call({ id: ready[2].id }, { method: 'DELETE' })).statusCode, 409, 'redeemed code cannot be deleted');
+
+  const inOrder = ready[3];
+  db.tables.orders.push({ id: 'ZSH-TEST', discountCode: inOrder.code, status: 'Pending' });
+  eq((await call({ id: inOrder.id }, { method: 'DELETE' })).statusCode, 409, 'code used by an open order cannot be deleted');
+
+  eq((await call({ id: target.id }, { method: 'DELETE' })).statusCode, 200, 'unused ready code can be deleted');
+  eq((await call({}, { method: 'GET' })).json.stats.available, 47, 'stats reflect assignment, redemption and deletion');
+}
+
+console.log('\n[6] admin dispatcher and frontend contracts');
+{
+  const dispatchReq = new EventEmitter();
+  dispatchReq.method = 'OPTIONS';
+  dispatchReq.query = { __zshm_route: 'game' };
+  dispatchReq.headers = {};
+  const dispatchRes = new Res();
+  await adminCoupons(dispatchReq, dispatchRes);
+  eq(dispatchRes.statusCode, 204, '/api/admin/coupons dispatches __zshm_route=game');
+
+  const read = (p) => readFileSync(join(ROOT, p), 'utf8');
+  const adminSrc = read('src/pages/AdminApp.js');
+  ok(/id:'game', label:'Game Discounts'/.test(adminSrc), 'sidebar has a Game Discounts section');
+  ok(/function GameDiscountsPanel/.test(adminSrc) && /adminPage === 'game'/.test(adminSrc), 'GameDiscountsPanel is rendered for the game page');
+  ok(/generateGameCoupons|refreshGameCoupons/.test(adminSrc), 'panel calls the game coupon pool actions');
+  const authSrc = read('src/lib/auth.js');
+  ok(/game: 'discounts\.read'/.test(authSrc), 'game page uses the existing discounts.read permission');
+  const storeSrc = read('src/store.js');
+  ok(/'\/admin\/game-coupons'/.test(storeSrc), 'store calls /admin/game-coupons');
+  const workerSrc = read('src/lib/worker-runtime.mjs');
+  ok(/\['\/api\/admin\/game-coupons', \{ handler: adminGameCouponsHandler \}\]/.test(workerSrc), 'Worker routes /api/admin/game-coupons');
+  ok(/api\/admin\/_game-coupons\.js/.test(workerSrc), 'Worker bundles the admin game coupon handler');
+  const vercel = JSON.parse(read('vercel.json'));
+  ok((vercel.rewrites || []).some((r) => r.source === '/api/admin/game-coupons'), 'Vercel rewrites /api/admin/game-coupons');
+}
+
+console.log(`\ngame-coupons: ${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

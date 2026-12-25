@@ -8,7 +8,7 @@ import {
   Upload, Filter, RefreshCw, ChevronLeft, ChevronRight,
   ArrowUpRight, ArrowDownRight, Package2, Menu, X, MessageSquare,
   Flame, Phone, Smartphone, ClipboardList, Link2, CalendarDays, Hash,
-  Palette, Volume2, VolumeX,
+  Palette, Volume2, VolumeX, Gamepad2,
 } from 'lucide-react';
 import { useStore } from '../store';
 import { useAuth } from '../lib/auth';
@@ -132,6 +132,7 @@ const SIDEBAR = [
   { id:'products', label:'Products', icon:Package, perm:'products.read' },
   { id:'discounts', label:'Discounts', icon:Tag, perm:'discounts.read' },
   { id:'bundles', label:'Bundles', icon:Gift, perm:'discounts.read' },
+  { id:'game', label:'Game Discounts', icon:Gamepad2, perm:'discounts.read' },
   { id:'reviews', label:'Reviews', icon:MessageSquare, perm:'reviews.read', badge:'reviews' },
   { id:'analytics', label:'Analytics', icon:BarChart2, perm:'analytics.read' },
   { id:'users', label:'Users', icon:Users, perm:'users.read' },
@@ -482,6 +483,7 @@ export default function AdminApp() {
             {adminPage === 'products' && canAccess('products') && <ProductsPanel canEdit={canAccess('products.write')} showForm={productFormOpen} setShowForm={setProductFormOpen} />}
             {adminPage === 'discounts' && canAccess('discounts') && <DiscountsPanel canEdit={canAccess('discounts.write')} />}
             {adminPage === 'bundles' && canAccess('bundles') && <BundlesPanel canEdit={canAccess('discounts.write')} />}
+            {adminPage === 'game' && canAccess('game') && <GameDiscountsPanel canEdit={canAccess('discounts.write')} />}
             {adminPage === 'reviews' && canAccess('reviews') && <ReviewsPanel canEdit={canAccess('reviews.write')} onCountsChange={setPendingReviews} />}
             {adminPage === 'analytics' && canAccess('analytics') && <AnalyticsPanel />}
 
@@ -3466,6 +3468,272 @@ function BundlesPanel({ canEdit }) {
           </>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+// ─── GAME DISCOUNTS PANEL ─────────────────────────────────────────────────────
+// Generates and manages the pool of unique, single-use percentage coupons that
+// the Match & Unlock drawer game hands out to winners. No static code exists.
+function gameCouponState(c, today) {
+  const note = /^ZASHM_GAME:(available|assigned):/.exec(String(c.description || ''));
+  if (Number(c.usageCount || 0) > 0) return { key: 'redeemed', label: 'Used', color: '#27ae60' };
+  if (!c.active || !(c.startDate <= today && c.endDate >= today)) return { key: 'inactive', label: 'Paused / expired', color: 'var(--text3)' };
+  if (note && note[1] === 'assigned') return { key: 'assigned', label: 'Given to a player', color: 'var(--gold)' };
+  if (note && note[1] === 'available') return { key: 'available', label: 'Ready', color: '#3498db' };
+  return { key: 'other', label: '—', color: 'var(--text3)' };
+}
+
+function GameDiscountsPanel({ canEdit }) {
+  const {
+    gameCoupons, gameCouponsStats, gameCouponsLoadStatus, gameCouponsError,
+    refreshGameCoupons, generateGameCoupons, updateGameCoupon, deleteGameCoupon,
+  } = useStore();
+  const today = cairoTodayKey();
+  const defaultEnd = useMemo(() => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 30);
+    return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+  }, [today]);
+  const [form, setForm] = useState({ percentage: '10', count: '50', startDate: today, endDate: defaultEnd, mode: 'replace' });
+  const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState(null);
+  const [filter, setFilter] = useState('all');
+  const [lastBatch, setLastBatch] = useState([]);
+  const [copied, setCopied] = useState('');
+  const update = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  useEffect(() => {
+    if (gameCouponsLoadStatus === 'idle') refreshGameCoupons();
+  }, [gameCouponsLoadStatus, refreshGameCoupons]);
+
+  const rows = Array.isArray(gameCoupons) ? gameCoupons : [];
+  const stats = gameCouponsStats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 };
+  const visible = rows.filter(c => filter === 'all' || gameCouponState(c, today).key === filter);
+
+  const copy = async (text, key) => {
+    const ok = await copyText(text);
+    if (ok) { setCopied(key); setTimeout(() => setCopied(''), 1500); }
+    else toast.error('Could not copy. Please copy manually.');
+  };
+
+  const handleGenerate = async () => {
+    if (saving) return;
+    const percentage = Number(form.percentage);
+    const count = Number(form.count);
+    if (form.percentage === '' || !Number.isFinite(percentage) || percentage <= 0 || percentage > 100 || Math.round(percentage * 100) !== percentage * 100) {
+      toast.error('Enter a discount percentage between 0.01 and 100.'); return;
+    }
+    if (!Number.isInteger(count) || count < 1 || count > 50) { toast.error('Generate between 1 and 50 codes per batch.'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(form.endDate) || form.endDate < form.startDate) {
+      toast.error('Choose valid start and end dates.'); return;
+    }
+    setSaving(true);
+    try {
+      const res = await generateGameCoupons({
+        percentage, count, startDate: form.startDate, endDate: form.endDate, mode: form.mode,
+      });
+      setLastBatch(Array.isArray(res.codes) ? res.codes : []);
+      toast.success(`Generated ${res.createdCount} unique ${percentage}% codes${res.deactivated ? ` and paused ${res.deactivated} old ones` : ''}.`);
+    } catch (err) {
+      toast.error((err && err.message) || 'Could not generate game discount codes.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggle = async (c) => {
+    if (busyId === c.id) return;
+    setBusyId(c.id);
+    try {
+      await updateGameCoupon(c.id, !c.active);
+      toast.success(c.active ? 'Code paused.' : 'Code activated.');
+    } catch (err) {
+      toast.error((err && err.message) || 'Could not update the code.');
+    } finally { setBusyId(null); }
+  };
+
+  const handleDelete = async (c) => {
+    if (busyId === c.id) return;
+    setBusyId(c.id);
+    try {
+      await deleteGameCoupon(c.id);
+      toast.success('Unused code deleted.');
+    } catch (err) {
+      toast.error((err && err.message) || 'Could not delete the code.');
+    } finally { setBusyId(null); }
+  };
+
+  const loading = gameCouponsLoadStatus === 'loading' || gameCouponsLoadStatus === 'idle';
+  const failed = gameCouponsLoadStatus === 'error';
+  const tileStyle = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' };
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 18 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+          <Gamepad2 size={18} style={{ color: 'var(--gold)' }} />
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, margin: 0 }}>Game Discounts</h2>
+        </div>
+        <p style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.7, margin: '0 0 16px' }}>
+          Each player who wins Match &amp; Unlock receives one unique, single-use percentage code from this pool.
+          Set the percentage once — every code in the batch has the same value. Rotate the pool whenever you want fresh codes.
+        </p>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 14 }}>
+          <div>
+            <label htmlFor="game-pct" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Discount % *</label>
+            <input id="game-pct" type="number" min="0.01" max="100" step="0.01" disabled={!canEdit || saving}
+              value={form.percentage} onChange={e => update('percentage', e.target.value)} placeholder="10" style={{ width: '100%' }} />
+          </div>
+          <div>
+            <label htmlFor="game-count" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Codes to generate *</label>
+            <input id="game-count" type="number" min="1" max="50" step="1" disabled={!canEdit || saving}
+              value={form.count} onChange={e => update('count', e.target.value)} placeholder="50" style={{ width: '100%' }} />
+          </div>
+          <div>
+            <label style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Start</label>
+            <DateField value={form.startDate} onChange={v => update('startDate', v)} ariaLabel="Game discount start date"
+              rangeStart={form.startDate} rangeEnd={form.endDate} />
+          </div>
+          <div>
+            <label style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>End</label>
+            <DateField value={form.endDate} onChange={v => update('endDate', v)} ariaLabel="Game discount end date"
+              minDate={form.startDate} rangeStart={form.startDate} rangeEnd={form.endDate} align="right" />
+          </div>
+          <div>
+            <label htmlFor="game-mode" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Batch mode</label>
+            <select id="game-mode" value={form.mode} disabled={!canEdit || saving} onChange={e => update('mode', e.target.value)} style={{ width: '100%' }}>
+              <option value="replace">Replace old ready codes</option>
+              <option value="add">Add to current pool</option>
+            </select>
+          </div>
+        </div>
+
+        {canEdit && (
+          <button type="button" className="gold-btn" disabled={saving}
+            onClick={handleGenerate} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 18px', opacity: saving ? 0.6 : 1 }}>
+            <Plus size={14} /> {saving ? 'Generating...' : `Generate ${form.count || 50} codes`}
+          </button>
+        )}
+
+        {lastBatch.length > 0 && (
+          <div style={{ marginTop: 14, border: '1px solid rgba(201,168,76,0.3)', background: 'rgba(201,168,76,0.06)', borderRadius: 8, padding: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+              <span style={{ fontSize: 11, color: 'var(--gold-light)' }}>Latest batch — {lastBatch.length} unique codes</span>
+              <button type="button" className="outline-btn" onClick={() => copy(lastBatch.join('\n'), 'batch')} style={{ padding: '5px 10px', fontSize: 10 }}>
+                {copied === 'batch' ? 'Copied all' : 'Copy all codes'}
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {lastBatch.map(code => (
+                <button key={code} type="button" onClick={() => copy(code, code)}
+                  title="Copy code" style={{ fontFamily: 'monospace', fontSize: 11, letterSpacing: 0.5, padding: '4px 8px', borderRadius: 4,
+                    border: '1px solid var(--border)', background: 'var(--bg3)', color: 'var(--text2)', cursor: 'pointer' }}>
+                  {copied === code ? '✓ ' : ''}{code}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10 }}>
+        {[
+          ['Ready', stats.available, '#3498db'],
+          ['Given to players', stats.assigned, 'var(--gold)'],
+          ['Redeemed', stats.redeemed, '#27ae60'],
+          ['Paused / expired', stats.inactive, 'var(--text3)'],
+          ['Total', stats.total, 'var(--text)'],
+        ].map(([label, value, color]) => (
+          <div key={label} style={tileStyle}>
+            <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1 }}>{label}</div>
+            <div style={{ fontSize: 22, fontFamily: 'var(--font-display)', color, marginTop: 4 }}>{value}</div>
+          </div>
+        ))}
+      </div>
+
+      {failed && (
+        <div role="alert" style={{ border: '1px solid rgba(192,57,43,0.35)', background: 'rgba(192,57,43,0.07)', borderRadius: 8, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <p style={{ fontSize: 12, color: 'var(--red-light)', margin: 0 }}>
+            <AlertCircle size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+            Could not load game discounts{gameCouponsError ? ` — ${gameCouponsError}` : ''}
+          </p>
+          <button type="button" onClick={refreshGameCoupons} style={{ padding: '5px 12px', background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 4, color: 'var(--text2)', cursor: 'pointer', fontSize: 11 }}>Retry</button>
+        </div>
+      )}
+
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+          <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 15, margin: 0 }}>Game coupon pool</h3>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {[['all', 'All'], ['available', 'Ready'], ['assigned', 'Given'], ['redeemed', 'Used'], ['inactive', 'Paused']].map(([key, label]) => (
+              <button key={key} type="button" onClick={() => setFilter(key)}
+                style={{ padding: '5px 10px', borderRadius: 4, fontSize: 10, cursor: 'pointer',
+                  border: `1px solid ${filter === key ? 'var(--gold)' : 'var(--border)'}`,
+                  background: filter === key ? 'rgba(201,168,76,0.12)' : 'transparent',
+                  color: filter === key ? 'var(--gold-light)' : 'var(--text3)' }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loading && <p role="status" style={{ fontSize: 12, color: 'var(--text3)' }}>Loading game discounts...</p>}
+        {!loading && !failed && visible.length === 0 && (
+          <DashEmpty icon={Gamepad2} title="No game codes yet"
+            hint="Choose a percentage and generate your first batch of unique game discount codes." />
+        )}
+        {!loading && !failed && visible.length > 0 && (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: 'var(--text3)', fontSize: 10, textTransform: 'uppercase', letterSpacing: 1 }}>
+                  <th style={{ padding: '8px 6px' }}>Code</th>
+                  <th style={{ padding: '8px 6px' }}>Value</th>
+                  <th style={{ padding: '8px 6px' }}>Status</th>
+                  <th style={{ padding: '8px 6px' }}>Valid</th>
+                  <th style={{ padding: '8px 6px', textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map(c => {
+                  const st = gameCouponState(c, today);
+                  return (
+                    <tr key={c.id} style={{ borderTop: '1px solid var(--border)' }}>
+                      <td style={{ padding: '9px 6px', fontFamily: 'monospace', letterSpacing: 0.5, whiteSpace: 'nowrap' }}>
+                        {c.code}
+                        <button type="button" onClick={() => copy(c.code, c.code)} title="Copy code"
+                          style={{ marginLeft: 6, background: 'none', border: 'none', color: 'var(--gold)', cursor: 'pointer', fontSize: 10 }}>
+                          {copied === c.code ? 'Copied' : 'Copy'}
+                        </button>
+                      </td>
+                      <td style={{ padding: '9px 6px', color: 'var(--gold-light)' }}>{c.value}%</td>
+                      <td style={{ padding: '9px 6px', color: st.color, whiteSpace: 'nowrap' }}>{st.label}</td>
+                      <td style={{ padding: '9px 6px', color: 'var(--text3)', whiteSpace: 'nowrap', fontSize: 11 }}>{c.startDate} → {c.endDate}</td>
+                      <td style={{ padding: '9px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {canEdit && st.key !== 'redeemed' && (
+                          <button type="button" disabled={busyId === c.id} onClick={() => handleToggle(c)}
+                            style={{ background: 'none', border: 'none', color: 'var(--text2)', cursor: 'pointer', fontSize: 11, marginRight: 10 }}>
+                            {c.active ? 'Pause' : 'Resume'}
+                          </button>
+                        )}
+                        {canEdit && st.key === 'available' && (
+                          <button type="button" disabled={busyId === c.id} onClick={() => handleDelete(c)}
+                            aria-label={`Delete unused code ${c.code}`} title="Delete unused code"
+                            style={{ background: 'none', border: 'none', color: '#e74c3c', cursor: 'pointer', fontSize: 11 }}>
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

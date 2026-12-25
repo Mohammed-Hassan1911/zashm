@@ -463,7 +463,7 @@ console.log('\n[5] every API handler uses the shared limiter');
 console.log('\n[6] public POST CSRF boundary');
 {
   const publicPosts = [
-    'api/orders.js', 'api/reviews.js', 'api/coupons/validate.js', 'api/_errors.js',
+    'api/orders.js', 'api/reviews.js', 'api/coupons/validate.js', 'api/_errors.js', 'api/_game.js',
   ];
   for (const file of publicPosts) {
     const src = read(file);

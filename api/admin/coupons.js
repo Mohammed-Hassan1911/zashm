@@ -13,8 +13,10 @@ const {
   validateCouponPayload,
 } = require('../_lib');
 // Vercel Hobby caps the project at 12 Serverless Functions. /api/admin/bundles
-// is rewritten here with a marker instead of adding a 13th function.
+// and /api/admin/game-coupons are rewritten here with a marker instead of
+// adding extra functions.
 const bundlesHandler = require('./_bundles');
+const gameCouponsHandler = require('./_game-coupons');
 
 function getId(req, body) {
   const q = (req.query && req.query.id) || (body && body.id) || '';
@@ -250,6 +252,9 @@ async function deleteCoupon(req, res) {
 }
 
 module.exports = async function handler(req, res) {
+  if (req.query && req.query.__zshm_route === 'game') {
+    return gameCouponsHandler(req, res);
+  }
   if (req.query && req.query.__zshm_route === 'bundles') {
     return bundlesHandler(req, res);
   }

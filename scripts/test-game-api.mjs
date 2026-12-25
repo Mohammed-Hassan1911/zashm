@@ -1,0 +1,364 @@
+/**
+ * Behaviour tests for api/_game.js (server-authoritative unique reward claims).
+ *
+ * The shared _lib is stubbed in require.cache and backed by an in-memory
+ * PostgREST-style coupons table so claims and compare-and-swap races are real.
+ *
+ *   node scripts/test-game-api.mjs
+ */
+import { EventEmitter } from 'node:events';
+import { createRequire } from 'node:module';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { createRequire as createEsmRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const esmRequire = createEsmRequire(import.meta.url);
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { createFakeDb } = esmRequire('./lib/fake-game-db.cjs');
+
+let pass = 0;
+let fail = 0;
+function ok(value, label) {
+  if (value) { pass += 1; if (process.env.VERBOSE) console.log(`  ok  ${label}`); }
+  else { fail += 1; console.log(`  FAIL ${label}`); }
+}
+function eq(actual, expected, label) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  ok(a === e, `${label}${a === e ? '' : `\n       expected ${e}\n       actual   ${a}`}`);
+}
+
+const db = createFakeDb();
+const counters = new Map();
+let limiterDegraded = false;
+const libPath = require.resolve('../api/_lib.js');
+
+function gameRow(code, overrides = {}) {
+  return {
+    id: 1000 + db.tables.coupons.length + 1,
+    code,
+    type: 'percentage',
+    value: 10,
+    discountValue: 10,
+    active: true,
+    description: 'ZASHM_GAME:available:aaaaaaaaaaaa',
+    startDate: '2020-01-01',
+    endDate: '2099-12-31',
+    usageLimit: 1,
+    usageCount: 0,
+    minOrderAmount: 0,
+    maxDiscount: null,
+    ...overrides,
+  };
+}
+
+function seedPool(count, prefix = 'PLAY') {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  db.tables.coupons = Array.from({ length: count }, (_, i) => {
+    let n = i;
+    let suffix = '';
+    for (let k = 0; k < 8; k += 1) {
+      suffix = alphabet[n % alphabet.length] + suffix;
+      n = Math.floor(n / alphabet.length);
+    }
+    return gameRow(`${prefix}${suffix}`);
+  });
+}
+
+const fakeLib = {
+  env: (name) => (name === 'SESSION_SECRET' ? 'test-secret-for-game-reward' : ''),
+  json: (res, status, body) => {
+    res.statusCode = status;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify(body));
+  },
+  applyCors: () => {},
+  handleOptions: (req, res) => { res.statusCode = 204; res.end(); },
+  enforceMutationOrigin: () => true,
+  clientIp: (req) => (req.headers && req.headers['x-fake-ip']) || '127.0.0.1',
+  parseCookies: (req) => {
+    const out = {};
+    const raw = req.headers && req.headers.cookie;
+    if (typeof raw !== 'string') return out;
+    for (const part of raw.split(';')) {
+      const i = part.indexOf('=');
+      if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    }
+    return out;
+  },
+  appendSetCookie: (res, value) => {
+    const prev = res.headers['set-cookie'];
+    if (!prev) res.setHeader('Set-Cookie', value);
+    else if (Array.isArray(prev)) res.setHeader('Set-Cookie', [...prev, value]);
+    else res.setHeader('Set-Cookie', [prev, value]);
+  },
+  rateLimitShared: async (key, max, windowMs, options) => {
+    if (options && options.strict && limiterDegraded) {
+      return { allowed: false, degraded: true, remaining: 0, resetIn: 60 };
+    }
+    const now = Date.now();
+    const cur = counters.get(key);
+    const entry = cur && cur.resetAt > now ? cur : { count: 0, resetAt: now + windowMs };
+    entry.count += 1;
+    counters.set(key, entry);
+    return {
+      allowed: entry.count <= max,
+      degraded: false,
+      remaining: Math.max(0, max - entry.count),
+      resetIn: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  },
+  rateLimitSharedStrict: async (key, max, windowMs) =>
+    fakeLib.rateLimitShared(key, max, windowMs, { strict: true }),
+  rateLimitPeekShared: async (key) => {
+    const cur = counters.get(key);
+    const now = Date.now();
+    if (!cur || cur.resetAt <= now) return { count: 0, resetIn: 0 };
+    return { count: cur.count, resetIn: Math.ceil((cur.resetAt - now) / 1000) };
+  },
+  tooMany: (res, resetIn) => {
+    res.statusCode = 429;
+    res.setHeader('Retry-After', String(resetIn));
+    res.end(JSON.stringify({ error: 'Too many requests' }));
+  },
+  supabaseAdmin: () => db,
+  cairoDateString: () => '2026-12-25',
+  couponIsRedeemable: (row, today) => {
+    if (!row || row.active !== true) return false;
+    if (!(row.startDate <= today && row.endDate >= today)) return false;
+    if (!(Number(row.usageCount || 0) < Number(row.usageLimit || 0))) return false;
+    return Number(row.value || row.discountValue) > 0;
+  },
+  readBody: (req, maxBytes) => new Promise((resolve, reject) => {
+    const contentType = String((req.headers && req.headers['content-type']) || '').toLowerCase();
+    if (contentType && !contentType.startsWith('application/json')) {
+      reject(Object.assign(new Error('Content-Type'), { status: 415 }));
+      return;
+    }
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > maxBytes) reject(Object.assign(new Error('Too large'), { status: 413 })); else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(Object.assign(new Error('Bad JSON'), { status: 400 })); } });
+  }),
+};
+
+require.cache[libPath] = {
+  id: libPath, filename: libPath, loaded: true, children: [], paths: [], exports: fakeLib,
+};
+
+const handler = require('../api/_game.js');
+const T = handler._test;
+
+class Res {
+  constructor() { this.statusCode = 200; this.headers = {}; this.body = ''; this.ended = false; }
+  setHeader(k, v) { this.headers[String(k).toLowerCase()] = v; }
+  end(body) { this.body = body === undefined ? '' : String(body); this.ended = true; }
+  get json() { try { return JSON.parse(this.body); } catch { return {}; } }
+}
+
+async function call(body, { cookie = '', method = 'POST', headers = {} } = {}) {
+  const req = new EventEmitter();
+  req.method = method;
+  req.headers = { 'content-type': 'application/json', origin: 'https://zashm.za-shm.workers.dev', ...headers };
+  if (cookie) req.headers.cookie = cookie;
+  const res = new Res();
+  const p = handler(req, res);
+  if (method === 'POST') {
+    setImmediate(() => {
+      req.emit('data', Buffer.from(JSON.stringify(body)));
+      req.emit('end');
+    });
+  }
+  await p;
+  return res;
+}
+
+function extractCookie(res) {
+  const raw = res.headers['set-cookie'];
+  if (!raw) return '';
+  const list = Array.isArray(raw) ? raw : [raw];
+  const found = list.find((v) => /zashm_game_vid=/.test(v)) || '';
+  const m = /zashm_game_vid=([^;]+)/.exec(found);
+  return m ? `zashm_game_vid=${m[1]}` : '';
+}
+
+function agedPlayToken(visitorId, ageMs) {
+  const crypto = require('node:crypto');
+  const issuedAt = Date.now() - ageMs;
+  const payload = `p1.${issuedAt}.${crypto.randomBytes(16).toString('hex')}`;
+  const sig = crypto.createHmac('sha256', 'test-secret-for-game-reward')
+    .update(`game:${payload}:${visitorId}`).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+console.log('\n[1] signed visitor and play tokens');
+{
+  const visitorId = 'a'.repeat(32);
+  const cookie = T.encodeVisitor(visitorId);
+  eq(T.decodeVisitor(cookie), visitorId, 'valid visitor cookie decodes');
+  eq(T.decodeVisitor(cookie.replace(/.$/, cookie.endsWith('a') ? 'b' : 'a')), null, 'tampered visitor cookie rejected');
+  eq(T.decodeVisitor(T.encodeVisitor(visitorId).replace(/^v1\.\d+/, 'v1.1')), null, 'expired visitor cookie rejected');
+
+  const token = agedPlayToken(visitorId, 6000);
+  ok(T.verifyPlayToken(token, visitorId, Date.now()), '6s-old play token accepted');
+  ok(!T.verifyPlayToken(token, visitorId, Date.now() - 4000), '2s-old play token rejected (too fast)');
+  ok(!T.verifyPlayToken(token, 'b'.repeat(32), Date.now()), 'play token bound to its visitor cookie');
+  ok(!T.verifyPlayToken(token, visitorId, Date.now() + 11 * 60 * 1000), 'expired play token rejected');
+}
+
+console.log('\n[2] start action and pool availability');
+{
+  counters.clear();
+  seedPool(10);
+  const r = await call({ action: 'start' });
+  eq(r.statusCode, 200, 'start returns 200');
+  ok(typeof r.json.token === 'string' && r.json.token.startsWith('p1.'), 'start returns a signed play token');
+  eq(r.json.rewardAvailable, true, 'start reports reward available when an available pool exists');
+  const cookie = extractCookie(r);
+  ok(/zashm_game_vid=v1\./.test(cookie), 'start sets visitor cookie');
+  const setCookie = (Array.isArray(r.headers['set-cookie']) ? r.headers['set-cookie'] : [r.headers['set-cookie']]).join(',');
+  ok(/HttpOnly/.test(setCookie) && /Secure/.test(setCookie) && /SameSite=Strict/.test(setCookie), 'visitor cookie is HttpOnly + Secure + SameSite=Strict');
+
+  const visitorId = T.decodeVisitor(cookie.slice('zashm_game_vid='.length));
+  eq(extractCookie(await call({ action: 'start' }, { cookie })), '', 'reuses existing valid visitor cookie');
+  ok(T.verifyPlayToken(r.json.token, visitorId, Date.now() + 5000), 'issued token is bound to that visitor');
+
+  db.tables.coupons = [];
+  eq((await call({ action: 'start' })).json.rewardAvailable, false, 'empty pool -> rewardAvailable false');
+  seedPool(1, 'PLAYOLD');
+  db.tables.coupons[0].endDate = '2020-01-01';
+  eq((await call({ action: 'start' })).json.rewardAvailable, false, 'expired pool -> rewardAvailable false');
+  db.tables.coupons[0].endDate = '2099-12-31';
+  db.tables.coupons[0].active = false;
+  eq((await call({ action: 'start' })).json.rewardAvailable, false, 'paused pool -> rewardAvailable false');
+  seedPool(2);
+}
+
+console.log('\n[3] reward guards and invalid-request IP budget');
+{
+  counters.clear();
+  seedPool(4);
+  const visitorId = 'c'.repeat(32);
+  const cookie = `zashm_game_vid=${T.encodeVisitor(visitorId)}`;
+  const token = agedPlayToken(visitorId, 6000);
+
+  eq((await call({ action: 'reward', token })).statusCode, 403, 'no visitor cookie -> 403');
+  eq((await call({ action: 'reward', token: agedPlayToken(visitorId, 1000) }, { cookie })).statusCode, 400, 'too-fast play -> 400');
+  eq((await call({ action: 'reward', token: agedPlayToken('d'.repeat(32), 6000) }, { cookie })).statusCode, 400, 'token for another visitor -> 400');
+  eq((await call({ action: 'reward', token: 'garbage' }, { cookie })).statusCode, 400, 'malformed token -> 400');
+  eq((await call({ action: 'bogus' }, { cookie })).statusCode, 400, 'unknown action -> 400');
+  eq((await call({ action: 'start' }, { method: 'GET' })).statusCode, 405, 'GET -> 405');
+  eq(counters.has(`game:reward:ip:127.0.0.1`), false, 'invalid cookie/token requests do not burn the per-IP reward budget');
+
+  db.tables.coupons = [];
+  eq((await call({ action: 'reward', token }, { cookie })).statusCode, 409, 'empty pool -> 409');
+  eq(counters.has(`game:reward:token:${require('node:crypto').createHash('sha256').update(token).digest('hex')}`), false,
+    'empty pool does not burn the single-use token');
+  seedPool(4);
+}
+
+console.log('\n[4] unique reward issuance, single use and 3-per-visitor cap');
+{
+  counters.clear();
+  seedPool(10);
+  const visitorId = 'e'.repeat(32);
+  const cookie = `zashm_game_vid=${T.encodeVisitor(visitorId)}`;
+  const token = agedPlayToken(visitorId, 6000);
+
+  const first = await call({ action: 'reward', token }, { cookie });
+  eq(first.statusCode, 200, 'valid win returns 200');
+  eq(typeof first.json.code, 'string', 'returns one code');
+  ok(/^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(first.json.code), 'code matches the game coupon format');
+  const claimedRow = db.tables.coupons.find((r) => r.code === first.json.code);
+  ok(/^ZASHM_GAME:assigned:/.test(claimedRow.description), 'claimed coupon is marked assigned');
+  eq(claimedRow.usageCount, 0, 'usageCount stays 0 until checkout increments it atomically');
+
+  eq((await call({ action: 'reward', token }, { cookie })).statusCode, 409, 'same play token cannot be redeemed twice');
+  const second = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
+  const third = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
+  eq(second.statusCode, 200, '2nd reward allowed');
+  eq(third.statusCode, 200, '3rd reward allowed');
+  ok(new Set([first.json.code, second.json.code, third.json.code]).size === 3, 'every win gets a different code');
+  eq((await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie })).statusCode, 429, '4th reward blocked by server cap');
+}
+
+console.log('\n[5] concurrent winners claim distinct codes');
+{
+  counters.clear();
+  seedPool(30);
+  const results = await Promise.all(Array.from({ length: 10 }, async (_, i) => {
+    const visitorId = (i + 10).toString(16).padStart(2, '0').repeat(16);
+    const cookie = `zashm_game_vid=${T.encodeVisitor(visitorId)}`;
+    const token = agedPlayToken(visitorId, 6000);
+    return call({ action: 'reward', token }, { cookie, headers: { 'x-fake-ip': `198.51.100.${i + 1}` } });
+  }));
+  ok(results.every((r) => r.statusCode === 200), '10 concurrent winners all succeeded');
+  eq(new Set(results.map((r) => r.json.code)).size, 10, 'all 10 codes are distinct');
+  eq(db.tables.coupons.filter((r) => /^ZASHM_GAME:assigned:/.test(r.description)).length, 10, 'exactly 10 coupons were assigned');
+}
+
+console.log('\n[6] degraded shared limiter fails closed for reward issuance');
+{
+  counters.clear();
+  seedPool(4);
+  limiterDegraded = true;
+  const visitorId = '9'.repeat(32);
+  const cookie = `zashm_game_vid=${T.encodeVisitor(visitorId)}`;
+  const token = agedPlayToken(visitorId, 6000);
+  const res = await call({ action: 'reward', token }, { cookie });
+  ok(res.statusCode === 429 || res.statusCode === 409, 'degraded limiter rejects reward claim');
+  ok(!res.json.code, 'degraded limiter never discloses a code');
+  eq((await call({ action: 'start' })).statusCode, 200, 'game remains playable when shared limiter is degraded');
+  limiterDegraded = false;
+}
+
+console.log('\n[7] client, routing and bundle contracts');
+{
+  const gameSrc = readFileSync(join(ROOT, 'src/components/shop/MemoryDiscountGame.js'), 'utf8');
+  const artSrc = readFileSync(join(ROOT, 'src/components/shop/GameCardArt.js'), 'utf8');
+  ok(!/VITE_GAME_REWARD_CODE|sessionStorage|GAME_REWARD_CODE/.test(gameSrc), 'game component has no embedded reward code or client cap');
+  ok(/GAME_ART/.test(gameSrc) && /GameCardBack/.test(gameSrc), 'game uses the custom luxury card artwork');
+  ok(/linearGradient/.test(artSrc) && /Crown/.test(artSrc) && /Handbag/.test(artSrc), 'artwork defines bespoke gold luxury illustrations');
+  ok(/action: 'start'/.test(gameSrc) && /action: 'reward'/.test(gameSrc), 'game calls the server for start + reward');
+  ok(/if \(autoStart\) startTimer\(\)/.test(gameSrc), 'Play again restarts the 30-second timer');
+  ok(/focusFirstElement/.test(gameSrc) && /trapTabKey/.test(gameSrc) && /redirectOutsideFocus/.test(gameSrc),
+    'uses the shared modal focus trap');
+  ok(/Retry reward/.test(gameSrc), 'claim error offers a retry');
+  const productSrc = readFileSync(join(ROOT, 'src/pages/ProductPage.js'), 'utf8');
+  ok(/<MemoryDiscountGame \/>/.test(productSrc) && productSrc.indexOf('<SizeFinder') < productSrc.indexOf('<MemoryDiscountGame />'),
+    'drawer is mounted right under SizeFinder');
+  const homeSrc = readFileSync(join(ROOT, 'src/pages/HomePage.js'), 'utf8');
+  ok(!/MemoryDiscountGame/.test(homeSrc), 'game removed from the home page');
+  const runtimeSrc = readFileSync(join(ROOT, 'src/lib/worker-runtime.mjs'), 'utf8');
+  ok(/\['\/api\/game'/.test(runtimeSrc), 'Worker routes /api/game');
+  ok(!/GAME_REWARD_CODE/.test(runtimeSrc), 'no static reward code env in the Worker');
+  const apiSrc = readFileSync(join(ROOT, 'api/_game.js'), 'utf8');
+  ok(/rateLimitSharedStrict/.test(apiSrc) && /enforceMutationOrigin/.test(apiSrc), 'reward issuance fails closed and enforces Origin');
+  ok(/claimFromPool/.test(apiSrc) && /\.eq\('description', candidate\.description\)/.test(apiSrc), 'claim uses compare-and-swap on the pool');
+  const poolSrc = readFileSync(join(ROOT, 'api/_game-pool.js'), 'utf8');
+  ok(/ZASHM_GAME:available:/.test(poolSrc) && /ZASHM_GAME:assigned:/.test(poolSrc), 'pool contract is shared between game and admin');
+  const realLibSrc = readFileSync(join(ROOT, 'api/_lib.js'), 'utf8');
+  ok(/  appendSetCookie,\n/.test(realLibSrc.split('module.exports = {')[1] || ''),
+    'api/_lib.js exports appendSetCookie used by the visitor cookie');
+  const vercel = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8'));
+  const rewrite = (source) => (vercel.rewrites || []).find((r) => r.source === source);
+  eq(rewrite('/api/admin/game-coupons')?.destination, '/api/admin/coupons?__zshm_route=game',
+    'Vercel mounts the admin game pool on the existing coupons function');
+
+  const buildDir = join(ROOT, 'build');
+  if (existsSync(buildDir)) {
+    const assets = join(buildDir, 'assets');
+    if (existsSync(assets)) {
+      const files = readdirSync(assets).filter((f) => f.endsWith('.js'));
+      const leaked = files.filter((f) => /GAME_REWARD_CODE|PLAY[A-Z2-9]{8}/.test(readFileSync(join(assets, f), 'utf8')));
+      eq(leaked, [], 'local build contains no static reward code or generated coupon codes');
+    }
+  } else {
+    console.log('  note build/ not present — bundle leak check skipped (run npm run build)');
+  }
+}
+
+console.log(`\ngame-api: ${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

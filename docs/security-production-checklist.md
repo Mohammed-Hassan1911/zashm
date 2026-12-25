@@ -605,11 +605,12 @@ Preview as appropriate. Values are not stored in the repo.
 | `UPSTASH_REDIS_REST_TOKEN` | optional | Token for the above. |
 | `TRACKING_TOKEN_TTL_HOURS` | optional | Unset/empty = new tracking links expire after 720 hours (30 days). A positive number overrides that lifetime. Legacy links now inherit the same bounded lifetime from the order date; rotating `SESSION_SECRET` invalidates all links. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | optional | Order notifications. |
+| Game reward pool | no env var | Unique, single-use percentage coupons are generated from **Admin → Game Discounts** into the existing `coupons` table (tagged `ZASHM_GAME:available:<batch>`). `/api/game` atomically assigns one unclaimed code per winner; no static reward code is stored in the bundle or environment. |
 
 Upstash is the primary shared limiter when configured. The database RPC migration
 is used when Upstash is absent or unavailable. If neither shared provider is
 available, read-only routes keep the bounded per-instance limiter, while login,
-coupon validation, checkout and admin order mutations use
+coupon validation, checkout, game reward issuance and admin order mutations use
 `rateLimitSharedStrict()` and **fail closed with 429** instead of silently
 downgrading to a single instance. Other admin writes (products, coupons, users,
 uploads, reviews) still use the lenient shared limiter and fall back to the

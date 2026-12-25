@@ -176,11 +176,13 @@ for (const file of [
   'api/sitemap.mjs',
   'api/coupons/validate.js',
   'api/_bundles.js',
+  'api/_game.js',
   'api/reviews.js',
   'api/admin/products.js',
   'api/admin/orders.js',
   'api/admin/coupons.js',
   'api/admin/_bundles.js',
+  'api/admin/_game-coupons.js',
   'api/admin/users.js',
   'api/admin/reviews.js',
   'api/admin/upload.js',
@@ -188,6 +190,13 @@ for (const file of [
   ok(workerSource.includes(file), `worker routes ${file}`);
 }
 ok(workerSource.includes("__zshm_route: 'errors'"), '/api/errors rewrite is preserved');
+ok(workerSource.includes("__zshm_route: 'game'"), '/api/game rewrite is preserved');
+ok((await read('api/_game.js')).includes("require('./_game-pool')"), 'game handler imports the shared pool contract');
+ok(workerSource.includes("['/api/admin/game-coupons', { handler: adminGameCouponsHandler }]"),
+  '/api/admin/game-coupons is registered in the Worker');
+const gameOptions = await handleRequest(new Request('https://zashm.example/api/game', { method: 'OPTIONS' }), {});
+eq(gameOptions.status, 204, '/api/game dispatches through the Worker adapter');
+eq(gameOptions.headers.get('X-Robots-Tag'), 'noindex, nofollow, noarchive', '/api/game response gets noindex');
 
 section(4, 'Vercel req/res adapter');
 const request = new Request('https://zashm.example/api/orders?track=ZSH-1&tk=abc', {
