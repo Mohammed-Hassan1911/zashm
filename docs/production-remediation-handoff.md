@@ -2040,3 +2040,28 @@ browser check confirms Start / Shuffle immediately starts the 30s countdown
 (3/0). Rollback target for this version is
 `7d57b2c9-9699-4e9a-90f4-f53b1517d9fd`:
 `npx wrangler rollback 7d57b2c9-9699-4e9a-90f4-f53b1517d9fd --config wrangler.production.toml`.
+
+### 13.38 Start-only 3‑2‑1 launch and harder Match & Unlock (2026-12-25, owner-approved)
+
+Owner request: cards must not start the game on tap — only the Start control
+starts it, with a 3‑2‑1 countdown; smaller/prettier card art; more exciting and
+harder gameplay; then commit, push and deploy.
+
+- `src/components/shop/MemoryDiscountGame.js`:
+  - `cardsDisabled` now requires `status === 'playing'` and a valid server
+    play token; tapping a card while idle does nothing.
+  - `playAgain` (Start / Shuffle and Play again) fetches a fresh `/api/game`
+    start token and runs `launchCountdown` (3 → 2 → 1, 800ms per beat with
+    gold "GET READY" overlay) before `resetBoard(true)` starts the 30s clock.
+  - Harder/exciting play: mismatches cost 2s with a visible `−2s` flash,
+    flip-back shortened from 650ms to 420ms, moves + streak HUD, gold progress
+    bar, pulsing urgent timer ≤10s, match glow and an `UNLOCKED in Xs · Y moves`
+    win banner.
+- `src/components/shop/GameCardArt.js`: artwork scaled to 0.75 inside a smaller
+  halo, refined diamond-framed monogram card back.
+- Regression coverage: `test-memory-game` 26/0, `test-game-api` 59/0,
+  `game-countdown` 12/0 (idle lock, 3‑2‑1, no clock during countdown, −2s
+  penalty, win banner), `game-play` 11/0, `drawer-viewports` 20/0.
+- Gates: `npm test` → 16 SQL suites actually ran, 0 skipped / 0 failed;
+  `npm run build` and deployable `build-production` → `READY TO DEPLOY`;
+  `gate:production` → `READY`; `wrangler deploy --dry-run` clean.

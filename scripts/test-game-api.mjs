@@ -322,7 +322,8 @@ console.log('\n[7] client, routing and bundle contracts');
   ok(/GAME_ART/.test(gameSrc) && /GameCardBack/.test(gameSrc), 'game uses the custom luxury card artwork');
   ok(/linearGradient/.test(artSrc) && /Crown/.test(artSrc) && /Handbag/.test(artSrc), 'artwork defines bespoke gold luxury illustrations');
   ok(/action: 'start'/.test(gameSrc) && /action: 'reward'/.test(gameSrc), 'game calls the server for start + reward');
-  ok(/if \(autoStart\) startTimer\(\)/.test(gameSrc), 'Play again restarts the 30-second timer');
+  ok(/if \(autoStart\) startTimer\(\)/.test(gameSrc) && /COUNTDOWN_SECONDS = 3/.test(gameSrc),
+    'Play again runs a 3-2-1 countdown then restarts the 30-second timer');
   ok(/focusFirstElement/.test(gameSrc) && /trapTabKey/.test(gameSrc) && /redirectOutsideFocus/.test(gameSrc),
     'uses the shared modal focus trap');
   ok(/Retry reward/.test(gameSrc), 'claim error offers a retry');

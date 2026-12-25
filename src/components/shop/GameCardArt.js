@@ -24,8 +24,10 @@ function Frame({ id, children }) {
           <stop offset="100%" stopColor="#d4af61" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <circle cx="32" cy="32" r="29" fill={`url(#halo-${id})`} />
-      {children(`url(#gold-${id})`, `url(#shine-${id})`)}
+      <circle cx="32" cy="32" r="22" fill={`url(#halo-${id})`} />
+      <g transform="translate(8 8) scale(0.75)">
+        {children(`url(#gold-${id})`, `url(#shine-${id})`)}
+      </g>
     </svg>
   );
 }
@@ -148,9 +150,11 @@ export const GAME_ART = [
 export function GameCardBack() {
   return (
     <svg viewBox="0 0 64 64" width="100%" height="100%" aria-hidden="true" focusable="false">
-      <rect x="6" y="6" width="52" height="52" rx="6" fill="none" stroke="rgba(201,168,76,0.28)" strokeWidth="1" />
-      <rect x="10" y="10" width="44" height="44" rx="4" fill="none" stroke="rgba(201,168,76,0.12)" strokeWidth="0.8" />
-      <text x="32" y="42" textAnchor="middle" fill="rgba(201,168,76,0.42)" fontSize="26" fontFamily="Georgia, serif" letterSpacing="1">Z</text>
+      <rect x="6" y="6" width="52" height="52" rx="6" fill="none" stroke="rgba(201,168,76,0.3)" strokeWidth="1" />
+      <rect x="11" y="11" width="42" height="42" rx="4" fill="none" stroke="rgba(201,168,76,0.14)" strokeWidth="0.8" />
+      <path d="M32 15 L49 32 L32 49 L15 32 Z" fill="rgba(201,168,76,0.05)" stroke="rgba(201,168,76,0.22)" strokeWidth="0.8" />
+      <path d="M32 9 V12 M32 52 V55 M9 32 H12 M52 32 H55" stroke="rgba(201,168,76,0.35)" strokeWidth="0.9" />
+      <text x="32" y="39" textAnchor="middle" fill="rgba(201,168,76,0.5)" fontSize="20" fontFamily="Georgia, serif" letterSpacing="1">Z</text>
     </svg>
   );
 }

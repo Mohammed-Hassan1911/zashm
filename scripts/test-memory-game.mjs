@@ -43,12 +43,19 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/role="dialog"/.test(game) && /aria-modal="true"/.test(game), 'drawer is an accessible modal dialog');
   ok(/event\.key === 'Escape'/.test(game) && /closeDrawer\(\)/.test(game), 'Escape closes the drawer');
   ok(/focusFirstElement/.test(game) && /trapTabKey/.test(game) && /redirectOutsideFocus/.test(game), 'reuses the shared modal focus trap');
-  ok(/if \(autoStart\) startTimer\(\)/.test(game), 'Play again restarts the 30-second timer');
+  ok(/if \(autoStart\) startTimer\(\)/.test(game), 'countdown completion starts the 30-second timer on a fresh deck');
+  ok(/const COUNTDOWN_SECONDS = 3;/.test(game) && /launchCountdown\(sessionId\)/.test(game),
+    'Start runs a 3-2-1 countdown before play');
   ok(/onClick=\{playAgain\}/.test(game) && /status === 'idle' \? 'Start \/ Shuffle' : 'Play again'/.test(game),
-    'Start / Shuffle starts the 30-second timer immediately instead of only reshuffling');
-  ok(!/status === 'idle' \? resetBoard\(false\)/.test(game),
-    'the Start button no longer leaves the board idle');
-  ok(/Press Start \/ Shuffle to begin/.test(game), 'idle hint tells the shopper to press Start / Shuffle');
+    'Start / Shuffle and Play again both run the countdown');
+  ok(/status !== 'playing'/.test(game) && !/if \(status === 'idle'\) \{\s*setStatus\('playing'\)/.test(game),
+    'cards cannot start the game — only the Start control does');
+  ok(/Press Start \/ Shuffle for a 3/.test(game), 'idle hint tells the shopper to press Start / Shuffle');
+  ok(/const MISMATCH_PENALTY = 2;/.test(game) && /const FLIP_BACK_MS = 420;/.test(game),
+    'mismatches cost 2 seconds and flip back faster for a harder challenge');
+  const artSrc = readFileSync(new URL('../src/components/shop/GameCardArt.js', import.meta.url), 'utf8');
+  ok(/transform="translate\(8 8\) scale\(0\.75\)"/.test(artSrc),
+    'card artwork is scaled down inside a refined frame');
   ok(/Retry reward/.test(game), 'claim failure offers a retry');
   ok(/triggerRef\.current\?\.focus/.test(game), 'focus returns to the trigger on close');
   ok(/body\.style\.position = 'fixed'/.test(game) && /window\.scrollTo\(0, scrollY\)/.test(game), 'background scroll is locked and restored');
