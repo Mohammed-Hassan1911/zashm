@@ -2133,3 +2133,37 @@ the gift-box tap reveal with server-provided Arabic discount percentage and
 unique code. Rollback target for this version is
 `8852da28-9cd6-4467-9717-1b2bfa53ed95`:
 `npx wrangler rollback 8852da28-9cd6-4467-9717-1b2bfa53ed95 --config wrangler.production.toml`.
+
+### 13.41 One active game reward per visitor (anti-pool-farming, 2026-12-26, owner-approved)
+
+Owner request: a shopper who wins must be able to play only once per order so
+repeated play cannot drain the game coupon pool with unused codes.
+
+- `api/_game-pool.js`: `parsePoolDescription` accepts an optional
+  `:<visitorHash>` suffix on `ZASHM_GAME:assigned:<batch>` (12 hex chars);
+  added `assignedDescription(batch, visitorHash)`. Legacy assigned tags remain
+  valid and parse with `visitorHash: null`.
+- `api/_game.js`:
+  - Claimed coupons are now tagged `ZASHM_GAME:assigned:<batch>:<visitorHash>`
+    (12-char SHA-256 prefix of `game-visitor:<visitorId>`; no raw visitor id
+    stored in the database).
+  - `findActiveAssignedReward(visitorId)` checks for an active, unexpired,
+    unused (`usageCount = 0`) assigned reward bound to that visitor.
+  - `/api/game start` returns `rewardLocked: true` and the existing
+    `activeReward: { code, percentage }` with no play token when a reward is
+    already active; otherwise `rewardLocked: false` plus the signed token.
+  - `/api/game reward` returns the existing reward (`alreadyClaimed: true`)
+    instead of issuing another one while the visitor has an active code; if
+    a concurrent tab wins the race, it also returns the visitor's code.
+  - Once the code is used in a successful order (`usageCount > 0`) or becomes
+    inactive/expired, the visitor is unlocked and can win again — enforcing
+    one active reward per order without a schema migration.
+- `src/components/shop/MemoryDiscountGame.js`: locked visitors see their
+  existing gift/code with the hint «استخدم هذا الخصم في طلبك أولاً» and no
+  playable deck; Again is disabled.
+- Regression coverage: `test-game-api` 69/0 (one-active-reward lock, replay,
+  unlock-after-use), `test-game-coupons` 259/0, `memory-game` 31/0,
+  `game-lock` browser 9/0, `game-play` 7/0, `drawer-viewports` 20/0,
+  `gift-viewports` 3/0. `npm test` → 16 SQL suites actually ran, 0 skipped;
+  `npm run build` + `build-production` + `gate:production` + `wrangler
+  deploy --dry-run` clean.

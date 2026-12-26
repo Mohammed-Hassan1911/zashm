@@ -259,7 +259,7 @@ console.log('\n[3] reward guards and invalid-request IP budget');
   seedPool(4);
 }
 
-console.log('\n[4] unique reward issuance, single use and 3-per-visitor cap');
+console.log('\n[4] unique reward issuance and one-active-reward-per-visitor lock');
 {
   counters.clear();
   seedPool(10);
@@ -273,16 +273,33 @@ console.log('\n[4] unique reward issuance, single use and 3-per-visitor cap');
   eq(first.json.percentage, 10, 'returns the coupon discount percentage for the gift reveal');
   ok(/^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(first.json.code), 'code matches the game coupon format');
   const claimedRow = db.tables.coupons.find((r) => r.code === first.json.code);
-  ok(/^ZASHM_GAME:assigned:/.test(claimedRow.description), 'claimed coupon is marked assigned');
+  ok(/^ZASHM_GAME:assigned:[a-f0-9]{12}:[a-f0-9]{12}$/.test(claimedRow.description), 'claimed coupon is marked assigned to this visitor');
   eq(claimedRow.usageCount, 0, 'usageCount stays 0 until checkout increments it atomically');
 
-  eq((await call({ action: 'reward', token }, { cookie })).statusCode, 409, 'same play token cannot be redeemed twice');
+  const replay = await call({ action: 'reward', token }, { cookie });
+  eq(replay.statusCode, 200, 'same play token after claim returns the existing active reward');
+  eq(replay.json.code, first.json.code, 'replay returns the same active code');
+  eq(replay.json.alreadyClaimed, true, 'replay is marked alreadyClaimed');
+
   const second = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
+  eq(second.statusCode, 200, 'new win while code is unused returns existing reward (no farming)');
+  eq(second.json.code, first.json.code, 'does not issue a second active code');
+  eq(second.json.alreadyClaimed, true, 'second attempt is marked alreadyClaimed');
+
+  const startLocked = await call({ action: 'start' }, { cookie });
+  eq(startLocked.statusCode, 200, 'start still responds 200 while reward is locked');
+  eq(startLocked.json.rewardLocked, true, 'start reports rewardLocked when an unused won code exists');
+  eq(startLocked.json.activeReward.code, first.json.code, 'start returns the existing active reward code');
+  ok(!startLocked.json.token, 'no play token is issued while reward is locked');
+
+  // After the code is used in an order, the visitor may play and win again.
+  claimedRow.usageCount = 1;
+  const startAfterUse = await call({ action: 'start' }, { cookie });
+  eq(startAfterUse.json.rewardLocked, false, 'after code is used, visitor is no longer locked');
+  ok(typeof startAfterUse.json.token === 'string' && startAfterUse.json.token.startsWith('p1.'), 'after use, a new play token is issued');
   const third = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
-  eq(second.statusCode, 200, '2nd reward allowed');
-  eq(third.statusCode, 200, '3rd reward allowed');
-  ok(new Set([first.json.code, second.json.code, third.json.code]).size === 3, 'every win gets a different code');
-  eq((await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie })).statusCode, 429, '4th reward blocked by server cap');
+  eq(third.statusCode, 200, 'after use, visitor can win a new reward');
+  ok(third.json.code !== first.json.code, 'new reward after use is a different code');
 }
 
 console.log('\n[5] concurrent winners claim distinct codes');

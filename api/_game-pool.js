@@ -32,8 +32,19 @@ function parsePoolDescription(description) {
     return BATCH_RE.test(batch) ? { state: 'available', batch } : null;
   }
   if (description.startsWith(POOL_ASSIGNED)) {
-    const batch = description.slice(POOL_ASSIGNED.length);
-    return BATCH_RE.test(batch) ? { state: 'assigned', batch } : null;
+    const rest = description.slice(POOL_ASSIGNED.length);
+    const batch = rest.slice(0, 12);
+    if (!BATCH_RE.test(batch)) return null;
+    // Optional ":<visitorHash>" suffix binds a claimed code to one visitor so the
+    // same shopper can't farm multiple active codes before using one at checkout.
+    const tail = rest.slice(12);
+    let visitorHash = null;
+    if (tail) {
+      if (!tail.startsWith(':')) return null;
+      visitorHash = tail.slice(1);
+      if (!/^[a-f0-9]{12}$/.test(visitorHash)) return null;
+    }
+    return { state: 'assigned', batch, visitorHash };
   }
   return null;
 }
@@ -70,6 +81,10 @@ function poolStats(rows, today) {
   return stats;
 }
 
+function assignedDescription(batch, visitorHash) {
+  return POOL_ASSIGNED + batch + (visitorHash ? `:${visitorHash}` : '');
+}
+
 module.exports = {
   POOL_AVAILABLE,
   POOL_ASSIGNED,
@@ -77,6 +92,7 @@ module.exports = {
   GAME_CODE_RE,
   GAME_COUPON_COLUMNS,
   parsePoolDescription,
+  assignedDescription,
   makeBatchId,
   randomGameCode,
   poolStats,

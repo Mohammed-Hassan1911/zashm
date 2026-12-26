@@ -53,6 +53,7 @@ export default function MemoryDiscountGame() {
   const [startError, setStartError] = useState('');
   const [playToken, setPlayToken] = useState('');
   const [rewardAvailable, setRewardAvailable] = useState(false);
+  const [rewardLocked, setRewardLocked] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState('');
   const [rewardCode, setRewardCode] = useState('');
@@ -179,12 +180,31 @@ export default function MemoryDiscountGame() {
     if (!keepStatus) {
       setPlayToken('');
       setRewardAvailable(false);
+      setRewardLocked(false);
     }
     try {
       const data = await apiFetch('/game', { method: 'POST', body: { action: 'start' } });
       if (sessionRef.current !== sessionId) return;
+      const locked = Boolean(data && data.rewardLocked && data.activeReward && data.activeReward.code);
+      if (locked) {
+        // One active reward per visitor: show the existing code instead of
+        // letting them farm more codes before spending it.
+        stopTimer();
+        stopCountdown();
+        setCountdown(0);
+        setStatus('won');
+        setPlayToken('');
+        setRewardAvailable(false);
+        setRewardLocked(true);
+        setRewardCode(String(data.activeReward.code || '').trim().toUpperCase());
+        const pct = Number(data.activeReward.percentage);
+        setRewardPercentage(Number.isFinite(pct) && pct > 0 ? pct : null);
+        setGiftOpened(true);
+        return;
+      }
       setPlayToken(String(data && data.token ? data.token : ''));
       setRewardAvailable(Boolean(data && data.rewardAvailable));
+      setRewardLocked(false);
       if (withCountdown) launchCountdown(sessionId);
     } catch (err) {
       if (sessionRef.current !== sessionId) return;
@@ -361,7 +381,7 @@ export default function MemoryDiscountGame() {
   };
 
   const cardsDisabled = starting || Boolean(startError) || !playToken || status !== 'playing';
-  const controlDisabled = starting || !playToken || status === 'countdown';
+  const controlDisabled = starting || (!rewardLocked && !playToken) || status === 'countdown' || (rewardLocked && status === 'won');
   const cornerStyle = (position) => ({
     position: 'absolute',
     width: 12,
@@ -647,6 +667,7 @@ export default function MemoryDiscountGame() {
                     )}
                     {!starting && !startError && status === 'idle' && <p style={{ fontSize: 11, color: 'var(--text3)' }}>Press Start · 3‑2‑1 · 35 seconds</p>}
                     {!starting && !startError && status === 'lost' && <p style={{ fontSize: 11, color: '#d8b1a8' }}>Time&apos;s up · Play again</p>}
+                    {rewardLocked && <p style={{ fontSize: 11, color: 'var(--text3)' }}>استخدم هذا الخصم في طلبك أولاً — وبعدها تقدر تلعب وتكسب خصم جديد.</p>}
                   </div>
                 </div>
               </div>

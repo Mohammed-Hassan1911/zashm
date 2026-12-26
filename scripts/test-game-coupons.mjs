@@ -100,7 +100,10 @@ console.log('\n[1] code generator and pool contract');
   }
   eq(codes.size, 200, '200 generated codes are unique');
   eq(pool.parsePoolDescription('ZASHM_GAME:available:aaaaaaaaaaaa'), { state: 'available', batch: 'aaaaaaaaaaaa' }, 'parses available tag');
-  eq(pool.parsePoolDescription('ZASHM_GAME:assigned:bbbbbbbbbbbb'), { state: 'assigned', batch: 'bbbbbbbbbbbb' }, 'parses assigned tag');
+  eq(pool.parsePoolDescription('ZASHM_GAME:assigned:bbbbbbbbbbbb'), { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: null }, 'parses legacy assigned tag');
+  eq(pool.parsePoolDescription('ZASHM_GAME:assigned:bbbbbbbbbbbb:0123456789ab'),
+    { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: '0123456789ab' }, 'parses visitor-bound assigned tag');
+  eq(pool.assignedDescription('bbbbbbbbbbbb', '0123456789ab'), 'ZASHM_GAME:assigned:bbbbbbbbbbbb:0123456789ab', 'builds visitor-bound assigned tag');
   eq(pool.parsePoolDescription('SAVE10'), null, 'ignores normal discount codes');
   eq(handler._test.validateBatchInput({ percentage: 10 }).mode, 'add', 'batch mode defaults to Add');
   eq(handler._test.validateBatchInput({ percentage: 10, mode: 'replace' }).mode, 'replace', 'Replace can be chosen explicitly');
