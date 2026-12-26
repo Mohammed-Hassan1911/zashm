@@ -2167,3 +2167,13 @@ repeated play cannot drain the game coupon pool with unused codes.
   `gift-viewports` 3/0. `npm test` → 16 SQL suites actually ran, 0 skipped;
   `npm run build` + `build-production` + `gate:production` + `wrangler
   deploy --dry-run` clean.
+
+Released 2026-12-26: commit `6e9b411` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `7ab9a4b2-da02-4e07-b462-7fdf0ce21ab3` (100%). Live
+`index-DAIeBIQH.js` and `ProductPage-D7KirZYB.js` are sha256-identical to
+`build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow,
+noarchive` preserved; `/api/game` OPTIONS 204; live browser lock check 6/0
+(first win shows gift/code, reopening the drawer shows the same unused reward
+with no playable deck and Again disabled). Rollback target for this version is
+`57d9b272-4a64-45f8-b6ec-519458188643`:
+`npx wrangler rollback 57d9b272-4a64-45f8-b6ec-519458188643 --config wrangler.production.toml`.
