@@ -2203,3 +2203,11 @@ and deploy.
   inset sheet / svh / safe-area padding contract).
 - Gates: `npm test` → 16 SQL suites actually ran, 0 skipped; build + deployable
   `build-production` + `gate:production` + `wrangler --dry-run` clean.
+
+Released 2026-12-27: commit `fe9e024` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `115dc14b-7b54-4c5c-9dfa-5f6256015765` (100%). Live
+`index-BA8uyRHt.js` and `ProductPage-CTxo_Na6.js` are sha256-identical to
+`build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow,
+noarchive` preserved. Rollback target for this version is
+`7ab9a4b2-da02-4e07-b462-7fdf0ce21ab3`:
+`npx wrangler rollback 7ab9a4b2-da02-4e07-b462-7fdf0ce21ab3 --config wrangler.production.toml`.
