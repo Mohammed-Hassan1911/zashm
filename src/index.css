@@ -5202,7 +5202,11 @@ html {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(8px, 3vw, 24px);
+  padding:
+    max(10px, env(safe-area-inset-top, 0px))
+    max(10px, env(safe-area-inset-right, 0px))
+    max(10px, env(safe-area-inset-bottom, 0px))
+    max(10px, env(safe-area-inset-left, 0px));
   /* Same plain scrim as the size guide: opacity-only fades stay on the
      compositor, so leaving the finder feels as calm as opening it. */
   background: rgba(0, 0, 0, 0.9);
@@ -5214,9 +5218,10 @@ html {
      the head and progress never move, and only .size-finder-scroll scrolls. */
   display: flex;
   flex-direction: column;
-  width: 100%;
+  width: min(100%, 860px);
   max-width: 860px;
-  max-height: calc(100dvh - clamp(16px, 6vw, 48px));
+  max-height: calc(100dvh - max(20px, env(safe-area-inset-top, 0px)) - max(20px, env(safe-area-inset-bottom, 0px)));
+  margin: auto;
   overflow: hidden;
   box-sizing: border-box;
   border: 1px solid rgba(201, 168, 76, 0.4);
@@ -5233,6 +5238,11 @@ html {
     inset 0 0 0 1px rgba(255, 240, 200, 0.045),
     inset 0 1px 0 rgba(255, 244, 214, 0.12);
   outline: none;
+}
+@supports (height: 100svh) {
+.size-finder-dialog {
+    max-height: calc(100svh - max(20px, env(safe-area-inset-top, 0px)) - max(20px, env(safe-area-inset-bottom, 0px)));
+  }
 }
 .size-finder-dialog::before {
   content: '';
@@ -6041,17 +6051,27 @@ html {
 }
 @media (max-width: 640px) {
 .size-finder-overlay {
-    align-items: flex-end;
-    padding: 0;
+    /* Centered, inset sheet: works the same in Safari/Chrome and in in-app
+       browsers (Instagram/Facebook) whose toolbars make bottom sheets sit too
+       low and feel cramped. */
+    align-items: center;
+    justify-content: center;
+    padding:
+      max(10px, env(safe-area-inset-top, 0px))
+      10px
+      max(10px, env(safe-area-inset-bottom, 0px))
+      10px;
   }
 .size-finder-dialog {
+    width: min(100%, 640px);
     max-width: 100%;
-    max-height: 92dvh;
-    border-radius: 18px 18px 0 0;
+    max-height: calc(100dvh - max(20px, env(safe-area-inset-top, 0px)) - max(20px, env(safe-area-inset-bottom, 0px)));
+    border-radius: 18px;
+    margin: auto;
   }
 .size-finder-scroll {
     padding-bottom: calc(
-      var(--sf-pad) + env(safe-area-inset-bottom, 0px) + 88px
+      var(--sf-pad) + env(safe-area-inset-bottom, 0px) + 24px
     );
   }
 .size-finder-body {
@@ -6118,6 +6138,13 @@ html {
     letter-spacing: 0.5px;
     white-space: nowrap;
   }
+}
+@media (max-width: 640px) {
+@supports (height: 100svh) {
+.size-finder-dialog {
+      max-height: calc(100svh - max(20px, env(safe-area-inset-top, 0px)) - max(20px, env(safe-area-inset-bottom, 0px)));
+    }
+}
 }
 /* Two icons and 20px of padding are the difference between one row and a
      wrap at 320px, so the secondary icons step aside there. */

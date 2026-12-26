@@ -2177,3 +2177,29 @@ noarchive` preserved; `/api/game` OPTIONS 204; live browser lock check 6/0
 with no playable deck and Again disabled). Rollback target for this version is
 `57d9b272-4a64-45f8-b6ec-519458188643`:
 `npx wrangler rollback 57d9b272-4a64-45f8-b6ec-519458188643 --config wrangler.production.toml`.
+
+### 13.42 In-app browser dialog centering + game timeout UX (2026-12-27, owner-approved)
+
+Owner request: in Instagram in-app browser the game/Find-my-size dialogs sat
+too low and looked inconsistent vs Safari/Chrome; when the game timer ends show
+`Time out` with a clear `Try again` action. Owner also asked to commit, push
+and deploy.
+
+- `scripts/lib/css-original.css` (source of truth, then `npm run css:split`):
+  - `.size-finder-overlay`: safe-area-aware padding on all sides (top/right/
+    bottom/left) so in-app browser toolbars/status bars don't crowd the sheet.
+  - `.size-finder-dialog`: `width: min(100%, 860px)`, centered with `margin:auto`,
+    `max-height` uses `100dvh`/`100svh` minus safe-area insets (prevents the
+    sheet from being pushed low by dynamic browser chrome).
+  - Mobile (`<=640px`): replaced bottom-sheet (`align-items:flex-end`, 92dvh,
+    top-only radius) with a centered inset sheet (`align-items:center`,
+    full radius, safe-area max-height). Keeps the same luxury look but stable in
+    Instagram/Facebook in-app browsers and Safari/Chrome.
+  - Bottom padding reduced to safe-area + 24px (scroll-to-top is no longer
+    present; no fake reserved gap).
+- `src/components/shop/MemoryDiscountGame.js`: lost state now shows a clear
+  `Time out` label and a `Try again` button (keeps `playAgain` flow/countdown).
+- Tests updated: `test-memory-game` (Time out/Try again), `test-fit` (centered
+  inset sheet / svh / safe-area padding contract).
+- Gates: `npm test` → 16 SQL suites actually ran, 0 skipped; build + deployable
+  `build-production` + `gate:production` + `wrangler --dry-run` clean.

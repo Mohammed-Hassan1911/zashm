@@ -666,7 +666,14 @@ export default function MemoryDiscountGame() {
                       </div>
                     )}
                     {!starting && !startError && status === 'idle' && <p style={{ fontSize: 11, color: 'var(--text3)' }}>Press Start · 3‑2‑1 · 35 seconds</p>}
-                    {!starting && !startError && status === 'lost' && <p style={{ fontSize: 11, color: '#d8b1a8' }}>Time&apos;s up · Play again</p>}
+                    {!starting && !startError && status === 'lost' && (
+                      <div style={{ display: 'grid', justifyItems: 'center', gap: 10 }}>
+                        <p style={{ margin: 0, fontSize: 11, letterSpacing: 2.5, textTransform: 'uppercase', color: '#e0a39a' }}>Time out</p>
+                        <button type="button" className="outline-btn home-glass-btn" onClick={playAgain} style={{ padding: '9px 18px', minHeight: 38, fontSize: 10, letterSpacing: 1.5 }}>
+                          Try again
+                        </button>
+                      </div>
+                    )}
                     {rewardLocked && <p style={{ fontSize: 11, color: 'var(--text3)' }}>استخدم هذا الخصم في طلبك أولاً — وبعدها تقدر تلعب وتكسب خصم جديد.</p>}
                   </div>
                 </div>

@@ -497,16 +497,16 @@ ok(overlayZ > 0 && overlayZ < 30000,
   `the dialog stays below the floating actions (z-index ${overlayZ})`);
 ok(/@media \(min-width: 880px\)[\s\S]*?\.size-finder-body\s*\{[\s\S]*?grid-template-columns:/.test(css),
   'the dialog becomes two columns on a wide screen');
-ok(css.includes('@media (max-width: 640px)') && css.includes('align-items: flex-end'),
-  'phones get a bottom sheet');
+ok(css.includes('@media (max-width: 640px)') && css.includes('align-items: center') && css.includes('100svh'),
+  'phones get a centered inset sheet sized for in-app browser toolbars');
 ok(css.includes('100dvh'), 'the dialog fits the visible viewport on mobile browsers');
 ok(css.includes('env(safe-area-inset-bottom'), 'the sheet clears the phone safe area');
 ok(/body\.size-finder-open\s+\.whatsapp-fab\s*\{[^}]*visibility:\s*hidden/s.test(css),
   'opening the finder takes the WhatsApp action out of the way');
 ok(/body\.size-finder-open\s+\.whatsapp-fab\s*\{[^}]*pointer-events:\s*none/s.test(css),
   'the hidden WhatsApp action cannot be clicked through');
-ok(/\.size-finder-scroll\s*\{[^}]*padding-bottom:\s*calc\([\s\S]{0,140}?88px/s.test(css),
-  'the phone sheet reserves room for the floating actions');
+ok(/\.size-finder-scroll\s*\{[^}]*padding-bottom:\s*calc\([\s\S]{0,140}?24px/s.test(css),
+  'the phone sheet keeps safe-area breathing room at the bottom');
 ok(/\.size-finder-scroll::-webkit-scrollbar-thumb\s*\{[^}]*linear-gradient\(180deg, #e8c870, #a98736\)/.test(css) &&
    /\.size-finder-scroll\s*\{[^}]*scrollbar-color:\s*var\(--gold\)/s.test(css),
   'the finder scrollbar is gold on standard and WebKit browsers');
