@@ -2246,3 +2246,10 @@ on loss.
 - Gates: `npm test` → 16 SQL suites actually ran, 0 skipped, 0 failed;
   `memory-game 32/0`; local lost-state browser check 4/0; build + deployable
   `build-production` + gate + wrangler dry-run clean.
+
+Released 2026-12-27: commit `a914e34` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `63cb6c40-7886-41db-b246-518c13633dec` (100%). Live
+`index-CO1G8NRB.js` and `ProductPage-BbWMqmCw.js` sha256-identical to
+`build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow,
+noarchive` preserved. Rollback:
+`npx wrangler rollback cf5d9485-2154-4dec-8902-c6b96e135d2e --config wrangler.production.toml`.
