@@ -490,15 +490,17 @@ export default function MemoryDiscountGame() {
                       )}
                       {penalty && <strong style={{ fontSize: 11, color: '#e0786d' }}>−2s</strong>}
                     </div>
-                    <button
-                      type="button"
-                      className="outline-btn home-glass-btn"
-                      onClick={playAgain}
-                      disabled={controlDisabled}
-                      style={{ padding: '9px 16px', minHeight: 38, fontSize: 10, letterSpacing: 1.5 }}
-                    >
-                      {status === 'idle' ? 'Start' : 'Again'}
-                    </button>
+                    {status !== 'lost' && (
+                      <button
+                        type="button"
+                        className="outline-btn home-glass-btn"
+                        onClick={playAgain}
+                        disabled={controlDisabled}
+                        style={{ padding: '9px 16px', minHeight: 38, fontSize: 10, letterSpacing: 1.5 }}
+                      >
+                        {status === 'idle' ? 'Start' : 'Again'}
+                      </button>
+                    )}
                   </div>
 
                   {/* The vault: a framed gold-lit table for the cards or the gift */}
@@ -652,6 +654,92 @@ export default function MemoryDiscountGame() {
                             <strong style={{ fontFamily: 'Georgia, serif', fontWeight: 400, fontSize: 44, lineHeight: 1, color: '#e8c870', textShadow: '0 0 14px rgba(201,168,76,0.22)' }}>{countdown}</strong>
                           </motion.div>
                         )}
+
+                        {status === 'lost' && (
+                          <motion.div
+                            aria-live="polite"
+                            initial={reduceMotion ? false : { opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            transition={{ duration: reduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+                            style={{
+                              position: 'absolute', inset: 0, zIndex: 3,
+                              borderRadius: 8, overflow: 'hidden',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            }}
+                          >
+                            <motion.div
+                              aria-hidden="true"
+                              initial={reduceMotion ? false : { y: '-100%' }}
+                              animate={{ y: 0 }}
+                              transition={{ duration: reduceMotion ? 0 : 0.55, ease: [0.22, 1, 0.36, 1] }}
+                              style={{
+                                position: 'absolute', inset: 0,
+                                background:
+                                  'linear-gradient(180deg, rgba(20,10,9,0.96) 0%, rgba(10,9,8,0.95) 55%, rgba(6,6,6,0.98) 100%)',
+                                boxShadow: 'inset 0 -1px 0 rgba(201,168,76,0.22)',
+                              }}
+                            />
+                            <motion.div
+                              aria-hidden="true"
+                              initial={reduceMotion ? false : { scaleX: 0, opacity: 0 }}
+                              animate={{ scaleX: 1, opacity: 1 }}
+                              transition={{ duration: reduceMotion ? 0 : 0.5, delay: reduceMotion ? 0 : 0.25, ease: 'easeOut' }}
+                              style={{
+                                position: 'absolute', left: '10%', right: '10%', top: '50%',
+                                height: 1,
+                                background: 'linear-gradient(90deg, transparent, rgba(224,120,109,0.7), transparent)',
+                              }}
+                            />
+                            <div style={{ position: 'relative', textAlign: 'center', padding: '18px 16px' }}>
+                              <motion.p
+                                initial={reduceMotion ? false : { opacity: 0, y: -8, letterSpacing: '0.08em' }}
+                                animate={{ opacity: 1, y: 0, letterSpacing: '0.28em' }}
+                                transition={{ duration: reduceMotion ? 0 : 0.45, delay: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}
+                                style={{
+                                  margin: 0,
+                                  fontFamily: 'Georgia, serif',
+                                  fontSize: 'clamp(30px, 8vw, 44px)',
+                                  lineHeight: 1,
+                                  fontWeight: 700,
+                                  color: '#e0786d',
+                                  textShadow: '0 0 30px rgba(224,120,109,0.18)',
+                                  textTransform: 'uppercase',
+                                }}
+                              >
+                                Wasted
+                              </motion.p>
+                              <motion.p
+                                initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: reduceMotion ? 0 : 0.35, delay: reduceMotion ? 0 : 0.42, ease: 'easeOut' }}
+                                style={{
+                                  margin: '14px 0 0',
+                                  fontSize: 11,
+                                  letterSpacing: 4,
+                                  textTransform: 'uppercase',
+                                  color: 'var(--text3)',
+                                }}
+                              >
+                                Time out
+                              </motion.p>
+                              <motion.div
+                                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: reduceMotion ? 0 : 0.35, delay: reduceMotion ? 0 : 0.62, ease: 'easeOut' }}
+                              >
+                                <button
+                                  type="button"
+                                  className="outline-btn home-glass-btn"
+                                  onClick={playAgain}
+                                  disabled={starting}
+                                  style={{ marginTop: 18, padding: '10px 20px', minHeight: 40, fontSize: 10, letterSpacing: 1.8 }}
+                                >
+                                  Play again
+                                </button>
+                              </motion.div>
+                            </div>
+                          </motion.div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -666,14 +754,7 @@ export default function MemoryDiscountGame() {
                       </div>
                     )}
                     {!starting && !startError && status === 'idle' && <p style={{ fontSize: 11, color: 'var(--text3)' }}>Press Start · 3‑2‑1 · 35 seconds</p>}
-                    {!starting && !startError && status === 'lost' && (
-                      <div style={{ display: 'grid', justifyItems: 'center', gap: 10 }}>
-                        <p style={{ margin: 0, fontSize: 11, letterSpacing: 2.5, textTransform: 'uppercase', color: '#e0a39a' }}>Time out</p>
-                        <button type="button" className="outline-btn home-glass-btn" onClick={playAgain} style={{ padding: '9px 18px', minHeight: 38, fontSize: 10, letterSpacing: 1.5 }}>
-                          Try again
-                        </button>
-                      </div>
-                    )}
+                    {!starting && !startError && status === 'lost' && <p style={{ margin: 0, fontSize: 11, color: 'var(--text3)' }}>The clock ran out.</p>}
                     {rewardLocked && <p style={{ fontSize: 11, color: 'var(--text3)' }}>استخدم هذا الخصم في طلبك أولاً — وبعدها تقدر تلعب وتكسب خصم جديد.</p>}
                   </div>
                 </div>

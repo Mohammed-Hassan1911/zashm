@@ -32,7 +32,7 @@ console.log('\n[1] game contract');
     'bespoke gold SVG art, card back and luxury gift box');
   eq((game.match(/const TOTAL_TIME = 35;/) || []).length, 1, '35-second timer');
   ok(/\[\.\.\.GAME_ART, \.\.\.GAME_ART\]/.test(game), '12 cards built from 6 pairs');
-  ok(/Try again/.test(game) && /Time out/.test(game), 'timeout shows Time out with Try again control');
+  ok(/Time out/.test(game) && /Play again/.test(game) && /Wasted/.test(game), 'timeout shows Wasted curtain with Time out and Play again');
   ok(/action: 'start'/.test(game) && /action: 'reward'/.test(game), 'starts a server play session and redeems the reward server-side');
   ok(!/VITE_GAME_REWARD_CODE|sessionStorage|GAME_REWARD_CODE/.test(game), 'no client-exposed reward code or bypassable client cap');
 }
@@ -55,7 +55,7 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/status !== 'playing'/.test(game) && !/if \(status === 'idle'\) \{\s*setStatus\('playing'\)/.test(game),
     'cards cannot start the game — only the Start control does');
   ok(/Press Start · 3‑2‑1 · 35 seconds/.test(game), 'idle hint is short and states the countdown and timer');
-  ok(/Time out/.test(game) && /Try again/.test(game) && /status === 'lost'/.test(game), 'timeout shows a clear Time out state with a Try again action');
+  ok(/Time out/.test(game) && /Play again/.test(game) && /status === 'lost'/.test(game) && /Wasted/.test(game), 'timeout shows a clear Wasted/Time out state with a Play again action');
   ok(/const MISMATCH_PENALTY = 2;/.test(game) && /const FLIP_BACK_MS = 360;/.test(game) && /const COUNTDOWN_BEAT_MS = 700;/.test(game),
     'faster flip-back, snappier countdown and 2-second mismatch penalty');
   ok(/aria-label="Open your gift"/.test(game) && /Tap to open/.test(game) && /setGiftOpened\(true\)/.test(game),
