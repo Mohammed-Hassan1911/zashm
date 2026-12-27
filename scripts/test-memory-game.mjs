@@ -50,8 +50,8 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/initial=\{reduceMotion \? false : \{ opacity: 0 \}\}\s*animate=\{\{ opacity: 1 \}\}/.test(game)
     && !/scale: 0\.7|scale: 1\.35|backdropFilter: 'blur/.test(game),
     'countdown uses a gentle fade without scaling, exit bounce or blur');
-  ok(/onClick=\{playAgain\}/.test(game) && /status === 'idle' \? 'Start' : 'Again'/.test(game),
-    'Start and Again both run the countdown');
+  ok(/onClick=\{playAgain\}/.test(game) && /status === 'idle' && \(/.test(game) && />\s*Start\s*<\/button>/.test(game),
+    'only a Start control is shown before play (no top Again during play)');
   ok(/status !== 'playing'/.test(game) && !/if \(status === 'idle'\) \{\s*setStatus\('playing'\)/.test(game),
     'cards cannot start the game — only the Start control does');
   ok(/Press Start · 3‑2‑1 · 35 seconds/.test(game), 'idle hint is short and states the countdown and timer');

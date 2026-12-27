@@ -2231,3 +2231,18 @@ Worker version `cf5d9485-2154-4dec-8902-c6b96e135d2e` (100%). Live
 `build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow,
 noarchive` preserved. Rollback:
 `npx wrangler rollback 115dc14b-7b54-4c5c-9dfa-5f6256015765 --config wrangler.production.toml`.
+
+### 13.44 Game timeout centering + single Start/Play-again actions (2026-12-27, owner-approved)
+
+Owner request: center WASTED exactly and balance TIME OUT under it; show no
+"Again" while playing or after winning — only Start before play and Play again
+on loss.
+
+- `src/components/shop/MemoryDiscountGame.js`: top control renders only on
+  `idle` as `Start` (no Again during play/win). Loss overlay text container is
+  full-width and uses letter-spacing compensation (`padding-left` matching
+  letter-spacing) so WASTED/TIME OUT stay visually centered and balanced.
+- `scripts/test-memory-game.mjs`: contract updated for Start-only top control.
+- Gates: `npm test` → 16 SQL suites actually ran, 0 skipped, 0 failed;
+  `memory-game 32/0`; local lost-state browser check 4/0; build + deployable
+  `build-production` + gate + wrangler dry-run clean.

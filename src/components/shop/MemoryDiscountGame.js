@@ -490,7 +490,7 @@ export default function MemoryDiscountGame() {
                       )}
                       {penalty && <strong style={{ fontSize: 11, color: '#e0786d' }}>−2s</strong>}
                     </div>
-                    {status !== 'lost' && (
+                    {status === 'idle' && (
                       <button
                         type="button"
                         className="outline-btn home-glass-btn"
@@ -498,7 +498,7 @@ export default function MemoryDiscountGame() {
                         disabled={controlDisabled}
                         style={{ padding: '9px 16px', minHeight: 38, fontSize: 10, letterSpacing: 1.5 }}
                       >
-                        {status === 'idle' ? 'Start' : 'Again'}
+                        Start
                       </button>
                     )}
                   </div>
@@ -690,13 +690,14 @@ export default function MemoryDiscountGame() {
                                 background: 'linear-gradient(90deg, transparent, rgba(224,120,109,0.7), transparent)',
                               }}
                             />
-                            <div style={{ position: 'relative', textAlign: 'center', padding: '18px 16px' }}>
+                            <div style={{ position: 'relative', width: '100%', textAlign: 'center', padding: '18px 16px' }}>
                               <motion.p
-                                initial={reduceMotion ? false : { opacity: 0, y: -8, letterSpacing: '0.08em' }}
-                                animate={{ opacity: 1, y: 0, letterSpacing: '0.28em' }}
+                                initial={reduceMotion ? false : { opacity: 0, y: -8, letterSpacing: '0.08em', paddingLeft: '0.08em' }}
+                                animate={{ opacity: 1, y: 0, letterSpacing: '0.28em', paddingLeft: '0.28em' }}
                                 transition={{ duration: reduceMotion ? 0 : 0.45, delay: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}
                                 style={{
                                   margin: 0,
+                                  display: 'block',
                                   fontFamily: 'Georgia, serif',
                                   fontSize: 'clamp(30px, 8vw, 44px)',
                                   lineHeight: 1,
@@ -714,8 +715,10 @@ export default function MemoryDiscountGame() {
                                 transition={{ duration: reduceMotion ? 0 : 0.35, delay: reduceMotion ? 0 : 0.42, ease: 'easeOut' }}
                                 style={{
                                   margin: '14px 0 0',
+                                  display: 'block',
                                   fontSize: 11,
                                   letterSpacing: 4,
+                                  paddingLeft: 4,
                                   textTransform: 'uppercase',
                                   color: 'var(--text3)',
                                 }}
