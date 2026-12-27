@@ -2211,3 +2211,23 @@ Worker version `115dc14b-7b54-4c5c-9dfa-5f6256015765` (100%). Live
 noarchive` preserved. Rollback target for this version is
 `7ab9a4b2-da02-4e07-b462-7fdf0ce21ab3`:
 `npx wrangler rollback 7ab9a4b2-da02-4e07-b462-7fdf0ce21ab3 --config wrangler.production.toml`.
+
+### 13.43 Game timeout "Wasted" curtain (2026-12-27, owner-approved)
+
+Owner request: only one Again button on timeout; when time ends show a creative
+end state like a curtain dropping: "Wasted" then "Time out" then "Play again".
+
+- `src/components/shop/MemoryDiscountGame.js`: on `status === 'lost'` the top
+  HUD Again button is hidden; a motion overlay drops a dark curtain over the
+  board and reveals `WASTED` → `TIME OUT` → a single `Play again` button (reuses
+  existing `playAgain()` countdown flow). `prefers-reduced-motion` respected.
+- `scripts/test-memory-game.mjs`: updated contract for the single timeout action.
+- Local browser check (`game-lost`): 4/0 passed (one visible Play again, WASTED,
+  TIME OUT, top Again hidden).
+
+Released 2026-12-27: commit `6cbd5a7` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `cf5d9485-2154-4dec-8902-c6b96e135d2e` (100%). Live
+`index-Du9tv0lw.js` and `ProductPage-DTsmucwK.js` sha256-identical to
+`build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow,
+noarchive` preserved. Rollback:
+`npx wrangler rollback 115dc14b-7b54-4c5c-9dfa-5f6256015765 --config wrangler.production.toml`.
