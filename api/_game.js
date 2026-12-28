@@ -5,15 +5,16 @@
  * drawer game on product pages.
  *
  * The discount codes are NEVER embedded in the browser bundle. The owner
- * generates a pool of unique, single-use, percentage coupons in the admin
+ * generates a shared pool of unique percentage coupons in the admin
  * "Game Discounts" section. After a signed play token passes the win checks,
- * this route atomically claims one unclaimed coupon from that pool (compare-and-
- * swap on its description) and reveals only that code. api/orders.js remains
- * the final authority at checkout.
+ * this route picks one code from that pool (preferring the least-used codes so
+ * winners spread across the batch) and reveals only that code. Every code can
+ * be redeemed by up to its usageLimit customers; api/orders.js and
+ * atomic_place_order() remain the final authority at checkout.
  *
  * Actions:
  *   { action: 'start' }         -> { token, rewardAvailable }
- *   { action: 'reward', token } -> { code }
+ *   { action: 'reward', token } -> { code, percentage }
  */
 
 const crypto = require('crypto');
@@ -36,14 +37,14 @@ const {
   couponIsRedeemable,
 } = require('./_lib');
 const {
+  POOL_AVAILABLE,
   POOL_ASSIGNED,
-  POOL_QUERY,
   GAME_COUPON_COLUMNS,
   parsePoolDescription,
-  assignedDescription,
 } = require('./_game-pool');
 
 const VISITOR_COOKIE = 'zashm_game_vid';
+const REWARD_COOKIE = 'zashm_game_code';
 const VISITOR_TTL_SEC = 180 * 24 * 60 * 60; // 180 days
 const VISITOR_TTL_MS = VISITOR_TTL_SEC * 1000;
 const PLAY_TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -57,6 +58,7 @@ const ROUTE_WINDOW_MS = 10 * 60 * 1000;
 
 const VISITOR_RE = /^v1\.(\d{1,16})\.([a-f0-9]{32})\.([a-f0-9]{64})$/;
 const PLAY_RE = /^p1\.(\d{1,16})\.([a-f0-9]{32})\.([a-f0-9]{64})$/;
+const CODE_RE = /^c1\.(\d{1,16})\.([A-Z0-9]{12})\.([a-f0-9]{64})$/;
 
 function signGameValue(value) {
   const secret = env('SESSION_SECRET');
@@ -116,6 +118,36 @@ function setVisitorCookie(res, token) {
   );
 }
 
+// Signed record of the code this visitor won, used to enforce one active
+// reward per visitor when codes are shared across many shoppers. The cookie is
+// HttpOnly + bound to the visitor id, so a shopper cannot edit or swap it.
+function encodeRewardCode(code, visitorId) {
+  const payload = `c1.${Date.now() + VISITOR_TTL_MS}.${code}`;
+  const sig = crypto.createHmac('sha256', env('SESSION_SECRET'))
+    .update(`game-code:${payload}:${visitorId}`).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+function decodeRewardCode(token, visitorId) {
+  if (typeof token !== 'string') return null;
+  const m = CODE_RE.exec(token);
+  if (!m) return null;
+  const exp = Number(m[1]);
+  if (!Number.isSafeInteger(exp) || exp <= Date.now()) return null;
+  const expected = crypto.createHmac('sha256', env('SESSION_SECRET'))
+    .update(`game-code:c1.${m[1]}.${m[2]}:${visitorId}`).digest('hex');
+  if (!expected || expected.length !== m[3].length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(m[3], 'utf8'), Buffer.from(expected, 'utf8'))) return null;
+  return { code: m[2] };
+}
+
+function setRewardCookie(res, token) {
+  appendSetCookie(
+    res,
+    `${REWARD_COOKIE}=${encodeURIComponent(token)}; Path=/; Secure; SameSite=Strict; HttpOnly; Max-Age=${VISITOR_TTL_SEC}`
+  );
+}
+
 function isAvailablePoolRow(row, today) {
   const parsed = parsePoolDescription(row && row.description);
   return Boolean(parsed && parsed.state === 'available' && couponIsRedeemable(row, today));
@@ -134,15 +166,21 @@ function isActiveAssignedReward(row, today, vh) {
   return Boolean(start && end && start <= today && end >= today);
 }
 
-// One active, unused game reward per visitor: this prevents farming many codes
-// by replaying the game before using a won code at checkout.
+function rewardPercentage(row) {
+  const pct = Number(row.value ?? row.discountValue);
+  return Number.isFinite(pct) ? pct : null;
+}
+
+// Legacy single-use batches tagged a code with the winner's visitor hash.
 async function findActiveAssignedReward(visitorId) {
   const vh = visitorHash(visitorId);
   try {
     const { data, error } = await supabaseAdmin()
       .from('coupons')
       .select(GAME_COUPON_COLUMNS)
-      .like('description', `${POOL_ASSIGNED}%`)
+      // Bind the lookup to this visitor's tag suffix: scanning the first N
+      // assigned rows would miss their code once other winners fill those rows.
+      .like('description', `${POOL_ASSIGNED}%:${vh}`)
       .eq('active', true)
       .eq('usageCount', 0)
       .limit(20);
@@ -150,24 +188,56 @@ async function findActiveAssignedReward(visitorId) {
     const today = cairoDateString();
     const row = (Array.isArray(data) ? data : []).find((r) => isActiveAssignedReward(r, today, vh));
     if (!row) return null;
-    return { code: row.code, percentage: Number.isFinite(Number(row.value ?? row.discountValue)) ? Number(row.value ?? row.discountValue) : null };
+    return { code: row.code, percentage: rewardPercentage(row) };
   } catch (err) {
     console.error('Game reward lookup failed:', (err && err.code) || 'unknown');
     return null;
   }
 }
 
+// One active, unused game reward per visitor prevents farming more codes by
+// replaying the game before using a won code at checkout. Shared codes are
+// tracked via a signed HttpOnly cookie bound to the visitor; legacy assigned
+// rows are still honoured as a fallback.
+async function findActiveReward(visitorId, cookies) {
+  // Cheap cookie check first: shared-code visitors avoid the legacy lookup.
+  const claimed = decodeRewardCode(cookies[REWARD_COOKIE], visitorId);
+  if (claimed) {
+    try {
+      const { data: row, error } = await supabaseAdmin()
+        .from('coupons')
+        .select(GAME_COUPON_COLUMNS)
+        .eq('code', claimed.code)
+        .maybeSingle();
+      if (error) throw error;
+      if (row && parsePoolDescription(row.description) && couponIsRedeemable(row, cairoDateString())) {
+        return { code: row.code, percentage: rewardPercentage(row) };
+      }
+    } catch (err) {
+      console.error('Game reward lookup failed:', (err && err.code) || 'unknown');
+    }
+  }
+  return findActiveAssignedReward(visitorId);
+}
+
+function readyPoolQuery() {
+  return supabaseAdmin()
+    .from('coupons')
+    .select(GAME_COUPON_COLUMNS)
+    // Ready-only filter before limiting: assigned rows must never hide the
+    // available codes below them. Ordered by usageCount so the first rows are
+    // the least-used codes in the batch.
+    .like('description', `${POOL_AVAILABLE}%`)
+    .eq('active', true)
+    .order('usageCount', { ascending: true })
+    .limit(200);
+}
+
 // Cheap read that does not consume any claim counters. If the coupon table is
 // temporarily unreachable, the game still starts and simply promises no reward.
 async function poolHasReward() {
   try {
-    const { data, error } = await supabaseAdmin()
-      .from('coupons')
-      .select(GAME_COUPON_COLUMNS)
-      .like('description', POOL_QUERY)
-      .eq('active', true)
-      .eq('usageCount', 0)
-      .limit(5);
+    const { data, error } = await readyPoolQuery();
     if (error) throw error;
     const today = cairoDateString();
     return (Array.isArray(data) ? data : []).some((row) => isAvailablePoolRow(row, today));
@@ -177,53 +247,20 @@ async function poolHasReward() {
   }
 }
 
-// Atomic claim of an unclaimed game coupon. PostgREST UPDATE with a matching
-// WHERE + SELECT returns a row only if this request won the row-level race:
-// a concurrent claim sees usageCount/description already changed and skips it.
-async function claimFromPool(visitorId) {
-  const sb = supabaseAdmin();
+// Pick a shared code from the ready pool, spreading winners across the batch by
+// choosing randomly among the least-used redeemable codes. No row is rewritten:
+// checkout's atomic_place_order() enforces the per-code usageLimit and
+// increments usageCount inside the order transaction.
+async function pickFromPool() {
   const today = cairoDateString();
-  const vh = visitorHash(visitorId);
-  // If every candidate in a snapshot was taken by a concurrent winner, take
-  // one fresh snapshot before giving up.
-  for (let round = 0; round < 2; round += 1) {
-    const { data: candidates, error: listErr } = await sb.from('coupons')
-      .select('code,description,type,value,discountValue,minOrderAmount,maxDiscount,active,startDate,endDate,usageLimit,usageCount')
-      .like('description', POOL_QUERY)
-      .eq('active', true)
-      .eq('usageCount', 0)
-      .limit(50);
-    if (listErr) throw listErr;
-    if (!Array.isArray(candidates) || !candidates.length) return null;
-
-    // Shuffle so concurrent winners do not all contend on the same first code.
-    for (let i = candidates.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-    }
-
-    for (const candidate of candidates) {
-      const parsed = parsePoolDescription(candidate.description);
-      if (!parsed || parsed.state !== 'available') continue;
-      const { data: claimed, error: updErr } = await sb.from('coupons')
-        .update({ description: assignedDescription(parsed.batch, vh) })
-        .eq('code', candidate.code)
-        .eq('description', candidate.description)
-        .eq('active', true)
-        .eq('usageCount', 0)
-        .select('code,type,value,discountValue,minOrderAmount,maxDiscount,active,startDate,endDate,usageLimit,usageCount')
-        .maybeSingle();
-      if (updErr) throw updErr;
-      if (claimed && couponIsRedeemable(claimed, today)) {
-        const percentage = Number(claimed.value ?? claimed.discountValue);
-        return {
-          code: claimed.code,
-          percentage: Number.isFinite(percentage) ? percentage : null,
-        };
-      }
-    }
-  }
-  return null;
+  const { data, error } = await readyPoolQuery();
+  if (error) throw error;
+  const ready = (Array.isArray(data) ? data : []).filter((row) => isAvailablePoolRow(row, today));
+  if (!ready.length) return null;
+  const minUsed = Number(ready[0].usageCount || 0);
+  const tier = ready.filter((row) => Number(row.usageCount || 0) === minUsed);
+  const chosen = tier[Math.floor(Math.random() * tier.length)];
+  return { code: chosen.code, percentage: rewardPercentage(chosen) };
 }
 
 async function startGame(req, res) {
@@ -233,7 +270,7 @@ async function startGame(req, res) {
     visitorId = crypto.randomBytes(16).toString('hex');
     setVisitorCookie(res, encodeVisitor(visitorId));
   }
-  const activeReward = await findActiveAssignedReward(visitorId);
+  const activeReward = await findActiveReward(visitorId, cookies);
   if (activeReward) {
     return json(res, 200, {
       token: '',
@@ -254,7 +291,8 @@ async function startGame(req, res) {
 async function claimReward(req, res, body) {
   // Cheap crypto checks first: forged tokens and missing cookies never burn
   // the shared per-IP reward budget of legitimate shoppers on the same NAT.
-  const visitorId = decodeVisitor(parseCookies(req)[VISITOR_COOKIE]);
+  const cookies = parseCookies(req);
+  const visitorId = decodeVisitor(cookies[VISITOR_COOKIE]);
   if (!visitorId) {
     return json(res, 403, { error: 'Please start the game before claiming a reward.' });
   }
@@ -264,8 +302,11 @@ async function claimReward(req, res, body) {
 
   // One active unused reward per visitor: they must place an order with the
   // current code before winning another one (prevents pool farming).
-  const existing = await findActiveAssignedReward(visitorId);
+  const existing = await findActiveReward(visitorId, cookies);
   if (existing) {
+    if (!decodeRewardCode(cookies[REWARD_COOKIE], visitorId)) {
+      setRewardCookie(res, encodeRewardCode(existing.code, visitorId));
+    }
     return json(res, 200, {
       code: existing.code,
       percentage: existing.percentage,
@@ -313,18 +354,16 @@ async function claimReward(req, res, body) {
 
   let reward;
   try {
-    reward = await claimFromPool(visitorId);
+    reward = await pickFromPool();
   } catch (err) {
     console.error('Game reward claim failed:', (err && err.code) || 'unknown');
     return json(res, 500, { error: 'Could not claim the reward right now. Please try again.' });
   }
   if (!reward) {
-    // A concurrent tab may have claimed for the same visitor in this window.
-    const concurrent = await findActiveAssignedReward(visitorId);
-    if (concurrent) return json(res, 200, { code: concurrent.code, percentage: concurrent.percentage, alreadyClaimed: true });
     return json(res, 409, { error: 'This reward is no longer available.' });
   }
-  return json(res, 200, { code: reward.code, percentage: reward.percentage });
+  setRewardCookie(res, encodeRewardCode(reward.code, visitorId));
+  return json(res, 200, reward);
 }
 
 async function handler(req, res) {
@@ -358,10 +397,13 @@ async function handler(req, res) {
 module.exports = handler;
 module.exports._test = {
   VISITOR_COOKIE,
+  REWARD_COOKIE,
   MIN_PLAY_MS,
   MAX_REWARDS_PER_VISITOR,
   encodeVisitor,
   decodeVisitor,
+  encodeRewardCode,
+  decodeRewardCode,
   makePlayToken,
   verifyPlayToken,
 };

@@ -3473,13 +3473,15 @@ function BundlesPanel({ canEdit }) {
 }
 
 // ─── GAME DISCOUNTS PANEL ─────────────────────────────────────────────────────
-// Generates and manages the pool of unique, single-use percentage coupons that
-// the Match & Unlock drawer game hands out to winners. No static code exists.
+// Generates and manages the shared pool of percentage coupons that the Match &
+// Unlock drawer game distributes to winners. No static code exists.
 function gameCouponState(c, today) {
   const note = /^ZASHM_GAME:(available|assigned):/.exec(String(c.description || ''));
-  if (Number(c.usageCount || 0) > 0) return { key: 'redeemed', label: 'Used', color: '#27ae60' };
+  const used = Number(c.usageCount || 0);
+  const limit = Number(c.usageLimit || 0);
+  if (limit > 0 && used >= limit) return { key: 'redeemed', label: 'Used up', color: '#27ae60' };
   if (!c.active || !(c.startDate <= today && c.endDate >= today)) return { key: 'inactive', label: 'Paused / expired', color: 'var(--text3)' };
-  if (note && note[1] === 'assigned') return { key: 'assigned', label: 'Given to a player', color: 'var(--gold)' };
+  if (note && note[1] === 'assigned') return { key: 'assigned', label: 'Legacy assigned', color: 'var(--gold)' };
   if (note && note[1] === 'available') return { key: 'available', label: 'Ready', color: '#3498db' };
   return { key: 'other', label: '—', color: 'var(--text3)' };
 }
@@ -3495,7 +3497,7 @@ function GameDiscountsPanel({ canEdit }) {
     d.setUTCDate(d.getUTCDate() + 30);
     return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
   }, [today]);
-  const [form, setForm] = useState({ percentage: '10', count: '50', startDate: today, endDate: defaultEnd, mode: 'add' });
+  const [form, setForm] = useState({ percentage: '10', count: '100', startDate: today, endDate: defaultEnd, mode: 'add' });
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [filter, setFilter] = useState('all');
@@ -3524,7 +3526,7 @@ function GameDiscountsPanel({ canEdit }) {
     if (form.percentage === '' || !Number.isFinite(percentage) || percentage <= 0 || percentage > 100 || Math.round(percentage * 100) !== percentage * 100) {
       toast.error('Enter a discount percentage between 0.01 and 100.'); return;
     }
-    if (!Number.isInteger(count) || count < 1 || count > 50) { toast.error('Generate between 1 and 50 codes per batch.'); return; }
+    if (!Number.isInteger(count) || count < 1 || count > 100) { toast.error('Generate between 1 and 100 codes per batch.'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(form.endDate) || form.endDate < form.startDate) {
       toast.error('Choose valid start and end dates.'); return;
     }
@@ -3576,8 +3578,9 @@ function GameDiscountsPanel({ canEdit }) {
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, margin: 0 }}>Game Discounts</h2>
         </div>
         <p style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.7, margin: '0 0 16px' }}>
-          Each player who wins Match &amp; Unlock receives one unique, single-use percentage code from this pool.
-          Set the percentage once — every code in the batch has the same value. New batches add to the active pool by default, so old codes keep working until they are claimed or used.
+          Match &amp; Unlock winners receive one code from this shared pool, spread across the least-used codes first.
+          Each code can be redeemed by up to 100 customers at checkout. Set the percentage once — every code in the batch has the same value.
+          New batches add to the active pool by default; use Replace to pause older ready codes.
         </p>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 14 }}>
@@ -3588,8 +3591,8 @@ function GameDiscountsPanel({ canEdit }) {
           </div>
           <div>
             <label htmlFor="game-count" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Codes to generate *</label>
-            <input id="game-count" type="number" min="1" max="50" step="1" disabled={!canEdit || saving}
-              value={form.count} onChange={e => update('count', e.target.value)} placeholder="50" style={{ width: '100%' }} />
+            <input id="game-count" type="number" min="1" max="100" step="1" disabled={!canEdit || saving}
+              value={form.count} onChange={e => update('count', e.target.value)} placeholder="100" style={{ width: '100%' }} />
           </div>
           <div>
             <label style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Start</label>
@@ -3642,7 +3645,7 @@ function GameDiscountsPanel({ canEdit }) {
         {[
           ['Ready', stats.available, '#3498db'],
           ['Given to players', stats.assigned, 'var(--gold)'],
-          ['Redeemed', stats.redeemed, '#27ae60'],
+          ['Used up', stats.redeemed, '#27ae60'],
           ['Paused / expired', stats.inactive, 'var(--text3)'],
           ['Total', stats.total, 'var(--text)'],
         ].map(([label, value, color]) => (
@@ -3708,7 +3711,10 @@ function GameDiscountsPanel({ canEdit }) {
                           {copied === c.code ? 'Copied' : 'Copy'}
                         </button>
                       </td>
-                      <td style={{ padding: '9px 6px', color: 'var(--gold-light)' }}>{c.value}%</td>
+                      <td style={{ padding: '9px 6px', color: 'var(--gold-light)' }}>
+                        {c.value}%
+                        <div style={{ fontSize: 10, color: 'var(--text3)' }}>{c.usageCount || 0}/{c.usageLimit || 1} uses</div>
+                      </td>
                       <td style={{ padding: '9px 6px', color: st.color, whiteSpace: 'nowrap' }}>{st.label}</td>
                       <td style={{ padding: '9px 6px', color: 'var(--text3)', whiteSpace: 'nowrap', fontSize: 11 }}>{c.startDate} → {c.endDate}</td>
                       <td style={{ padding: '9px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>

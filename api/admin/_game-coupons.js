@@ -26,6 +26,7 @@ const {
   cairoDateString,
 } = require('../_lib');
 const {
+  GAME_CODE_USE_LIMIT,
   POOL_AVAILABLE,
   POOL_QUERY,
   GAME_CODE_RE,
@@ -36,8 +37,8 @@ const {
   poolStats,
 } = require('../_game-pool');
 
-const MAX_PER_BATCH = 50;
-const MAX_AVAILABLE_POOL = 100;
+const MAX_PER_BATCH = 100;
+const MAX_AVAILABLE_POOL = 200;
 const MAX_LIST = 500;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -164,7 +165,7 @@ async function generateBatch(req, res, body) {
         description,
         startDate: input.startDate,
         endDate: input.endDate,
-        usageLimit: 1,
+        usageLimit: GAME_CODE_USE_LIMIT,
         usageCount: 0,
         minOrderAmount: 0,
         maxDiscount: null,
@@ -263,7 +264,7 @@ async function deleteGameCoupon(req, res, body) {
     const parsed = parsePoolDescription(coupon.description);
     if (!parsed) return json(res, 404, { error: 'Game discount not found' });
     if (parsed.state !== 'available' || Number(coupon.usageCount || 0) > 0) {
-      return json(res, 409, { error: 'Only unclaimed game codes can be deleted.' });
+      return json(res, 409, { error: 'Only unused game codes can be deleted.' });
     }
     // Same open-order guard as the regular discount console.
     const { data: orders, error: ordersErr } = await sb.from('orders')

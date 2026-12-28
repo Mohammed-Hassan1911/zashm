@@ -9,11 +9,18 @@
  *   ZASHM_GAME:available:<batchId>  — generated, not yet handed to a player
  *   ZASHM_GAME:assigned:<batchId>   — atomically claimed by one winning player
  *
- * Every coupon is percentage-based with the owner's chosen value, usageLimit=1,
- * and a code of the form PLAYXXXXXXXX. Checkout (`api/orders.js` +
- * `supabase/atomic_place_order.sql`) remains the final authority.
+ * Every coupon is percentage-based with the owner's chosen value and a code of
+ * the form PLAYXXXXXXXX. Codes are shared: each winner receives one from the
+ * ready pool (preferring the least-used codes so the batch spreads evenly), and
+ * each code can be redeemed by up to GAME_CODE_USE_LIMIT customers. Checkout
+ * (`api/orders.js` + `supabase/atomic_place_order.sql`) remains the final
+ * authority and increments usageCount atomically.
+ *
+ * Legacy `ZASHM_GAME:assigned:<batch>[:<visitorHash>]` tags from earlier
+ * single-use batches are still parsed for existing rows.
  */
 
+const GAME_CODE_USE_LIMIT = 100;
 const POOL_AVAILABLE = 'ZASHM_GAME:available:';
 const POOL_ASSIGNED = 'ZASHM_GAME:assigned:';
 const POOL_QUERY = 'ZASHM_GAME:%';
@@ -73,7 +80,10 @@ function poolStats(rows, today) {
   for (const row of rows) {
     const parsed = parsePoolDescription(row.description);
     if (!parsed) continue;
-    if (Number(row.usageCount || 0) > 0) stats.redeemed += 1;
+    const used = Number(row.usageCount || 0);
+    const limit = Number(row.usageLimit || 0);
+    // Shared codes stay in the available pool until their usage limit is spent.
+    if (limit > 0 && used >= limit) stats.redeemed += 1;
     else if (!row.active || !(row.startDate <= today && row.endDate >= today)) stats.inactive += 1;
     else if (parsed.state === 'available') stats.available += 1;
     else stats.assigned += 1;
@@ -86,6 +96,7 @@ function assignedDescription(batch, visitorHash) {
 }
 
 module.exports = {
+  GAME_CODE_USE_LIMIT,
   POOL_AVAILABLE,
   POOL_ASSIGNED,
   POOL_QUERY,

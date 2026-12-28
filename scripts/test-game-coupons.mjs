@@ -107,6 +107,9 @@ console.log('\n[1] code generator and pool contract');
   eq(pool.parsePoolDescription('SAVE10'), null, 'ignores normal discount codes');
   eq(handler._test.validateBatchInput({ percentage: 10 }).mode, 'add', 'batch mode defaults to Add');
   eq(handler._test.validateBatchInput({ percentage: 10, mode: 'replace' }).mode, 'replace', 'Replace can be chosen explicitly');
+  eq(pool.GAME_CODE_USE_LIMIT, 100, 'each shared game code allows 100 redemptions');
+  eq(handler._test.MAX_PER_BATCH, 100, 'a batch can generate up to 100 codes');
+  eq(handler._test.MAX_AVAILABLE_POOL, 200, 'up to 200 ready codes can be available at once');
 }
 
 console.log('\n[2] authorization');
@@ -121,63 +124,63 @@ console.log('\n[2] authorization');
 console.log('\n[3] batch generation and validation');
 {
   const bad = [
-    { percentage: 0, count: 50 },
-    { percentage: 101, count: 50 },
-    { percentage: 10.123, count: 50 },
+    { percentage: 0, count: 100 },
+    { percentage: 101, count: 100 },
+    { percentage: 10.123, count: 100 },
     { percentage: 10, count: 0 },
-    { percentage: 10, count: 51 },
-    { percentage: 10, count: 50, startDate: '2026-12-30', endDate: '2026-12-01' },
-    { percentage: 10, count: 50, endDate: 'bad-date' },
+    { percentage: 10, count: 101 },
+    { percentage: 10, count: 100, startDate: '2026-12-30', endDate: '2026-12-01' },
+    { percentage: 10, count: 100, endDate: 'bad-date' },
   ];
   for (const input of bad) {
     eq((await call(input)).statusCode, 422, `rejects ${JSON.stringify(input)}`);
   }
-  const res = await call({ percentage: 12.5, count: 50, startDate: '2026-12-25', endDate: '2027-01-24' });
-  eq(res.statusCode, 200, 'generates a 50-code batch');
-  eq(res.json.createdCount, 50, 'createdCount is 50');
-  eq(new Set(res.json.codes).size, 50, 'all 50 codes are unique');
-  eq(res.json.stats.available, 50, 'stats reports 50 ready codes');
+  const res = await call({ percentage: 12.5, count: 100, startDate: '2026-12-25', endDate: '2027-01-24' });
+  eq(res.statusCode, 200, 'generates a 100-code batch');
+  eq(res.json.createdCount, 100, 'createdCount is 100');
+  eq(new Set(res.json.codes).size, 100, 'all 100 codes are unique');
+  eq(res.json.stats.available, 100, 'stats reports 100 ready codes');
   const rows = db.tables.coupons;
-  eq(rows.length, 50, '50 coupon rows were inserted');
+  eq(rows.length, 100, '100 coupon rows were inserted');
   ok(rows.every((r) => r.type === 'percentage' && r.value === 12.5 && r.discountValue === 12.5), 'all codes share the owner percentage');
-  ok(rows.every((r) => r.usageLimit === 1 && r.usageCount === 0 && r.active === true), 'all codes are single-use and active');
+  ok(rows.every((r) => r.usageLimit === 100 && r.usageCount === 0 && r.active === true), 'all codes are shared (100 uses) and active');
   ok(rows.every((r) => /^ZASHM_GAME:available:[a-f0-9]{12}$/.test(r.description)), 'all codes carry the available pool tag');
 }
 
-console.log('\n[4] adding by default, explicit replacing and the 100-code cap');
+console.log('\n[4] adding by default, explicit replacing and the 200-code cap');
 {
   // Default Add keeps every old ready code active alongside the new batch.
-  const added = await call({ percentage: 15, count: 50 });
+  const added = await call({ percentage: 15, count: 100 });
   eq(added.statusCode, 200, 'default Add succeeds');
   eq(added.json.deactivated, 0, 'default Add pauses no old codes');
-  eq(added.json.stats.available, 100, 'old 50 + new 50 are all ready');
+  eq(added.json.stats.available, 200, 'old 100 + new 100 are all ready');
   eq(db.tables.coupons.filter((r) => r.active === false).length, 0, 'no old rows were deactivated or deleted');
 
   const tooMany = await call({ percentage: 15, count: 1 });
-  eq(tooMany.statusCode, 409, 'default Add cannot exceed the 100-code available cap');
+  eq(tooMany.statusCode, 409, 'default Add cannot exceed the 200-code available cap');
 
-  const replace = await call({ percentage: 10, count: 50, mode: 'replace' });
+  const replace = await call({ percentage: 10, count: 100, mode: 'replace' });
   eq(replace.statusCode, 200, 'explicit Replace succeeds');
-  eq(replace.json.deactivated, 100, 'old ready batches were paused');
-  eq(replace.json.stats.available, 50, 'new batch is the only ready pool');
-  eq(db.tables.coupons.filter((r) => r.active === false).length, 100, 'old rows kept inactive for history (no destructive delete)');
+  eq(replace.json.deactivated, 200, 'old ready batches were paused');
+  eq(replace.json.stats.available, 100, 'new batch is the only ready pool');
+  eq(db.tables.coupons.filter((r) => r.active === false).length, 200, 'old rows kept inactive for history (no destructive delete)');
 }
 
 console.log('\n[5] pause, resume and safe deletion');
 {
   const list = await call({}, { method: 'GET' });
   const ready = list.json.coupons.filter((r) => /^ZASHM_GAME:available:/.test(r.description) && r.active);
-  eq(ready.length, 50, 'GET returns 50 ready codes after the last rotation');
-  eq(ready.length, 50, 'GET returns 50 active codes');
+  eq(ready.length, 100, 'GET returns 100 ready codes after the last rotation');
+  eq(ready.length, 100, 'GET returns 100 active codes');
 
-  const nonGame = { id: 999, code: 'SAVE10', description: 'Summer promo', active: true, usageCount: 0 };
+  const nonGame = { id: 999, code: 'SAVE10', description: 'Summer promo', active: true, usageCount: 0, usageLimit: 1 };
   db.tables.coupons.unshift(nonGame);
   eq((await call({ id: 999, active: false }, { method: 'PATCH' })).statusCode, 404, 'cannot mutate a normal discount through game routes');
   eq((await call({ id: 999 }, { method: 'DELETE' })).statusCode, 404, 'cannot delete a normal discount through game routes');
 
   const target = ready[0];
   eq((await call({ id: target.id, active: false }, { method: 'PATCH' })).statusCode, 200, 'pause succeeds');
-  eq((await call({}, { method: 'GET' })).json.stats.available, 49, 'paused code leaves the ready pool');
+  eq((await call({}, { method: 'GET' })).json.stats.available, 99, 'paused code leaves the ready pool');
   eq((await call({ id: target.id, active: true }, { method: 'PATCH' })).statusCode, 200, 'resume succeeds');
 
   const mutate = (id, patch) => Object.assign(db.tables.coupons.find((r) => r.id === id), patch);
@@ -185,14 +188,21 @@ console.log('\n[5] pause, resume and safe deletion');
   eq((await call({ id: ready[1].id }, { method: 'DELETE' })).statusCode, 409, 'assigned code cannot be deleted');
 
   mutate(ready[2].id, { usageCount: 1 });
-  eq((await call({ id: ready[2].id }, { method: 'DELETE' })).statusCode, 409, 'redeemed code cannot be deleted');
+  eq((await call({ id: ready[2].id }, { method: 'DELETE' })).statusCode, 409, 'code used at least once cannot be deleted');
 
   const inOrder = ready[3];
   db.tables.orders.push({ id: 'ZSH-TEST', discountCode: inOrder.code, status: 'Pending' });
   eq((await call({ id: inOrder.id }, { method: 'DELETE' })).statusCode, 409, 'code used by an open order cannot be deleted');
 
   eq((await call({ id: target.id }, { method: 'DELETE' })).statusCode, 200, 'unused ready code can be deleted');
-  eq((await call({}, { method: 'GET' })).json.stats.available, 47, 'stats reflect assignment, redemption and deletion');
+  const statsAfter = (await call({}, { method: 'GET' })).json.stats;
+  eq(statsAfter.available, 98, 'ready pool reflects the deleted code');
+  eq(statsAfter.assigned, 1, 'legacy assigned code stays counted');
+
+  mutate(ready[2].id, { usageCount: 100 });
+  const statsExhausted = (await call({}, { method: 'GET' })).json.stats;
+  eq(statsExhausted.redeemed, 1, 'shared code leaves the ready pool only when all 100 uses are spent');
+  eq(statsExhausted.available, 97, 'other shared codes remain ready');
 }
 
 console.log('\n[6] admin dispatcher and frontend contracts');
@@ -211,6 +221,8 @@ console.log('\n[6] admin dispatcher and frontend contracts');
   ok(/function GameDiscountsPanel/.test(adminSrc) && /adminPage === 'game'/.test(adminSrc), 'GameDiscountsPanel is rendered for the game page');
   ok(/generateGameCoupons|refreshGameCoupons/.test(adminSrc), 'panel calls the game coupon pool actions');
   ok(/mode: 'add'/.test(adminSrc) && /Keep old codes active \(Add\)/.test(adminSrc), 'panel defaults to Add so old codes stay active');
+  ok(/count > 100/.test(adminSrc) && /max="100"/.test(adminSrc) && /count: '100'/.test(adminSrc), 'panel allows 100-code batches');
+  ok(/100 customers/.test(adminSrc), 'panel explains that each shared code can be redeemed by up to 100 customers');
   const authSrc = read('src/lib/auth.js');
   ok(/game: 'discounts\.read'/.test(authSrc), 'game page uses the existing discounts.read permission');
   const storeSrc = read('src/store.js');

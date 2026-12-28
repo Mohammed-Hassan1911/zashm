@@ -46,7 +46,7 @@ function gameRow(code, overrides = {}) {
     description: 'ZASHM_GAME:available:aaaaaaaaaaaa',
     startDate: '2020-01-01',
     endDate: '2099-12-31',
-    usageLimit: 1,
+    usageLimit: 100,
     usageCount: 0,
     minOrderAmount: 0,
     maxDiscount: null,
@@ -175,13 +175,13 @@ async function call(body, { cookie = '', method = 'POST', headers = {} } = {}) {
   return res;
 }
 
-function extractCookie(res) {
+function extractCookie(res, name = 'zashm_game_vid') {
   const raw = res.headers['set-cookie'];
   if (!raw) return '';
   const list = Array.isArray(raw) ? raw : [raw];
-  const found = list.find((v) => /zashm_game_vid=/.test(v)) || '';
-  const m = /zashm_game_vid=([^;]+)/.exec(found);
-  return m ? `zashm_game_vid=${m[1]}` : '';
+  const found = list.find((v) => new RegExp(`${name}=`).test(v)) || '';
+  const m = new RegExp(`${name}=([^;]+)`).exec(found);
+  return m ? `${name}=${m[1]}` : '';
 }
 
 function agedPlayToken(visitorId, ageMs) {
@@ -259,7 +259,7 @@ console.log('\n[3] reward guards and invalid-request IP budget');
   seedPool(4);
 }
 
-console.log('\n[4] unique reward issuance and one-active-reward-per-visitor lock');
+console.log('\n[4] shared reward issuance and one-active-reward-per-visitor lock');
 {
   counters.clear();
   seedPool(10);
@@ -273,39 +273,47 @@ console.log('\n[4] unique reward issuance and one-active-reward-per-visitor lock
   eq(first.json.percentage, 10, 'returns the coupon discount percentage for the gift reveal');
   ok(/^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(first.json.code), 'code matches the game coupon format');
   const claimedRow = db.tables.coupons.find((r) => r.code === first.json.code);
-  ok(/^ZASHM_GAME:assigned:[a-f0-9]{12}:[a-f0-9]{12}$/.test(claimedRow.description), 'claimed coupon is marked assigned to this visitor');
-  eq(claimedRow.usageCount, 0, 'usageCount stays 0 until checkout increments it atomically');
+  ok(/^ZASHM_GAME:available:[a-f0-9]{12}$/.test(claimedRow.description), 'shared code stays in the available pool');
+  eq(claimedRow.usageLimit, 100, 'shared code allows up to 100 redemptions');
+  eq(claimedRow.usageCount, 0, 'issuing a reward does not consume a use');
 
-  const replay = await call({ action: 'reward', token }, { cookie });
+  const rewardCookie = extractCookie(first, T.REWARD_COOKIE);
+  ok(/^zashm_game_code=c1\./.test(rewardCookie), 'reward claim sets a signed reward cookie');
+  eq(T.decodeRewardCode(rewardCookie.slice(`${T.REWARD_COOKIE}=`.length), visitorId).code, first.json.code,
+    'reward cookie is bound to this visitor and code');
+  eq(T.decodeRewardCode(rewardCookie.slice(`${T.REWARD_COOKIE}=`.length), 'f'.repeat(32)), null,
+    'reward cookie cannot be used by another visitor');
+
+  const replay = await call({ action: 'reward', token }, { cookie: `${cookie}; ${rewardCookie}` });
   eq(replay.statusCode, 200, 'same play token after claim returns the existing active reward');
   eq(replay.json.code, first.json.code, 'replay returns the same active code');
   eq(replay.json.alreadyClaimed, true, 'replay is marked alreadyClaimed');
 
-  const second = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
+  const second = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie: `${cookie}; ${rewardCookie}` });
   eq(second.statusCode, 200, 'new win while code is unused returns existing reward (no farming)');
   eq(second.json.code, first.json.code, 'does not issue a second active code');
   eq(second.json.alreadyClaimed, true, 'second attempt is marked alreadyClaimed');
 
-  const startLocked = await call({ action: 'start' }, { cookie });
+  const startLocked = await call({ action: 'start' }, { cookie: `${cookie}; ${rewardCookie}` });
   eq(startLocked.statusCode, 200, 'start still responds 200 while reward is locked');
   eq(startLocked.json.rewardLocked, true, 'start reports rewardLocked when an unused won code exists');
   eq(startLocked.json.activeReward.code, first.json.code, 'start returns the existing active reward code');
   ok(!startLocked.json.token, 'no play token is issued while reward is locked');
 
-  // After the code is used in an order, the visitor may play and win again.
-  claimedRow.usageCount = 1;
+  // Once the code reaches its 100-use limit, the visitor may play and win again.
+  claimedRow.usageCount = claimedRow.usageLimit;
   const startAfterUse = await call({ action: 'start' }, { cookie });
-  eq(startAfterUse.json.rewardLocked, false, 'after code is used, visitor is no longer locked');
+  eq(startAfterUse.json.rewardLocked, false, 'after the code is used up, visitor is no longer locked');
   ok(typeof startAfterUse.json.token === 'string' && startAfterUse.json.token.startsWith('p1.'), 'after use, a new play token is issued');
   const third = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
   eq(third.statusCode, 200, 'after use, visitor can win a new reward');
   ok(third.json.code !== first.json.code, 'new reward after use is a different code');
 }
 
-console.log('\n[5] concurrent winners claim distinct codes');
+console.log('\n[5] concurrent winners share the pool and spread across least-used codes');
 {
   counters.clear();
-  seedPool(30);
+  seedPool(10);
   const results = await Promise.all(Array.from({ length: 10 }, async (_, i) => {
     const visitorId = (i + 10).toString(16).padStart(2, '0').repeat(16);
     const cookie = `zashm_game_vid=${T.encodeVisitor(visitorId)}`;
@@ -313,8 +321,44 @@ console.log('\n[5] concurrent winners claim distinct codes');
     return call({ action: 'reward', token }, { cookie, headers: { 'x-fake-ip': `198.51.100.${i + 1}` } });
   }));
   ok(results.every((r) => r.statusCode === 200), '10 concurrent winners all succeeded');
-  eq(new Set(results.map((r) => r.json.code)).size, 10, 'all 10 codes are distinct');
-  eq(db.tables.coupons.filter((r) => /^ZASHM_GAME:assigned:/.test(r.description)).length, 10, 'exactly 10 coupons were assigned');
+  ok(results.every((r) => db.tables.coupons.some((c) => c.code === r.json.code)), 'all issued codes come from the shared pool');
+  eq(db.tables.coupons.filter((r) => /^ZASHM_GAME:assigned:/.test(r.description)).length, 0, 'no coupon row is rewritten on claim');
+  ok(db.tables.coupons.every((r) => r.usageCount === 0), 'claim never increments usageCount (checkout does that atomically)');
+
+  // A single shared code can be handed to multiple distinct shoppers.
+  seedPool(1);
+  const sharedCode = db.tables.coupons[0].code;
+  const a = await call({ action: 'reward', token: agedPlayToken('1'.repeat(32), 6000) },
+    { cookie: `zashm_game_vid=${T.encodeVisitor('1'.repeat(32))}`, headers: { 'x-fake-ip': '198.51.100.21' } });
+  const b = await call({ action: 'reward', token: agedPlayToken('2'.repeat(32), 6000) },
+    { cookie: `zashm_game_vid=${T.encodeVisitor('2'.repeat(32))}`, headers: { 'x-fake-ip': '198.51.100.22' } });
+  eq(a.json.code, sharedCode, 'first shopper receives the shared code');
+  eq(b.json.code, sharedCode, 'second shopper can receive the same shared code');
+
+  // Distribution prefers the least-used codes and skips exhausted ones.
+  seedPool(5);
+  db.tables.coupons[0].usageCount = 100;
+  for (let i = 1; i < 4; i += 1) db.tables.coupons[i].usageCount = 12;
+  const leastUsed = db.tables.coupons[4].code;
+  const picks = new Set();
+  for (let i = 0; i < 12; i += 1) {
+    const vid = (i + 40).toString(16).padStart(2, '0').repeat(16);
+    const res = await call({ action: 'reward', token: agedPlayToken(vid, 6000) },
+      { cookie: `zashm_game_vid=${T.encodeVisitor(vid)}`, headers: { 'x-fake-ip': `198.51.100.${40 + i}` } });
+    picks.add(res.json.code);
+  }
+  eq([...picks], [leastUsed], 'winners are routed to the least-used code first');
+  db.tables.coupons[4].usageCount = 100;
+  const afterExhaust = new Set();
+  for (let i = 0; i < 12; i += 1) {
+    const vid = (i + 60).toString(16).padStart(2, '0').repeat(16);
+    const res = await call({ action: 'reward', token: agedPlayToken(vid, 6000) },
+      { cookie: `zashm_game_vid=${T.encodeVisitor(vid)}`, headers: { 'x-fake-ip': `198.51.100.${60 + i}` } });
+    afterExhaust.add(res.json.code);
+  }
+  ok([...afterExhaust].every((code) => code !== leastUsed && code !== db.tables.coupons[0].code),
+    'exhausted codes are never issued again');
+  ok(afterExhaust.size > 1, 'once the least-used tier is spent, winners spread across the next tier');
 }
 
 console.log('\n[6] degraded shared limiter fails closed for reward issuance');
@@ -355,7 +399,8 @@ console.log('\n[7] client, routing and bundle contracts');
   ok(!/GAME_REWARD_CODE/.test(runtimeSrc), 'no static reward code env in the Worker');
   const apiSrc = readFileSync(join(ROOT, 'api/_game.js'), 'utf8');
   ok(/rateLimitSharedStrict/.test(apiSrc) && /enforceMutationOrigin/.test(apiSrc), 'reward issuance fails closed and enforces Origin');
-  ok(/claimFromPool/.test(apiSrc) && /\.eq\('description', candidate\.description\)/.test(apiSrc), 'claim uses compare-and-swap on the pool');
+  ok(/pickFromPool/.test(apiSrc) && /\.order\('usageCount', \{ ascending: true \}\)/.test(apiSrc), 'claim spreads winners across the least-used shared codes');
+  ok(/encodeRewardCode/.test(apiSrc) && /decodeRewardCode/.test(apiSrc), 'active reward is tracked with a signed visitor-bound cookie');
   const poolSrc = readFileSync(join(ROOT, 'api/_game-pool.js'), 'utf8');
   ok(/ZASHM_GAME:available:/.test(poolSrc) && /ZASHM_GAME:assigned:/.test(poolSrc), 'pool contract is shared between game and admin');
   const realLibSrc = readFileSync(join(ROOT, 'api/_lib.js'), 'utf8');
@@ -377,6 +422,47 @@ console.log('\n[7] client, routing and bundle contracts');
   } else {
     console.log('  note build/ not present — bundle leak check skipped (run npm run build)');
   }
+}
+
+console.log('\n[8] assigned rows ahead of available rows in the coupon table');
+{
+  counters.clear();
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const makeCode = (i) => {
+    let n = i;
+    let suffix = '';
+    for (let k = 0; k < 8; k += 1) {
+      suffix = alphabet[n % alphabet.length] + suffix;
+      n = Math.floor(n / alphabet.length);
+    }
+    return `PLAY${suffix}`;
+  };
+  // Reproduce the production layout: 25 already-assigned, unused, active
+  // coupons precede the available batch in id order.
+  db.tables.coupons = Array.from({ length: 25 }, (_, i) =>
+    gameRow(makeCode(100 + i), { description: 'ZASHM_GAME:assigned:bbbbbbbbbbbb' }));
+  const readyCodes = ['READYAAAA', 'READYBBBB', 'READYCCCC'].map((c) => c.replace(/[^A-Z2-9]/g, 'A'));
+  for (let i = 0; i < readyCodes.length; i += 1) {
+    db.tables.coupons.push(gameRow(readyCodes[i], { description: 'ZASHM_GAME:available:cccccccccccc' }));
+  }
+
+  const start = await call({ action: 'start' });
+  eq(start.statusCode, 200, 'start returns 200 with assigned rows at the top of the pool');
+  eq(start.json.rewardAvailable, true, 'start reports reward available even when the first 5 rows are assigned');
+
+  const visitorId = 'f'.repeat(32);
+  const cookie = `zashm_game_vid=${T.encodeVisitor(visitorId)}`;
+  const reward = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
+  eq(reward.statusCode, 200, 'reward claim succeeds with assigned rows at the top of the pool');
+  ok(readyCodes.includes(reward.json.code), 'claimed code comes from the available batch');
+
+  // One-active-reward lookup must not be crowded out by other visitors'
+  // assigned codes either.
+  const vh = require('node:crypto').createHash('sha256').update(`game-visitor:${visitorId}`).digest('hex').slice(0, 12);
+  db.tables.coupons[22].description = `ZASHM_GAME:assigned:bbbbbbbbbbbb:${vh}`;
+  const locked = await call({ action: 'start' }, { cookie });
+  eq(locked.json.rewardLocked, true, 'active reward lock finds this visitor past 20 other assigned rows');
+  eq(locked.json.activeReward.code, db.tables.coupons[22].code, 'active reward lock returns the visitor\'s own code');
 }
 
 console.log(`\ngame-api: ${pass} passed, ${fail} failed`);
