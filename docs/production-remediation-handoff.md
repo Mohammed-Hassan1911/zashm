@@ -2253,3 +2253,50 @@ Worker version `63cb6c40-7886-41db-b246-518c13633dec` (100%). Live
 `build-production`; live smoke 116/0; `X-Robots-Tag: noindex, nofollow,
 noarchive` preserved. Rollback:
 `npx wrangler rollback cf5d9485-2154-4dec-8902-c6b96e135d2e --config wrangler.production.toml`.
+
+### 13.45 Shared 100-use game coupon pool + reward availability fix (2026-12-28, owner-approved)
+
+Owner report: ~50 codes existed in Admin → Game Discounts, yet winners saw
+"You won. Your reward will be announced soon." Root cause: `poolHasReward()`
+filtered `ZASHM_GAME:%` and took `.limit(5)` before checking for `available`
+state; the first 5 rows were already `assigned`, so `rewardAvailable` was
+`false` despite 33 ready codes. Owner decision: codes are shared (each usable
+by up to 100 customers), batches can reach 100 codes, and existing unused codes
+are upgraded to the shared model.
+
+- `api/_game.js`: ready-only prefix filter + `order('usageCount', { ascending: true })` +
+  `.limit(200)` for `poolHasReward` and `pickFromPool`; `pickFromPool` chooses
+  randomly among the least-used redeemable codes and performs no row rewrite.
+  Visitor-bound legacy `assigned` lookup filters by `:visitorHash` suffix.
+  Active-reward lock now also uses a signed HttpOnly `zashm_game_code` cookie
+  bound to `zashm_game_vid` (checked against the coupon row's active/date/usage
+  window); per-visitor (3/24h) and per-IP (12/15m) caps remain.
+- `api/_game-pool.js`: `GAME_CODE_USE_LIMIT = 100`; `poolStats` classifies a
+  shared code as `redeemed` only when `usageCount >= usageLimit`.
+- `api/admin/_game-coupons.js`: `MAX_PER_BATCH = 100`, `MAX_AVAILABLE_POOL = 200`,
+  generated `usageLimit = GAME_CODE_USE_LIMIT`; safe-delete guard unchanged.
+- `src/pages/AdminApp.js`: 100-code batches, shared-code copy, `uses` counter,
+  and `Used up` status for exhausted codes.
+- `scripts/test-game-api.mjs` (86/0) and `scripts/test-game-coupons.mjs`
+  (267/0): regression coverage for assigned-first pool layout, shared claims,
+  least-used distribution, signed reward cookie lock, 100-code batches and
+  200-code pool cap.
+- Production data update (read + PATCH only on unused `ZASHM_GAME:%` rows):
+  48 unused codes updated to `usageLimit = 100`, including 15 legacy assigned
+  rows converted back to `ZASHM_GAME:available:<batch>`; 1 already-used row
+  left untouched. No orders or other coupons modified.
+
+Gates: `npm test` → 16 SQL suites actually ran on temporary PostgreSQL 17
+cluster, 0 skipped, 0 failed; `npm run build` and deployable `build-production`
+passed with no CI marker/placeholder; `npm run gate:production` → 0 problems;
+`wrangler deploy --dry-run` clean.
+
+Released 2026-12-28: commit `36a8547` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `797e06ff-95e8-4dbf-8c24-5c93bdce53af`. Live `/api/game start`
+→ `rewardAvailable: true`; live start → reward → locked start end-to-end passed
+(10% code, signed reward cookie, same code returned while active); live
+`index-DrZTotPY.js`, `AdminApp-Dujiuv24.js` and `ProductPage-Dip6HUcR.js`
+sha256-identical to `build-production`; live smoke 116/0; `X-Robots-Tag:
+noindex, nofollow, noarchive` preserved. Rollback (code only; the 48 upgraded
+coupon rows remain shared unless separately reverted):
+`npx wrangler rollback 63cb6c40-7886-41db-b246-518c13633dec --config wrangler.production.toml`.
