@@ -230,7 +230,7 @@ function readyPoolQuery() {
     .like('description', `${POOL_AVAILABLE}%`)
     .eq('active', true)
     .order('usageCount', { ascending: true })
-    .limit(200);
+    .limit(1000);
 }
 
 // Cheap read that does not consume any claim counters. If the coupon table is
@@ -278,7 +278,6 @@ async function startGame(req, res) {
       rewardLocked: true,
       activeReward: { code: activeReward.code, percentage: activeReward.percentage },
       message: 'You already unlocked a discount. Use it in your order before playing again.',
-      messageAr: 'لديك خصم جاهز بالفعل. استخدمه في طلبك أولاً ثم يمكنك اللعب مرة أخرى.',
     });
   }
   return json(res, 200, {

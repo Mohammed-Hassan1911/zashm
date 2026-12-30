@@ -566,7 +566,7 @@ export default function MemoryDiscountGame() {
                               <>
                                 <p style={{ margin: '0 0 4px', fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: 'var(--text3)' }}>Your gift</p>
                                 <p style={{ margin: '0 0 16px', fontFamily: 'Georgia, serif', fontSize: 34, color: '#f6e2ad', letterSpacing: 1 }}>
-                                  {rewardPercentage != null ? `discount ${rewardPercentage}%` : 'Discount unlocked'}
+                                  {rewardPercentage != null ? `${rewardPercentage}% OFF` : 'Discount unlocked'}
                                 </p>
                                 <div style={{
                                   display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'center',
