@@ -566,7 +566,7 @@ export default function MemoryDiscountGame() {
                               <>
                                 <p style={{ margin: '0 0 4px', fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: 'var(--text3)' }}>Your gift</p>
                                 <p style={{ margin: '0 0 16px', fontFamily: 'Georgia, serif', fontSize: 34, color: '#f6e2ad', letterSpacing: 1 }}>
-                                  {rewardPercentage != null ? `خصم ${rewardPercentage}%` : 'Discount unlocked'}
+                                  {rewardPercentage != null ? `discount ${rewardPercentage}%` : 'Discount unlocked'}
                                 </p>
                                 <div style={{
                                   display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'center',
@@ -758,7 +758,7 @@ export default function MemoryDiscountGame() {
                     )}
                     {!starting && !startError && status === 'idle' && <p style={{ fontSize: 11, color: 'var(--text3)' }}>Press Start · 3‑2‑1 · 35 seconds</p>}
                     {!starting && !startError && status === 'lost' && <p style={{ margin: 0, fontSize: 11, color: 'var(--text3)' }}>The clock ran out.</p>}
-                    {rewardLocked && <p style={{ fontSize: 11, color: 'var(--text3)' }}>استخدم هذا الخصم في طلبك أولاً — وبعدها تقدر تلعب وتكسب خصم جديد.</p>}
+                    {rewardLocked && <p style={{ fontSize: 11, color: 'var(--text3)' }}>Use this discount in your order first — then you can play again for a new one.</p>}
                   </div>
                 </div>
               </div>
