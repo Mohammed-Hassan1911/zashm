@@ -309,9 +309,10 @@ function AppInner() {
               storefront routes stay quiet; the contact links in the footer and
               on the product page remain the way to reach the store. */}
           {currentPage === 'home' && !cartOpen && <WhatsAppButton />}
-          {/* Floating reward game on the opposite side of WhatsApp: one small
-              icon, portal to body, hidden while a drawer/modal owns the screen. */}
-          {currentPage !== 'checkout' && !cartOpen && <MemoryDiscountGame />}
+          {/* Floating reward game on the opposite side of WhatsApp, also on
+              the home page only; one small icon, portal to body, hidden while
+              a drawer/modal owns the screen. */}
+          {currentPage === 'home' && !cartOpen && <MemoryDiscountGame />}
 
           <InfoModal type={activeModal} onClose={() => setActiveModal(null)} />
         </>

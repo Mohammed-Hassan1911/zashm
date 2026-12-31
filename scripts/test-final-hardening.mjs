@@ -596,6 +596,11 @@ console.log('\n[9] floating actions stay accessible');
      /\.whatsapp-fab\s*\{[^}]*left:\s*calc\(16px \+ env\(safe-area-inset-left/.test(css),
     'WhatsApp stays on the left, where the removed scroll action used to leave the right clear');
 
+  ok(/\.whatsapp-fab\s*\{[^}]*opacity:\s*0\.8/.test(floatingBlock),
+    'WhatsApp floating action is slightly translucent at rest');
+  ok(/\.whatsapp-fab:hover,[\s\S]*?\.whatsapp-fab:focus-visible\s*\{[^}]*opacity:\s*1/.test(floatingBlock),
+    'WhatsApp floating action becomes fully opaque on hover/focus');
+
   ok(!/back-to-top|Scroll back to top|scrollY > 300/.test(app + toastModule + css),
     'the scroll-to-top action is fully removed from the app, module and stylesheet');
   ok(!/isEditingField|isSmallScreen/.test(app),

@@ -510,8 +510,8 @@ console.log('\n[7] client, routing and bundle contracts');
   const homeSrc = readFileSync(join(ROOT, 'src/pages/HomePage.js'), 'utf8');
   ok(!/MemoryDiscountGame/.test(homeSrc), 'game removed from the home page content');
   const appSrc = readFileSync(join(ROOT, 'src/App.js'), 'utf8');
-  ok(/currentPage !== 'checkout' && !cartOpen && <MemoryDiscountGame \/>/.test(appSrc),
-    'floating game is mounted globally from the storefront shell');
+  ok(/currentPage === 'home' && !cartOpen && <MemoryDiscountGame \/>/.test(appSrc),
+    'floating game is mounted on the home page only, like WhatsApp');
   ok(!/productId|category/.test(gameSrc), 'floating game does not send product context');
   const runtimeSrc = readFileSync(join(ROOT, 'src/lib/worker-runtime.mjs'), 'utf8');
   ok(/\['\/api\/game'/.test(runtimeSrc), 'Worker routes /api/game');

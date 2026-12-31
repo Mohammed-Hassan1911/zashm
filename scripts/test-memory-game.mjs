@@ -89,8 +89,13 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/size-finder-overlay/.test(game) && /size-finder-dialog/.test(game), 'reuses the luxury size-finder drawer styling');
   ok(!/MemoryDiscountGame/.test(product), 'game is not mounted in the product page section');
   ok(!/MemoryDiscountGame/.test(home), 'game is not part of the home page content');
-  ok(/\{currentPage !== 'checkout' && !cartOpen && <MemoryDiscountGame \/>\}/.test(app),
-    'floating game is mounted globally from the storefront shell (hidden in checkout and with the bag open)');
+  ok(/\{currentPage === 'home' && !cartOpen && <MemoryDiscountGame \/>\}/.test(app),
+    'floating game is mounted on the home page only, like WhatsApp, and hidden with the bag open');
+  ok(/\.whatsapp-fab\s*\{[^}]*opacity:\s*0\.8/.test(css) && /\.game-fab\s*\{[^}]*opacity:\s*0\.8/.test(css),
+    'both floating actions are slightly translucent');
+  ok(/\.whatsapp-fab:hover,[\s\S]*?\.whatsapp-fab:focus-visible\s*\{[^}]*opacity:\s*1/.test(css) &&
+     /\.game-fab:hover,[\s\S]*?\.game-fab:focus-visible\s*\{[^}]*opacity:\s*1/.test(css),
+    'both floating actions become fully opaque on hover/focus');
   ok(/createPortal\(/.test(game) && /document\.body/.test(game) && /className="game-fab"/.test(game),
     'floating game renders a portalled FAB on the opposite side of WhatsApp');
   ok(/\.whatsapp-fab\s*\{[^}]*left:\s*calc\(24px/.test(css) && /\.game-fab\s*\{[^}]*right:\s*calc\(24px/.test(css),

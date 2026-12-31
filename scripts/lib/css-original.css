@@ -2970,14 +2970,16 @@ select option { background: var(--bg3); }
   height: 44px;
   border-radius: 50%;
   /* Dark glass with a faint warm top light, so it reads on the lit wall and on
-     a product photo alike without becoming a glowing coin. */
+     a product photo alike without becoming a glowing coin. Slightly translucent
+     so it stays present without blocking the content beneath it. */
   background: linear-gradient(165deg, rgba(36, 31, 23, 0.96) 0%, rgba(14, 13, 12, 0.98) 72%);
   color: var(--gold-light);
   border: 1px solid rgba(201, 168, 76, 0.34);
   box-shadow:
     0 6px 18px rgba(0, 0, 0, 0.5),
     inset 0 1px 0 rgba(255, 242, 205, 0.12);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  opacity: 0.8;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
 .whatsapp-fab:hover,
@@ -2987,6 +2989,7 @@ select option { background: var(--bg3); }
   box-shadow:
     0 8px 22px rgba(0, 0, 0, 0.52),
     inset 0 1px 0 rgba(255, 246, 214, 0.2);
+  opacity: 1;
 }
 
 .whatsapp-fab:focus-visible {
@@ -3018,7 +3021,8 @@ select option { background: var(--bg3); }
   box-shadow:
     0 6px 18px rgba(0, 0, 0, 0.5),
     inset 0 1px 0 rgba(255, 242, 205, 0.12);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  opacity: 0.8;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
 .game-fab:hover,
@@ -3028,6 +3032,7 @@ select option { background: var(--bg3); }
   box-shadow:
     0 8px 22px rgba(0, 0, 0, 0.52),
     inset 0 1px 0 rgba(255, 246, 214, 0.2);
+  opacity: 1;
 }
 
 .game-fab:focus-visible {
