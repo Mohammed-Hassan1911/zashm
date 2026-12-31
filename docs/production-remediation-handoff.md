@@ -2373,3 +2373,37 @@ live `index-U8U--MiY.js`, `AdminApp-CaoSOHP6.js` and `ProductPage-D0gNHzD6.js`
 sha256-identical to `build-production`. Rollback:
 `npx wrangler rollback 9f241fa3-7a8b-42f6-99a6-4d8f4d17e742 --config wrangler.production.toml`
 (config row is created only when the owner saves settings; no data migration).
+
+### 13.48 Floating single-use memory game with batch rotation + low-stock warning (2026-12-31, owner-approved)
+
+Owner request: turn Match & Unlock into a small floating icon box opposite
+WhatsApp (not embedded in product pages), award a random single-use discount
+code from a dashboard-configured batch (e.g. 100 codes), warn the dashboard
+when the batch approaches depletion (e.g. 90 used / 10 left), and distribute
+newly generated batches first.
+
+- `src/components/shop/MemoryDiscountGame.js` + `src/App.js` + `src/pages/ProductPage.js`: game is now a portalled `.game-fab` on storefront routes (hidden in checkout, admin, cart drawer, size finder, and while its own drawer is open), opposite the WhatsApp FAB on the right; removed from the product page section. Global `/api/game` calls no longer send product context.
+- `api/_game-pool.js`: `GAME_CODE_USE_LIMIT = 1`; `poolStats()` counts any used row as redeemed, exposes `available/assigned/redeemed/inactive`, `latestReady`, `lowStock` at `10%` or fewer remaining in the latest batch (`LOW_STOCK_RATIO = 0.1`), and `outOfStock`.
+- `api/_game.js`: `pickFromPool(visitorId)` atomically compare-and-swaps a random unused row from the newest batch (`available:<batch>` → `assigned:<batch>:<visitorHash>`, `usageLimit = 1`); older batches are used only after the newest is exhausted. Global `status/start` always applies to the floating game and returns the configured redemption scope.
+- `api/admin/_game-coupons.js`: new batches default to `mode: 'replace'` so distribution starts from the new batch and old available rows (including legacy shared/used rows) are paused; explicit `mode: 'add'` keeps older ready codes as backup. Still capped at 500/gen and 1000 available.
+- `src/pages/AdminApp.js` + `src/store.js`: panel defaults to Replace, explains single-use/newest-batch semantics, shows a `role="alert"` low-stock/out-of-stock warning with the latest-batch remaining count and a prompt to generate new codes, and marks any used game row as used up even if a legacy row stored a huge limit.
+- `api/_lib.js` + `api/orders.js`: legacy shared game rows are treated as single-use even with an old `usageLimit = 1000000`; checkout normalizes such a row to `usageLimit = 1` under a `usageCount = 0` guard before the atomic order RPC, so concurrent orders cannot double-redeem it. Normal coupons are unaffected.
+- `scripts/lib/css-original.css` (+ generated `src/index.css`, `scripts/lib/css-order.json`): `.game-fab` matches WhatsApp sizing/offsets on the opposite side (`right`, desktop 44px / mobile 54px), `z-index: var(--floating-action-z)` (30000), safe-area offsets; both FABs hide while `body.size-finder-open` or `body.game-drawer-open`.
+- Tests: `test-game-api` 118/0, `test-game-coupons` 333/0, `test-memory-game` 36/0, `test-game-config` 27/0, `test-order-pricing` 141/0; full `ZSHM_REQUIRE_SQL_TESTS=1 npm test` passed (temporary PostgreSQL 17 cluster ran, 0 skipped). `npm run build`, production `build-production`, `gate:production` (0 problems) and `wrangler deploy --dry-run` clean.
+
+Released 2026-12-31: commit `33bada7` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `7ae947d0-f909-4f35-b323-e58e2a628fad`. Live smoke 116/0, 0
+skipped; `X-Robots-Tag: noindex, nofollow, noarchive` and CSP preserved; live
+`/api/game status` → `{"enabled":true,"applicable":true,"scope":"products","rewardAvailable":true}`,
+OPTIONS 204; live `index-BbQumg52.js`, `index-CKFXFaTo.css`,
+`AdminApp-Dmi_5O6B.js`, `AdminApp-SK1cpEQw.css`, `ProductPage-fFFp_2Cy.js`,
+`ProductPage-Ci69MWJF.css` are sha256-identical to `build-production`.
+Real-browser live check passed at 320/375/768/1440px (game FAB right, WhatsApp
+left, visible/gold, z-index 30000, no horizontal overflow; game drawer hides
+both FABs and restores on close; game FAB present on `/shop` and hidden on
+`/checkout`). No production coupon rows or orders were modified by this release;
+owner can generate a fresh 100-code batch in Admin → Game Discounts (default
+Replace) to rotate the existing pool. Rollback:
+`npx wrangler rollback 0a582da5-fc92-4c26-a5cc-25da1e98c018 --config wrangler.production.toml`
+(code only; existing coupon rows keep their stored limits, and this new code
+already treats any used game row as spent).
