@@ -2468,3 +2468,61 @@ sha256-identical to `build-production`. Rollback:
 `npx wrangler rollback 7ae947d0-f909-4f35-b323-e58e2a628fad --config wrangler.production.toml`
 (code only; deleted legacy coupon rows are not restored by a code rollback and
 can be re-imported from the backup file if needed).
+
+### 13.50 Game reward hold window + recycling unused codes + stale-visitor recovery (2026-12-31, owner-approved)
+
+Owner request: a won discount must keep showing to the winner until they use it
+in an order; if they do not use it, it is redistributed to someone else; if they
+return later and their code was used by someone else, they must be allowed to
+play again; verify before pushing that everything works, is secure, and no one
+can manipulate codes for a larger discount.
+
+- `api/_game-pool.js`: assigned tags now record the hold start server-side as
+  `ZASHM_GAME:assigned:<batch>:<assignedAtMs>:<visitorHash>`; added
+  `GAME_REWARD_HOLD_MS = 24h`, `assignedHoldExpired()`, and
+  `releaseExpiredRewards(sb)` which compare-and-swap updates expired unused
+  active assigned rows back to `available:<batch>` (id + description +
+  active + usageCount=0 guard) so it cannot race a claim or checkout. Legacy
+  untimestamped assigned tags are parsed and recycled rather than locking a
+  code forever.
+- `api/_game.js`: claims stamp `Date.now()` into the assigned tag; pool reads
+  release expired holds lazily; `start` / `reward` / `status` no longer treat
+  an expired hold as active; cookie reward lookup now also requires the row to
+  still be assigned to that visitor within the hold window, so a recycled code
+  claimed/used by someone else never keeps the old visitor locked and never
+  exposes the new holder's reward. Tamper resistance is unchanged: codes,
+  visitor/play/reward tokens and hold timestamps are server-side or HMAC-signed;
+  checkout still recomputes discounts in `atomic_place_order()` with one use.
+- `api/admin/_game-coupons.js`: dashboard load recycles expired holds before
+  computing stats so ready/assigned counts stay accurate.
+- `src/components/shop/MemoryDiscountGame.js`: removed a stale `setGameScope`
+  call left from the targeting removal (it threw inside the status effect and
+  reset the paused flag), and updated the reward comment.
+- `src/pages/AdminApp.js`: panel copy explains the 24-hour hold and return to
+  pool.
+- Tests: `test-game-api` 154/0 including recycled-code, stale-cookie and
+  another-player-used scenarios; `test-game-coupons` 371/0 including tag
+  parsing and CAS release; `test-memory-game` 39/0; `test-game-config` 22/0;
+  `test-order-pricing` 140/0. Full `ZSHM_REQUIRE_SQL_TESTS=1 npm test` passed
+  with temporary PostgreSQL 17 cluster ran, 0 skipped, 0 failed. `npm run build`,
+  production `build-production` + prerender, `gate:production` (0 problems)
+  and `wrangler deploy --dry-run` clean.
+
+Production note: during implementation the owner generated a fresh 100-code
+batch (batch `77a84274fc54`, active) and set the game to live; this release did
+not modify those rows (verified 100 active ready codes + config
+`{"enabled":true}`, old paused used `PLAY6Y8M5LWW` unchanged).
+
+Released 2026-12-31: commit `d45913b` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `678ce481-1756-4fe1-8468-45975c1901c7`. Live `/api/game status`
+→ `{"enabled":true,"applicable":true,"scope":"all","rewardAvailable":true}`;
+`X-Robots-Tag: noindex, nofollow, noarchive` preserved; live
+`index-D3IgR56m.js`, `index-CKFXFaTo.css`, `AdminApp-BbzBXK49.js`,
+`AdminApp-SK1cpEQw.css`, `ProductPage-D9wyEfrq.js`, `ProductPage-Ci69MWJF.css`
+sha256-identical to `build-production`; `setGameScope` absent from the live
+bundle. Smoke 115/1 with only the external edge-latency check failing transiently
+(median TTFB 991–1258ms vs 800ms while Supabase/Workers connectivity was
+degraded; earlier release passed 116/0 and all security/header/metadata checks
+passed here). Rollback:
+`npx wrangler rollback dc398189-c738-4366-b4cf-435c971a54e7 --config wrangler.production.toml`
+(code only; existing coupon rows untouched).
