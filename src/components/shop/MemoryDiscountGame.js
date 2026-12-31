@@ -38,6 +38,12 @@ function makeDeck() {
  * /api/game for a signed play token, and a win reveals a gift box that opens to
  * the single-use server-assigned coupon and its discount percentage.
  */
+function rewardFromResponse(data) {
+  const type = data && data.type === 'fixed' ? 'fixed' : 'percentage';
+  const raw = Number(data && (data.value != null ? data.value : data.percentage));
+  return { type, value: Number.isFinite(raw) && raw > 0 ? raw : null };
+}
+
 export default function MemoryDiscountGame() {
   const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -57,11 +63,11 @@ export default function MemoryDiscountGame() {
   const [rewardLocked, setRewardLocked] = useState(false);
   const [gameEnabled, setGameEnabled] = useState(true);
   const [gameApplicable, setGameApplicable] = useState(true);
-  const [gameScope, setGameScope] = useState('all');
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState('');
   const [rewardCode, setRewardCode] = useState('');
-  const [rewardPercentage, setRewardPercentage] = useState(null);
+  const [rewardType, setRewardType] = useState('percentage');
+  const [rewardValue, setRewardValue] = useState(null);
   const [giftOpened, setGiftOpened] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -140,7 +146,8 @@ export default function MemoryDiscountGame() {
     setClaiming(false);
     setClaimError('');
     setRewardCode('');
-    setRewardPercentage(null);
+    setRewardType('percentage');
+    setRewardValue(null);
     setGiftOpened(false);
     setCopied(false);
     lockRef.current = false;
@@ -194,7 +201,6 @@ export default function MemoryDiscountGame() {
       const rewardReady = data && data.rewardAvailable === false ? false : true;
       setGameEnabled(enabled);
       setGameApplicable(applicable);
-      if (typeof (data && data.scope) === 'string') setGameScope(data.scope);
       if (!enabled || !applicable || !rewardReady) {
         stopTimer();
         stopCountdown();
@@ -220,8 +226,9 @@ export default function MemoryDiscountGame() {
         setRewardAvailable(false);
         setRewardLocked(true);
         setRewardCode(String(data.activeReward.code || '').trim().toUpperCase());
-        const pct = Number(data.activeReward.percentage);
-        setRewardPercentage(Number.isFinite(pct) && pct > 0 ? pct : null);
+        const reward = rewardFromResponse(data.activeReward);
+        setRewardType(reward.type);
+        setRewardValue(reward.value);
         setGiftOpened(true);
         return;
       }
@@ -249,10 +256,11 @@ export default function MemoryDiscountGame() {
       const data = await apiFetch('/game', { method: 'POST', body: { action: 'reward', token } });
       if (claimRef.current !== claimId) return;
       const code = String((data && data.code) || '').trim().toUpperCase();
-      const pct = Number(data && data.percentage);
       if (code) {
+        const reward = rewardFromResponse(data);
         setRewardCode(code);
-        setRewardPercentage(Number.isFinite(pct) && pct > 0 ? pct : null);
+        setRewardType(reward.type);
+        setRewardValue(reward.value);
       } else {
         setClaimError('Reward unavailable.');
       }
@@ -619,7 +627,9 @@ export default function MemoryDiscountGame() {
                               <>
                                 <p style={{ margin: '0 0 4px', fontSize: 11, letterSpacing: 3, textTransform: 'uppercase', color: 'var(--text3)' }}>Your gift</p>
                                 <p style={{ margin: '0 0 16px', fontFamily: 'Georgia, serif', fontSize: 34, color: '#f6e2ad', letterSpacing: 1 }}>
-                                  {rewardPercentage != null ? `${rewardPercentage}% OFF` : 'Discount unlocked'}
+                                  {rewardValue != null
+                                    ? (rewardType === 'fixed' ? `${rewardValue} EGP OFF` : `${rewardValue}% OFF`)
+                                    : 'Discount unlocked'}
                                 </p>
                                 <div style={{
                                   display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'center',
@@ -632,7 +642,7 @@ export default function MemoryDiscountGame() {
                                   </button>
                                 </div>
                                 <p style={{ margin: '12px 0 0', fontSize: 10, color: 'var(--text3)' }}>
-                                  {`Single use at checkout · ${gameScope === 'all' ? 'valid on any product' : 'valid on selected products'}`}
+                                  Single use at checkout · valid on any product
                                 </p>
                               </>
                             )}

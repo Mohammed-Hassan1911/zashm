@@ -277,6 +277,8 @@ console.log('\n[4] single-use reward issuance and one-active-reward-per-visitor 
   const first = await call({ action: 'reward', token }, { cookie });
   eq(first.statusCode, 200, 'valid win returns 200');
   eq(typeof first.json.code, 'string', 'returns one code');
+  eq(first.json.type, 'percentage', 'returns the discount type for the gift reveal');
+  eq(first.json.value, 10, 'returns the coupon discount value for the gift reveal');
   eq(first.json.percentage, 10, 'returns the coupon discount percentage for the gift reveal');
   ok(/^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(first.json.code), 'code matches the game coupon format');
   const claimedRow = db.tables.coupons.find((r) => r.code === first.json.code);
@@ -316,6 +318,27 @@ console.log('\n[4] single-use reward issuance and one-active-reward-per-visitor 
   const third = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
   eq(third.statusCode, 200, 'after use, visitor can win a new reward');
   ok(third.json.code !== first.json.code, 'new reward after use is a different single-use code');
+}
+
+console.log('\n[4b] fixed-amount reward metadata');
+{
+  counters.clear();
+  db.tables.coupons = [gameRow('PLAYFIXED234', {
+    id: 7000, type: 'fixed', value: 100, discountValue: 100,
+    description: 'ZASHM_GAME:available:dddddddddddd',
+  })];
+  const visitorId = 'b'.repeat(32);
+  const cookie = `zashm_game_vid=${T.encodeVisitor(visitorId)}`;
+  const start = await call({ action: 'start' }, { cookie });
+  eq(start.json.rewardAvailable, true, 'fixed reward pool is available');
+  const reward = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
+  eq(reward.statusCode, 200, 'fixed game code is claimed');
+  eq(reward.json.type, 'fixed', 'reward response carries fixed type');
+  eq(reward.json.value, 100, 'reward response carries fixed EGP value');
+  eq(reward.json.percentage, null, 'fixed reward does not pretend to be a percentage');
+  const locked = await call({ action: 'start' }, { cookie });
+  eq(locked.json.activeReward.type, 'fixed', 'active fixed reward lock carries type');
+  eq(locked.json.activeReward.value, 100, 'active fixed reward lock carries value');
 }
 
 console.log('\n[5] concurrent winners receive distinct codes from the newest batch');
@@ -481,7 +504,7 @@ console.log('\n[8] assigned rows ahead of available rows in the coupon table');
   eq(locked.json.activeReward.code, db.tables.coupons[22].code, 'active reward lock returns the visitor\'s own code');
 }
 
-console.log('\n[9] admin global pause and product targeting');
+console.log('\n[9] admin whole-game pause / run switch');
 {
   const pool = require('../api/_game-pool.js');
   counters.clear();
@@ -498,9 +521,10 @@ console.log('\n[9] admin global pause and product targeting');
   const statusLive = await call({ action: 'status', productId: 7, category: 'Dresses' });
   eq(statusLive.json.enabled, true, 'default config keeps the game live');
   eq(statusLive.json.applicable, true, 'default config applies to every product');
+  eq(statusLive.json.scope, 'all', 'status reports the game applies to all products');
   eq(statusLive.json.rewardAvailable, true, 'default config reports a reward');
 
-  setCfg({ enabled: false, scope: 'all' });
+  setCfg({ enabled: false });
   const pausedGlobal = await call({ action: 'status' });
   eq(pausedGlobal.json.enabled, false, 'global status reports the game paused');
   eq(pausedGlobal.json.rewardAvailable, false, 'paused global game offers no reward');
@@ -513,34 +537,34 @@ console.log('\n[9] admin global pause and product targeting');
   const pausedReward = await call({ action: 'reward', token: agedPlayToken(vis, 6000) }, { cookie });
   eq(pausedReward.statusCode, 409, 'paused game refuses reward claims');
 
-  setCfg({ enabled: true, scope: 'products', productIds: [7] });
+  // A legacy stored targeting config is ignored: running the game applies to all products.
+  const legacyScoped = pool.GAME_CONFIG_DESCRIPTION + '\n' + JSON.stringify({
+    enabled: true, scope: 'products', productIds: [7], categories: [],
+  });
+  const cfgRow = db.tables.coupons.find((r) => r.code === 'ZASHMGAMECONFIG');
+  cfgRow.description = legacyScoped;
   const globalStatus = await call({ action: 'status' });
-  eq(globalStatus.json.applicable, true, 'floating game without product context stays playable under product scope');
+  eq(globalStatus.json.enabled, true, 'legacy scoped config still runs');
+  eq(globalStatus.json.applicable, true, 'legacy scoped config applies to every product');
+  eq(globalStatus.json.scope, 'all', 'status always reports all products after targeting removal');
   eq(globalStatus.json.rewardAvailable, true, 'global status reports rewards available');
-  eq(globalStatus.json.scope, 'products', 'status still returns the configured redemption scope');
-  const globalStart = await call({ action: 'start' });
-  eq(globalStart.json.applicable, true, 'global start works without product context');
-  ok(typeof globalStart.json.token === 'string' && globalStart.json.token.length > 0, 'global start issues a play token');
   const otherStart = await call({ action: 'start', productId: 8, category: 'Dresses' });
-  eq(otherStart.json.applicable, false, 'product outside targeting is not applicable');
-  eq(otherStart.json.token, '', 'non-targeted product gets no play token');
-  eq((await call({ action: 'status', productId: 8, category: 'Dresses' })).json.rewardAvailable, false,
-    'non-targeted product reports no reward');
+  eq(otherStart.json.applicable, true, 'product outside the old targeting list is still applicable');
+  eq(otherStart.json.enabled, true, 'start is enabled for any product');
+  ok(typeof otherStart.json.token === 'string' && otherStart.json.token.length > 0, 'any product gets a play token');
   const targetStart = await call({ action: 'start', productId: 7, category: 'Anything' });
   eq(targetStart.json.applicable, true, 'targeted product is applicable');
   ok(typeof targetStart.json.token === 'string' && targetStart.json.token.length > 0, 'targeted product gets a token');
-
-  setCfg({ enabled: true, scope: 'categories', categories: ['Dresses'] });
-  eq((await call({ action: 'status', productId: 8, category: 'Shoes' })).json.applicable, false,
-    'category outside targeting is not applicable');
-  eq((await call({ action: 'status', productId: 8, category: 'Dresses' })).json.applicable, true,
-    'targeted category is applicable');
 
   const gameSrc = readFileSync(join(ROOT, 'src/components/shop/MemoryDiscountGame.js'), 'utf8');
   ok(/action: 'status'/.test(gameSrc) && /gameVisible/.test(gameSrc), 'storefront checks status and hides when paused');
   ok(/action: 'start' \}/.test(gameSrc), 'floating game starts without product context');
   ok(!/productId|category/.test(gameSrc), 'floating game does not send product context to /api/game');
-  setCfg({ enabled: true, scope: 'all' });
+  ok(/rewardType === 'fixed'/.test(gameSrc) && /EGP OFF/.test(gameSrc),
+    'storefront displays fixed-amount rewards in EGP as well as percentages');
+  ok(/valid on any product/.test(gameSrc) && !/valid on selected products/.test(gameSrc),
+    'storefront gift copy says valid on any product');
+  setCfg({ enabled: true });
 }
 
 console.log(`\ngame-api: ${pass} passed, ${fail} failed`);

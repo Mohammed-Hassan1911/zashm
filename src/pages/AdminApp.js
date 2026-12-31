@@ -3473,8 +3473,8 @@ function BundlesPanel({ canEdit }) {
 }
 
 // ─── GAME DISCOUNTS PANEL ─────────────────────────────────────────────────────
-// Generates and manages the shared pool of percentage coupons that the Match &
-// Unlock drawer game distributes to winners. No static code exists.
+// Generates and manages the single-use game coupons that the floating Match &
+// Unlock game distributes to winners. No static code exists.
 function gameCouponState(c, today) {
   const note = /^ZASHM_GAME:(available|assigned):/.exec(String(c.description || ''));
   const used = Number(c.usageCount || 0);
@@ -3489,52 +3489,31 @@ function gameCouponState(c, today) {
 function GameDiscountsPanel({ canEdit }) {
   const {
     gameCoupons, gameCouponsStats, gameCouponsConfig, gameCouponsLoadStatus, gameCouponsError,
-    adminProducts, adminProductsLoadStatus, refreshAdminProducts,
-    refreshGameCoupons, generateGameCoupons, updateGameCoupon, deleteGameCoupon, saveGameCouponConfig,
+    refreshGameCoupons, generateGameCoupons, updateGameCoupon, deleteGameCoupon,
+    clearGameCoupons, saveGameCouponConfig,
   } = useStore();
   const today = cairoTodayKey();
-  const defaultEnd = useMemo(() => {
-    const d = new Date(`${today}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + 30);
-    return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
-  }, [today]);
-  const [form, setForm] = useState({ percentage: '10', count: '100', startDate: today, endDate: defaultEnd, mode: 'replace', minOrderAmount: '', maxDiscount: '' });
+  const [form, setForm] = useState({ type: 'percentage', value: '10', count: '100', minOrderAmount: '', maxDiscount: '' });
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [filter, setFilter] = useState('all');
   const [lastBatch, setLastBatch] = useState([]);
   const [copied, setCopied] = useState('');
-  const [cfgDraft, setCfgDraft] = useState(null);
-  const [cfgSaving, setCfgSaving] = useState(false);
-  const [productSearch, setProductSearch] = useState('');
+  const [configSaving, setConfigSaving] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const update = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
-  const liveConfig = gameCouponsConfig || { enabled: true, scope: 'all', productIds: [], categories: [] };
+  const liveEnabled = !gameCouponsConfig || gameCouponsConfig.enabled !== false;
 
   useEffect(() => {
     if (gameCouponsLoadStatus === 'idle') refreshGameCoupons();
-    if (adminProductsLoadStatus === 'idle') refreshAdminProducts();
-  }, [gameCouponsLoadStatus, refreshGameCoupons, adminProductsLoadStatus, refreshAdminProducts]);
-
-  useEffect(() => {
-    if (!cfgSaving) setCfgDraft({
-      enabled: liveConfig.enabled !== false,
-      scope: liveConfig.scope || 'all',
-      productIds: Array.isArray(liveConfig.productIds) ? liveConfig.productIds.map(Number) : [],
-      categories: Array.isArray(liveConfig.categories) ? liveConfig.categories.map(String) : [],
-    });
-  }, [liveConfig.enabled, liveConfig.scope, liveConfig.productIds, liveConfig.categories, cfgSaving]);
-
-  const catalog = Array.isArray(adminProducts) ? adminProducts : [];
-  const categories = [...new Set(catalog.map(p => String(p.category || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const filteredProducts = catalog.filter(p => {
-    const q = productSearch.trim().toLowerCase();
-    return !q || String(p.name || '').toLowerCase().includes(q) || String(p.category || '').toLowerCase().includes(q) || String(p.id) === q;
-  });
+  }, [gameCouponsLoadStatus, refreshGameCoupons]);
 
   const rows = Array.isArray(gameCoupons) ? gameCoupons : [];
   const stats = gameCouponsStats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0, lowStock: false, outOfStock: false, lowStockAt: 0, latestReady: 0 };
   const visible = rows.filter(c => filter === 'all' || gameCouponState(c, today).key === filter);
+  const isFixed = form.type === 'fixed';
 
   const copy = async (text, key) => {
     const ok = await copyText(text);
@@ -3544,15 +3523,15 @@ function GameDiscountsPanel({ canEdit }) {
 
   const handleGenerate = async () => {
     if (saving) return;
-    const percentage = Number(form.percentage);
+    const value = Number(form.value);
     const count = Number(form.count);
-    if (form.percentage === '' || !Number.isFinite(percentage) || percentage <= 0 || percentage > 100 || Math.round(percentage * 100) !== percentage * 100) {
-      toast.error('Enter a discount percentage between 0.01 and 100.'); return;
+    if (form.type !== 'percentage' && form.type !== 'fixed') { toast.error('Choose a discount type.'); return; }
+    if (form.value === '' || !Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100) {
+      toast.error(isFixed ? 'Enter a fixed discount amount in EGP.' : 'Enter a discount percentage between 0.01 and 100.'); return;
     }
+    if (!isFixed && value > 100) { toast.error('Enter a discount percentage between 0.01 and 100.'); return; }
+    if (!isFixed && value > 10000000) { toast.error('Enter a valid fixed discount amount.'); return; }
     if (!Number.isInteger(count) || count < 1 || count > 500) { toast.error('Generate between 1 and 500 codes per batch.'); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(form.endDate) || form.endDate < form.startDate) {
-      toast.error('Choose valid start and end dates.'); return;
-    }
     const minOrderAmount = form.minOrderAmount === '' ? 0 : Number(form.minOrderAmount);
     if (!Number.isFinite(minOrderAmount) || minOrderAmount < 0 || minOrderAmount > 10000000) {
       toast.error('Enter a valid minimum order amount.'); return;
@@ -3564,16 +3543,31 @@ function GameDiscountsPanel({ canEdit }) {
     setSaving(true);
     try {
       const res = await generateGameCoupons({
-        percentage, count, startDate: form.startDate, endDate: form.endDate, mode: form.mode,
-        minOrderAmount, maxDiscount: maxDiscount && maxDiscount > 0 ? maxDiscount : null,
+        type: form.type,
+        value,
+        count,
+        minOrderAmount,
+        maxDiscount: maxDiscount && maxDiscount > 0 ? maxDiscount : null,
       });
       setLastBatch(Array.isArray(res.codes) ? res.codes : []);
-      toast.success(`Generated ${res.createdCount} unique ${percentage}% codes${res.deactivated ? ` and paused ${res.deactivated} old ones` : ''}.`);
+      const label = isFixed ? `${value} EGP` : `${value}%`;
+      toast.success(`Generated ${res.createdCount} unique ${label} codes${res.deactivated ? ` and paused ${res.deactivated} old ones` : ''}.`);
     } catch (err) {
       toast.error((err && err.message) || 'Could not generate game discount codes.');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleToggleGame = async () => {
+    if (configSaving) return;
+    setConfigSaving(true);
+    try {
+      await saveGameCouponConfig({ enabled: !liveEnabled });
+      toast.success(liveEnabled ? 'Game paused.' : 'Game is now live.');
+    } catch (err) {
+      toast.error((err && err.message) || 'Could not update game status.');
+    } finally { setConfigSaving(false); }
   };
 
   const handleToggle = async (c) => {
@@ -3598,36 +3592,18 @@ function GameDiscountsPanel({ canEdit }) {
     } finally { setBusyId(null); }
   };
 
-  const patchConfig = (patch) => setCfgDraft(d => ({ ...(d || liveConfig), ...patch }));
-  const toggleId = (id) => setCfgDraft(d => {
-    const list = Array.isArray(d.productIds) ? d.productIds.map(Number) : [];
-    const next = list.includes(Number(id)) ? list.filter(n => n !== Number(id)) : [...list, Number(id)];
-    return { ...d, productIds: next };
-  });
-  const toggleCategory = (name) => setCfgDraft(d => {
-    const list = Array.isArray(d.categories) ? d.categories.map(String) : [];
-    const next = list.includes(name) ? list.filter(n => n !== name) : [...list, name];
-    return { ...d, categories: next };
-  });
-
-  const handleSaveConfig = async (overrides) => {
-    if (cfgSaving) return;
-    const draft = { ...(cfgDraft || liveConfig), ...(overrides || {}) };
-    if (draft.scope === 'products' && (!draft.productIds || draft.productIds.length === 0)) {
-      toast.error('Select at least one product for game discounts.'); return;
-    }
-    if (draft.scope === 'categories' && (!draft.categories || draft.categories.length === 0)) {
-      toast.error('Select at least one category for game discounts.'); return;
-    }
-    setCfgSaving(true);
+  const handleClear = async () => {
+    if (clearing) return;
+    setClearing(true);
     try {
-      await saveGameCouponConfig(draft);
-      toast.success(draft.enabled === false
-        ? 'Game discounts paused — no new game rewards or checkouts.'
-        : 'Game discount settings saved.');
+      const res = await clearGameCoupons();
+      setConfirmClear(false);
+      setLastBatch([]);
+      const kept = Number(res && res.kept) || 0;
+      toast.success(`Deleted ${Number(res && res.deleted) || 0} old codes${kept ? ` — kept ${kept} tied to active orders (paused)` : ''}.`);
     } catch (err) {
-      toast.error((err && err.message) || 'Could not save game settings.');
-    } finally { setCfgSaving(false); }
+      toast.error((err && err.message) || 'Could not delete old game codes.');
+    } finally { setClearing(false); }
   };
 
   const loading = gameCouponsLoadStatus === 'loading' || gameCouponsLoadStatus === 'idle';
@@ -3642,11 +3618,9 @@ function GameDiscountsPanel({ canEdit }) {
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, margin: 0 }}>Game Discounts</h2>
         </div>
         <p style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.7, margin: '0 0 16px' }}>
-          Match &amp; Unlock winners each receive one random, single-use code from the newest batch.
-          Every code works once at checkout and stays valid for the selected products/categories only.
-          Generating a new batch starts distribution from the new codes and pauses older ready codes by default;
-          use Add only when you want to keep older ready codes as a backup. You will see a warning here when only
-          10% or fewer codes remain in the latest batch so you can generate more before winners run out.
+          Generate single-use codes that winners receive randomly. Each code works once at checkout on any product.
+          Generating a new batch starts distribution from the new codes and pauses older ready codes. The dashboard warns
+          when only 10% or fewer codes remain in the latest batch.
         </p>
 
         {!loading && !failed && (stats.outOfStock || stats.lowStock) && (
@@ -3668,116 +3642,41 @@ function GameDiscountsPanel({ canEdit }) {
           </div>
         )}
 
-        {/* Master switch + product/category targeting: pause the game instantly
-            or restrict rewards to selected products without touching coupons. */}
-        <div style={{ border: `1px solid ${(cfgDraft && cfgDraft.enabled === false) ? 'rgba(192,57,43,0.4)' : 'rgba(201,168,76,0.28)'}`, background: (cfgDraft && cfgDraft.enabled === false) ? 'rgba(192,57,43,0.06)' : 'rgba(201,168,76,0.05)', borderRadius: 8, padding: 14, marginBottom: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Game status &amp; targeting</div>
-              <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>
-                Pause hides the floating game and stops game coupon checkouts immediately. Targeting controls which products or categories can redeem a game code at checkout.
-              </div>
-            </div>
-            {canEdit && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" disabled={cfgSaving} onClick={() => handleSaveConfig({ enabled: false })}
-                  style={{ padding: '7px 12px', borderRadius: 5, fontSize: 11, cursor: cfgSaving ? 'wait' : 'pointer',
-                    border: '1px solid rgba(192,57,43,0.45)', background: 'rgba(192,57,43,0.12)', color: '#e88b82' }}>
-                  Pause game now
-                </button>
-                <button type="button" disabled={cfgSaving} onClick={() => handleSaveConfig({ enabled: true })}
-                  style={{ padding: '7px 12px', borderRadius: 5, fontSize: 11, cursor: cfgSaving ? 'wait' : 'pointer',
-                    border: '1px solid var(--border-gold)', background: 'rgba(201,168,76,0.12)', color: 'var(--gold-light)' }}>
-                  Resume game
-                </button>
-              </div>
-            )}
+        <div style={{ border: `1px solid ${liveEnabled ? 'rgba(201,168,76,0.28)' : 'rgba(192,57,43,0.4)'}`, background: liveEnabled ? 'rgba(201,168,76,0.05)' : 'rgba(192,57,43,0.06)', borderRadius: 8, padding: 14, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text2)' }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: liveEnabled ? '#27ae60' : '#c0392b' }} />
+            <span>Game is <strong style={{ color: 'var(--text)' }}>{liveEnabled ? 'live' : 'paused'}</strong></span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11, color: 'var(--text2)' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: (cfgDraft && cfgDraft.enabled === false) ? '#c0392b' : '#27ae60' }} />
-              {(cfgDraft && cfgDraft.enabled === false) ? 'Paused' : 'Live'}
-            </span>
-            <span style={{ color: 'var(--text3)' }}>·</span>
-            <label htmlFor="game-scope" style={{ color: 'var(--text3)' }}>Codes redeemable on:</label>
-            <select id="game-scope" disabled={!canEdit || cfgSaving} value={(cfgDraft && cfgDraft.scope) || 'all'}
-              onChange={e => patchConfig({ scope: e.target.value })}
-              style={{ width: 'auto', minWidth: 190, padding: '6px 8px', fontSize: 11 }}>
-              <option value="all">All products</option>
-              <option value="categories">Selected categories only</option>
-              <option value="products">Selected products only</option>
-            </select>
-            {canEdit && (
-              <button type="button" className="gold-btn" disabled={cfgSaving} onClick={() => handleSaveConfig()}
-                style={{ padding: '6px 12px', fontSize: 11 }}>{cfgSaving ? 'Saving...' : 'Save targeting'}</button>
-            )}
-          </div>
-          {cfgDraft && cfgDraft.scope === 'categories' && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-              {categories.length === 0 && <span style={{ fontSize: 11, color: 'var(--text3)' }}>No categories found in the catalogue.</span>}
-              {categories.map(name => {
-                const on = (cfgDraft.categories || []).includes(name);
-                return (
-                  <button key={name} type="button" disabled={!canEdit || cfgSaving} onClick={() => toggleCategory(name)}
-                    aria-pressed={on} style={{ padding: '5px 10px', borderRadius: 4, fontSize: 11, cursor: (!canEdit || cfgSaving) ? 'default' : 'pointer',
-                      border: `1px solid ${on ? 'var(--gold)' : 'var(--border)'}`,
-                      background: on ? 'rgba(201,168,76,0.14)' : 'transparent', color: on ? 'var(--gold-light)' : 'var(--text2)' }}>
-                    {on ? '✓ ' : ''}{name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {cfgDraft && cfgDraft.scope === 'products' && (
-            <div style={{ marginTop: 10 }}>
-              <input type="search" value={productSearch} onChange={e => setProductSearch(e.target.value)}
-                placeholder="Search products by name, category or id..." aria-label="Search products for game discount targeting"
-                style={{ width: '100%', maxWidth: 360, marginBottom: 8, fontSize: 11, padding: '7px 10px' }} />
-              <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
-                {filteredProducts.length === 0 && <p style={{ fontSize: 11, color: 'var(--text3)', padding: 10, margin: 0 }}>No matching products.</p>}
-                {filteredProducts.map(p => {
-                  const on = (cfgDraft.productIds || []).map(Number).includes(Number(p.id));
-                  return (
-                    <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', fontSize: 11,
-                      borderBottom: '1px solid var(--border)', cursor: (!canEdit || cfgSaving) ? 'default' : 'pointer', color: 'var(--text2)' }}>
-                      <input type="checkbox" disabled={!canEdit || cfgSaving} checked={on} onChange={() => toggleId(p.id)} />
-                      <span style={{ flex: 1 }}>{p.name}</span>
-                      <span style={{ color: 'var(--text3)', fontSize: 10 }}>{p.category} · #{p.id}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
+          {canEdit && (
+            <button type="button" disabled={configSaving} onClick={handleToggleGame}
+              style={{ padding: '8px 14px', borderRadius: 5, fontSize: 12, cursor: configSaving ? 'wait' : 'pointer',
+                border: liveEnabled ? '1px solid rgba(192,57,43,0.45)' : '1px solid var(--border-gold)',
+                background: liveEnabled ? 'rgba(192,57,43,0.12)' : 'rgba(201,168,76,0.12)',
+                color: liveEnabled ? '#e88b82' : 'var(--gold-light)' }}>
+              {configSaving ? 'Saving...' : liveEnabled ? 'Pause game' : 'Run game'}
+            </button>
           )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 14 }}>
           <div>
-            <label htmlFor="game-pct" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Discount % *</label>
-            <input id="game-pct" type="number" min="0.01" max="100" step="0.01" disabled={!canEdit || saving}
-              value={form.percentage} onChange={e => update('percentage', e.target.value)} placeholder="10" style={{ width: '100%' }} />
+            <label htmlFor="game-type" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Discount type *</label>
+            <select id="game-type" value={form.type} disabled={!canEdit || saving} onChange={e => update('type', e.target.value)} style={{ width: '100%' }}>
+              <option value="percentage">Percentage (%)</option>
+              <option value="fixed">Fixed amount (EGP)</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="game-value" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>
+              {isFixed ? 'Discount amount (EGP) *' : 'Discount % *'}
+            </label>
+            <input id="game-value" type="number" min="0.01" max={isFixed ? 10000000 : 100} step="0.01" disabled={!canEdit || saving}
+              value={form.value} onChange={e => update('value', e.target.value)} placeholder={isFixed ? '100' : '10'} style={{ width: '100%' }} />
           </div>
           <div>
             <label htmlFor="game-count" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Codes to generate *</label>
             <input id="game-count" type="number" min="1" max="500" step="1" disabled={!canEdit || saving}
               value={form.count} onChange={e => update('count', e.target.value)} placeholder="100" style={{ width: '100%' }} />
-          </div>
-          <div>
-            <label style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Start</label>
-            <DateField value={form.startDate} onChange={v => update('startDate', v)} ariaLabel="Game discount start date"
-              rangeStart={form.startDate} rangeEnd={form.endDate} />
-          </div>
-          <div>
-            <label style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>End</label>
-            <DateField value={form.endDate} onChange={v => update('endDate', v)} ariaLabel="Game discount end date"
-              minDate={form.startDate} rangeStart={form.startDate} rangeEnd={form.endDate} align="right" />
-          </div>
-          <div>
-            <label htmlFor="game-mode" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Batch mode</label>
-            <select id="game-mode" value={form.mode} disabled={!canEdit || saving} onChange={e => update('mode', e.target.value)} style={{ width: '100%' }}>
-              <option value="replace">Replace batch — distribute new codes first, pause old ready codes</option>
-              <option value="add">Add — new codes first, keep old ready codes as backup</option>
-            </select>
           </div>
           <div>
             <label htmlFor="game-min" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Min order (EGP, optional)</label>
@@ -3797,17 +3696,6 @@ function GameDiscountsPanel({ canEdit }) {
             <Plus size={14} /> {saving ? 'Generating...' : `Generate ${form.count || 50} codes`}
           </button>
         )}
-
-        <div style={{ marginTop: 14, border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px', background: 'var(--bg3)' }}>
-          <div style={{ fontSize: 11, color: 'var(--gold-light)', fontWeight: 600, marginBottom: 6 }}>Marketing playbook</div>
-          <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, lineHeight: 1.8, color: 'var(--text3)' }}>
-            <li>Use <strong>Selected products</strong> or <strong>Selected categories</strong> to push slow-moving stock or high-margin pieces without discounting the whole catalogue.</li>
-            <li>Set a short date window (24–72 hours) for urgency, then use <strong>Replace</strong> to rotate to a fresh percentage or new target group.</li>
-            <li>Add a <strong>Min order</strong> (e.g. 1,500 EGP) to lift basket size, or a <strong>Max discount</strong> cap to protect margin on high-ticket items.</li>
-            <li>Promote the floating game icon on every storefront page and WhatsApp as “Play &amp; Unlock” — the reward code is only revealed to winners, so it never leaks into public posts.</li>
-            <li>Watch <strong>Given to players</strong> and <strong>Used up</strong>, and act on the low-stock warning before ready codes reach zero. Each code is single-use.</li>
-          </ul>
-        </div>
 
         {lastBatch.length > 0 && (
           <div style={{ marginTop: 14, border: '1px solid rgba(201,168,76,0.3)', background: 'rgba(201,168,76,0.06)', borderRadius: 8, padding: 12 }}>
@@ -3857,8 +3745,15 @@ function GameDiscountsPanel({ canEdit }) {
 
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-          <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 15, margin: 0 }}>Game coupon pool</h3>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 15, margin: 0 }}>Game codes</h3>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {canEdit && rows.length > 0 && (
+              <button type="button" disabled={clearing} onClick={() => setConfirmClear(v => !v)}
+                style={{ padding: '5px 10px', borderRadius: 4, fontSize: 10, cursor: clearing ? 'wait' : 'pointer',
+                  border: '1px solid rgba(231,76,60,0.45)', background: 'rgba(231,76,60,0.1)', color: '#e88b82' }}>
+                Delete all old codes
+              </button>
+            )}
             {[['all', 'All'], ['available', 'Ready'], ['assigned', 'Given'], ['redeemed', 'Used'], ['inactive', 'Paused']].map(([key, label]) => (
               <button key={key} type="button" onClick={() => setFilter(key)}
                 style={{ padding: '5px 10px', borderRadius: 4, fontSize: 10, cursor: 'pointer',
@@ -3871,10 +3766,28 @@ function GameDiscountsPanel({ canEdit }) {
           </div>
         </div>
 
+        {confirmClear && (
+          <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '10px 12px', marginBottom: 12, borderRadius: 6, border: '1px solid rgba(231,76,60,0.4)', background: 'rgba(231,76,60,0.08)' }}>
+            <span style={{ fontSize: 11, color: 'var(--text2)' }}>
+              Delete all old game codes? Codes tied to active orders are kept and paused.
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" disabled={clearing} onClick={handleClear}
+                style={{ padding: '6px 10px', borderRadius: 4, fontSize: 11, cursor: clearing ? 'wait' : 'pointer', border: '1px solid rgba(231,76,60,0.55)', background: 'rgba(231,76,60,0.16)', color: '#f0a39a' }}>
+                {clearing ? 'Deleting...' : 'Yes, delete old codes'}
+              </button>
+              <button type="button" disabled={clearing} onClick={() => setConfirmClear(false)}
+                style={{ padding: '6px 10px', borderRadius: 4, fontSize: 11, cursor: 'pointer', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text2)' }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
         {loading && <p role="status" style={{ fontSize: 12, color: 'var(--text3)' }}>Loading game discounts...</p>}
         {!loading && !failed && visible.length === 0 && (
           <DashEmpty icon={Gamepad2} title="No game codes yet"
-            hint="Choose a percentage and generate your first batch of unique game discount codes." />
+            hint="Choose a discount and generate your first batch of unique game discount codes." />
         )}
         {!loading && !failed && visible.length > 0 && (
           <div style={{ overflowX: 'auto' }}>
@@ -3891,6 +3804,8 @@ function GameDiscountsPanel({ canEdit }) {
               <tbody>
                 {visible.map(c => {
                   const st = gameCouponState(c, today);
+                  const rawValue = Number(c.value ?? c.discountValue ?? 0);
+                  const isPct = c.type === 'percentage';
                   return (
                     <tr key={c.id} style={{ borderTop: '1px solid var(--border)' }}>
                       <td style={{ padding: '9px 6px', fontFamily: 'monospace', letterSpacing: 0.5, whiteSpace: 'nowrap' }}>
@@ -3901,9 +3816,9 @@ function GameDiscountsPanel({ canEdit }) {
                         </button>
                       </td>
                       <td style={{ padding: '9px 6px', color: 'var(--gold-light)' }}>
-                        {c.value}%
+                        {isPct ? `${rawValue}%` : `${rawValue} EGP`}
                         <div style={{ fontSize: 10, color: 'var(--text3)' }}>
-                          {c.usageCount || 0} / {c.usageLimit || 1} used{Number(c.usageLimit) >= 1000000 ? ' · legacy' : ' · single use'}
+                          {c.usageCount || 0} / 1 used · single use
                         </div>
                       </td>
                       <td style={{ padding: '9px 6px', color: st.color, whiteSpace: 'nowrap' }}>{st.label}</td>

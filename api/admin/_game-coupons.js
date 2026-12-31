@@ -4,10 +4,11 @@
  * Admin "Game Discounts" pool management, mounted on the existing
  * /api/admin/coupons serverless function via __zshm_route=game.
  *
- *   GET    /api/admin/game-coupons             -> { coupons, stats }
+ *   GET    /api/admin/game-coupons             -> { coupons, stats, config }
  *   POST   /api/admin/game-coupons             -> generate a batch (max 500 single-use codes)
- *   PATCH  /api/admin/game-coupons             -> { id, active } pause/resume
- *   PATCH  /api/admin/game-coupons             -> { action:'config', config } pause/scope
+ *   POST   /api/admin/game-coupons             -> { action:'config', config:{ enabled } }
+ *   POST   /api/admin/game-coupons             -> { action:'clear' } delete old pool codes
+ *   PATCH  /api/admin/game-coupons             -> { id, active } pause/resume one code
  *   DELETE /api/admin/game-coupons             -> { id } delete an unused code
  *
  * All mutations require discounts.write; reads require discounts.read.
@@ -149,58 +150,55 @@ async function listGameCoupons(req, res) {
 }
 
 function validateBatchInput(body) {
-  const rawPct = body && body.percentage;
-  const percentage = Number(rawPct);
-  if (rawPct === '' || rawPct === null || rawPct === undefined ||
-      !Number.isFinite(percentage) || percentage <= 0 || percentage > 100 ||
-      Math.round(percentage * 100) !== percentage * 100) {
+  const input = body && typeof body === 'object' ? body : {};
+  let type = 'percentage';
+  if (input.type !== undefined && input.type !== null && input.type !== '') {
+    if (input.type !== 'percentage' && input.type !== 'fixed') return null;
+    type = input.type;
+  }
+  // `percentage` is kept as a legacy alias for callers from the first release.
+  const rawValue = input.value !== undefined && input.value !== null && input.value !== ''
+    ? input.value
+    : input.percentage;
+  const value = Number(rawValue);
+  if (rawValue === '' || rawValue === null || rawValue === undefined ||
+      !Number.isFinite(value) || value <= 0 ||
+      Math.round(value * 100) !== value * 100) {
     return null;
   }
-  const count = body.count === undefined || body.count === '' || body.count === null
+  if (type === 'percentage' && value > 100) return null;
+  if (type === 'fixed' && value > 10000000) return null;
+  const count = input.count === undefined || input.count === '' || input.count === null
     ? MAX_PER_BATCH
-    : Number(body.count);
+    : Number(input.count);
   if (!Number.isInteger(count) || count < 1 || count > MAX_PER_BATCH) return null;
 
   const today = cairoDateString();
-  const startDate = body.startDate || today;
-  const endDate = body.endDate || datePlusDays(startDate, 30);
+  const startDate = input.startDate || today;
+  const endDate = input.endDate || datePlusDays(startDate, 30);
   if (!DATE_RE.test(startDate) || !DATE_RE.test(endDate) || endDate < startDate) return null;
   let minOrderAmount = 0;
-  if (body.minOrderAmount !== undefined && body.minOrderAmount !== null && body.minOrderAmount !== '') {
-    const n = Number(body.minOrderAmount);
+  if (input.minOrderAmount !== undefined && input.minOrderAmount !== null && input.minOrderAmount !== '') {
+    const n = Number(input.minOrderAmount);
     if (!Number.isFinite(n) || n < 0 || n > 10000000) return null;
     minOrderAmount = n;
   }
   let maxDiscount = null;
-  if (body.maxDiscount !== undefined && body.maxDiscount !== null && body.maxDiscount !== '') {
-    const n = Number(body.maxDiscount);
+  if (input.maxDiscount !== undefined && input.maxDiscount !== null && input.maxDiscount !== '') {
+    const n = Number(input.maxDiscount);
     if (!Number.isFinite(n) || n < 0 || n > 10000000) return null;
     if (n > 0) maxDiscount = n;
   }
   // Generating a new batch starts distribution from it: old ready codes are
   // paused by default. An explicit `mode: 'add'` keeps the old ready codes as a
   // backup, but rewards still prefer the newest batch first.
-  const mode = body.mode === 'add' ? 'add' : 'replace';
-  return { percentage, count, startDate, endDate, mode, minOrderAmount, maxDiscount };
+  const mode = input.mode === 'add' ? 'add' : 'replace';
+  return { type, value, count, startDate, endDate, mode, minOrderAmount, maxDiscount };
 }
 
 function validateConfigInput(body) {
   const input = body && typeof body === 'object' ? body : {};
-  const scope = ['all', 'categories', 'products'].includes(input.scope) ? input.scope : 'all';
-  const productIds = Array.isArray(input.productIds)
-    ? [...new Set(input.productIds.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200)
-    : [];
-  const categories = Array.isArray(input.categories)
-    ? [...new Set(input.categories.map((v) => String(v || '').trim().replace(/[<>]/g, '').slice(0, 60)).filter(Boolean))].slice(0, 50)
-    : [];
-  const enabled = input.enabled !== false;
-  if (scope === 'products' && productIds.length === 0) {
-    return { error: 'Choose at least one product for game discounts.' };
-  }
-  if (scope === 'categories' && categories.length === 0) {
-    return { error: 'Choose at least one category for game discounts.' };
-  }
-  return { config: { enabled, scope, productIds, categories } };
+  return { config: { enabled: input.enabled !== false } };
 }
 
 async function updateConfig(req, res, body) {
@@ -230,7 +228,7 @@ async function generateBatch(req, res, body) {
   const input = validateBatchInput(body);
   if (!input) {
     return json(res, 422, {
-      error: 'Enter a percentage (0-100, max 2 decimals), 1-500 codes, and valid start/end dates.',
+      error: 'Enter a percentage (0-100) or fixed amount in EGP, 1-500 codes, and a valid expiry window.',
     });
   }
 
@@ -239,7 +237,7 @@ async function generateBatch(req, res, body) {
     const { stats: before, rows } = await loadGameCoupons(sb);
     if (input.mode === 'add' && before.available + input.count > MAX_AVAILABLE_POOL) {
       return json(res, 409, {
-        error: `At most ${MAX_AVAILABLE_POOL} unused game codes can be available at once. Use "Replace batch" to rotate them.`,
+        error: `At most ${MAX_AVAILABLE_POOL} unused game codes can be available at once. Generate a new batch to rotate them.`,
       });
     }
 
@@ -268,9 +266,9 @@ async function generateBatch(req, res, body) {
       const records = codes.map((code, i) => ({
         id: baseId + i,
         code,
-        type: 'percentage',
-        value: input.percentage,
-        discountValue: input.percentage,
+        type: input.type,
+        value: input.value,
+        discountValue: input.value,
         active: true,
         description,
         startDate: input.startDate,
@@ -406,6 +404,49 @@ async function deleteGameCoupon(req, res, body) {
   }
 }
 
+async function clearGameCoupons(req, res) {
+  const session = await requirePerm(req, res, 'discounts.write');
+  if (!session) return;
+  const check = await rateLimitShared(`adminwrite:${clientIp(req)}`, 60, 60 * 1000);
+  if (!check.allowed) return tooMany(res, check.resetIn);
+  try {
+    const sb = supabaseAdmin();
+    const { rows } = await loadGameCoupons(sb);
+    if (!rows.length) {
+      const { stats } = await loadGameCoupons(sb);
+      return json(res, 200, { success: true, deleted: 0, kept: 0, stats });
+    }
+    const codes = rows.map((r) => r.code);
+    // Preserve the coupon invariant: a code referenced by a non-cancelled order
+    // is never deleted. It is paused instead so it cannot be handed out again.
+    const { data: orders, error: ordersErr } = await sb.from('orders')
+      .select('id,status,discountCode').in('discountCode', codes);
+    if (ordersErr) throw ordersErr;
+    const protectedCodes = new Set(
+      (orders || [])
+        .filter((o) => String((o && o.status) || '').toLowerCase() !== 'cancelled')
+        .map((o) => String((o && o.discountCode) || '').trim())
+        .filter(Boolean)
+    );
+    const kept = rows.filter((r) => protectedCodes.has(String(r.code || '').trim()));
+    const removable = rows.filter((r) => !protectedCodes.has(String(r.code || '').trim()));
+    if (removable.length) {
+      const del = await sb.from('coupons').delete().in('id', removable.map((r) => r.id));
+      if (del.error) throw del.error;
+    }
+    const activeKeptIds = kept.filter((r) => r.active === true).map((r) => r.id);
+    if (activeKeptIds.length) {
+      const upd = await sb.from('coupons').update({ active: false }).in('id', activeKeptIds);
+      if (upd.error) throw upd.error;
+    }
+    const { stats } = await loadGameCoupons(sb);
+    return json(res, 200, { success: true, deleted: removable.length, kept: kept.length, stats });
+  } catch (err) {
+    logError('Game coupon clear failed:', err);
+    return json(res, 500, { error: 'Could not delete old game codes' });
+  }
+}
+
 module.exports = async function handler(req, res) {
   applyCors(req, res);
   if (req.method === 'OPTIONS') return handleOptions(req, res);
@@ -425,6 +466,7 @@ module.exports = async function handler(req, res) {
   }
   if (req.method === 'POST') {
     if (body && body.action === 'config') return updateConfig(req, res, body);
+    if (body && body.action === 'clear') return clearGameCoupons(req, res);
     return generateBatch(req, res, body);
   }
   if (req.method === 'PATCH') {

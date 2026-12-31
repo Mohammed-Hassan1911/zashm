@@ -105,7 +105,11 @@ console.log('\n[1] code generator and pool contract');
     { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: '0123456789ab' }, 'parses visitor-bound assigned tag');
   eq(pool.assignedDescription('bbbbbbbbbbbb', '0123456789ab'), 'ZASHM_GAME:assigned:bbbbbbbbbbbb:0123456789ab', 'builds visitor-bound assigned tag');
   eq(pool.parsePoolDescription('SAVE10'), null, 'ignores normal discount codes');
-  eq(handler._test.validateBatchInput({ percentage: 10 }).mode, 'replace', 'batch mode defaults to Replace so new codes are distributed first');
+  eq(handler._test.validateBatchInput({ value: 10 }).type, 'percentage', 'discount type defaults to percentage');
+  eq(handler._test.validateBatchInput({ value: 10 }).mode, 'replace', 'batch mode defaults to Replace so new codes are distributed first');
+  eq(handler._test.validateBatchInput({ type: 'fixed', value: 100 }).type, 'fixed', 'fixed-amount discounts are accepted');
+  eq(handler._test.validateBatchInput({ type: 'fixed', value: 100 }).value, 100, 'fixed amount value is kept in EGP');
+  eq(handler._test.validateBatchInput({ type: 'bogus', value: 10 }), null, 'unknown discount type is rejected');
   eq(handler._test.validateBatchInput({ percentage: 10, mode: 'add' }).mode, 'add', 'Add can be chosen explicitly as a backup');
   eq(pool.GAME_CODE_USE_LIMIT, 1, 'each game code is single-use');
   eq(pool.LOW_STOCK_RATIO, 0.1, 'low-stock warning triggers at 10% of the latest batch remaining');
@@ -113,6 +117,7 @@ console.log('\n[1] code generator and pool contract');
   eq(handler._test.MAX_AVAILABLE_POOL, 1000, 'up to 1000 ready codes can be available at once');
   ok(handler._test.validateBatchInput({ percentage: 10, count: 500 }), '500-code batch is accepted');
   eq(handler._test.validateBatchInput({ percentage: 10, count: 501 }), null, 'more than 500 codes per batch is rejected');
+  ok(handler._test.validateBatchInput({ type: 'fixed', value: 100, count: 100 }), 'fixed EGP batch is accepted');
 }
 
 console.log('\n[2] authorization');
@@ -121,6 +126,7 @@ console.log('\n[2] authorization');
   eq((await call({ percentage: 10 }, { perms: 'discounts.read' })).statusCode, 403, 'generate requires discounts.write');
   eq((await call({ id: 1, active: false }, { method: 'PATCH', perms: 'discounts.read' })).statusCode, 403, 'pause requires discounts.write');
   eq((await call({ id: 1 }, { method: 'DELETE', perms: 'discounts.read' })).statusCode, 403, 'delete requires discounts.write');
+  eq((await call({ action: 'clear' }, { perms: 'discounts.read' })).statusCode, 403, 'clear old codes requires discounts.write');
   eq((await call({}, { method: 'GET' })).statusCode, 200, 'discounts.read can list the pool');
 }
 
@@ -134,6 +140,10 @@ console.log('\n[3] batch generation and validation');
     { percentage: 10, count: 501 },
     { percentage: 10, count: 100, startDate: '2026-12-30', endDate: '2026-12-01' },
     { percentage: 10, count: 100, endDate: 'bad-date' },
+    { type: 'fixed', value: 0, count: 100 },
+    { type: 'fixed', value: -5, count: 100 },
+    { type: 'fixed', value: '', count: 100 },
+    { type: 'fixed', value: 100.123, count: 100 },
   ];
   for (const input of bad) {
     eq((await call(input)).statusCode, 422, `rejects ${JSON.stringify(input)}`);
@@ -268,6 +278,36 @@ console.log('\n[6] low-stock warning at 10% remaining and newer batch priority')
   eq(next.json.stats.outOfStock, false, 'out-of-stock clears after generating a new batch');
 }
 
+console.log('\n[6b] fixed-amount batch and clearing all old codes');
+{
+  db.tables.coupons.length = 0;
+  db.tables.orders.length = 0;
+  const fixed = await call({ type: 'fixed', value: 100, count: 3, minOrderAmount: 500, maxDiscount: 80 });
+  eq(fixed.statusCode, 200, 'fixed-amount batch generated');
+  eq(fixed.json.createdCount, 3, 'three fixed codes created');
+  const fixedRows = db.tables.coupons.filter((r) => /^ZASHM_GAME:available:/.test(r.description));
+  ok(fixedRows.every((r) => r.type === 'fixed' && r.value === 100 && r.discountValue === 100),
+    'all fixed codes store type=fixed and value/discountValue=100');
+  ok(fixedRows.every((r) => r.minOrderAmount === 500 && r.maxDiscount === 80),
+    'min order and max discount are stored on fixed codes');
+
+  db.tables.orders.push({ id: 'ZSH-OPEN', status: 'Pending', discountCode: fixed.json.codes[0] });
+  const clear = await call({ action: 'clear' });
+  eq(clear.statusCode, 200, 'clear old codes succeeds');
+  eq(clear.json.deleted, 2, 'unreferenced old codes are deleted');
+  eq(clear.json.kept, 1, 'code tied to a non-cancelled order is kept');
+  const keptRow = db.tables.coupons.find((r) => r.code === fixed.json.codes[0]);
+  ok(Boolean(keptRow), 'open-order code still exists (coupon invariant)');
+  eq(keptRow.active, false, 'kept open-order code is paused so it cannot be handed out');
+  eq(db.tables.coupons.filter((r) => /^ZASHM_GAME:(available|assigned):/.test(r.description)).length, 1,
+    'all other old game codes are gone');
+  eq(clear.json.stats.available, 0, 'pool is empty after clearing');
+
+  const emptyClear = await call({ action: 'clear' });
+  eq(emptyClear.statusCode, 200, 'clearing an empty pool is safe');
+  eq(emptyClear.json.deleted, 0, 'empty clear deletes nothing');
+}
+
 console.log('\n[7] admin dispatcher and frontend contracts');
 {
   const dispatchReq = new EventEmitter();
@@ -283,8 +323,18 @@ console.log('\n[7] admin dispatcher and frontend contracts');
   ok(/id:'game', label:'Game Discounts'/.test(adminSrc), 'sidebar has a Game Discounts section');
   ok(/function GameDiscountsPanel/.test(adminSrc) && /adminPage === 'game'/.test(adminSrc), 'GameDiscountsPanel is rendered for the game page');
   ok(/generateGameCoupons|refreshGameCoupons/.test(adminSrc), 'panel calls the game coupon pool actions');
-  ok(/mode: 'replace'/.test(adminSrc) && /Replace batch/.test(adminSrc), 'panel defaults to Replace so new codes are distributed first');
   ok(/count > 500/.test(adminSrc) && /max="500"/.test(adminSrc) && /count: '100'/.test(adminSrc), 'panel allows up to 500-code batches');
+  ok(/Discount type/.test(adminSrc) && /Fixed amount \(EGP\)/.test(adminSrc) && /Percentage \(%\)/.test(adminSrc),
+    'panel lets the owner choose percentage or fixed EGP discount');
+  ok(/Min order \(EGP, optional\)/.test(adminSrc) && /Max discount \(EGP, optional\)/.test(adminSrc),
+    'panel keeps min order and max discount fields');
+  ok(/Pause game/.test(adminSrc) && /Run game/.test(adminSrc), 'panel has a single pause/run game control');
+  ok(/Delete all old codes/.test(adminSrc) && /clearGameCoupons/.test(adminSrc), 'panel can delete all old game codes');
+  ok(!/Marketing playbook/.test(adminSrc), 'marketing playbook was removed');
+  ok(!/Selected products only/.test(adminSrc) && !/Selected categories only/.test(adminSrc) && !/Save targeting/.test(adminSrc),
+    'product/category targeting controls were removed');
+  ok(!/Batch mode/.test(adminSrc) && !/Replace batch/.test(adminSrc), 'batch mode selector was removed');
+  ok(!/Game discount start date/.test(adminSrc) && !/Game discount end date/.test(adminSrc), 'date pickers were removed from the game panel');
   ok(/single-use/i.test(adminSrc), 'panel explains that each code is single-use');
   ok(/Low stock:/.test(adminSrc) && /No unused game codes are ready/.test(adminSrc) && /role="alert"/.test(adminSrc),
     'panel shows an alert banner when codes are low or exhausted');
@@ -301,46 +351,34 @@ console.log('\n[7] admin dispatcher and frontend contracts');
   ok((vercel.rewrites || []).some((r) => r.source === '/api/admin/game-coupons'), 'Vercel rewrites /api/admin/game-coupons');
 }
 
-console.log('\n[8] game status and product targeting config');
+console.log('\n[8] simplified game pause config');
 {
-  eq(handler._test.validateConfigInput({}),
-    { config: { enabled: true, scope: 'all', productIds: [], categories: [] } },
-    'config defaults to live across all products');
-  eq(handler._test.validateConfigInput({ enabled: false }).config.enabled, false, 'pause flag is preserved');
-  eq(handler._test.validateConfigInput({ scope: 'products', productIds: [5, 5, '6', 0, -1, 'x'] }).config,
-    { enabled: true, scope: 'products', productIds: [5, 6], categories: [] },
-    'product scope normalizes and dedupes ids');
-  ok(/Choose at least one product/.test(handler._test.validateConfigInput({ scope: 'products' }).error || ''),
-    'empty product scope is rejected');
-  ok(/Choose at least one category/.test(handler._test.validateConfigInput({ scope: 'categories', categories: [] }).error || ''),
-    'empty category scope is rejected');
-  eq(handler._test.validateConfigInput({ scope: 'categories', categories: [' Dresses ', '<b>'] }).config.categories,
-    ['Dresses', 'b'], 'category scope trims and strips angle brackets');
+  eq(handler._test.validateConfigInput({}), { config: { enabled: true } },
+    'config defaults to live');
+  eq(handler._test.validateConfigInput({ enabled: false }), { config: { enabled: false } },
+    'pause flag is preserved');
+  eq(handler._test.validateConfigInput({ enabled: true, scope: 'products', productIds: [5], categories: ['Dresses'] }),
+    { config: { enabled: true } }, 'legacy targeting inputs are ignored');
 
   eq((await call({ action: 'config', config: { enabled: false } }, { perms: 'discounts.read' })).statusCode, 403,
     'saving game config requires discounts.write');
-  eq((await call({ action: 'config', config: { scope: 'products', productIds: [] } })).statusCode, 422,
-    'saving an empty product scope is rejected by the API');
 
-  const paused = await call({ action: 'config', config: { enabled: false, scope: 'all' } });
+  const paused = await call({ action: 'config', config: { enabled: false, scope: 'products', productIds: [5] } });
   eq(paused.statusCode, 200, 'pause config saves');
-  eq(paused.json.config.enabled, false, 'pause response reflects the saved state');
+  eq(paused.json.config, { enabled: false }, 'pause response reflects only the enabled flag');
   const configRows = () => db.tables.coupons.filter((r) => r.code === 'ZASHMGAMECONFIG');
   eq(configRows().length, 1, 'config is stored as one internal coupon row');
   eq(configRows()[0].active, false, 'internal config row is never an active coupon');
   ok(configRows()[0].description.startsWith('ZASHM_GAME:config:v1'), 'config is tagged in the description');
+  ok(!/scope|productIds|categories/.test(configRows()[0].description), 'stored config drops old targeting fields');
 
   const listed = await call({}, { method: 'GET' });
   eq(listed.json.config.enabled, false, 'GET returns the stored config');
 
-  const targeted = await call({ action: 'config', config: { enabled: true, scope: 'products', productIds: [11, 22, 22] } });
-  eq(targeted.statusCode, 200, 'product targeting saves');
-  eq(targeted.json.config.productIds, [11, 22], 'targeted product ids are normalized');
+  const resumed = await call({ action: 'config', config: { enabled: true } });
+  eq(resumed.statusCode, 200, 'resume config saves');
+  eq(resumed.json.config, { enabled: true }, 'resume config returns to live');
   eq(configRows().length, 1, 'updating config reuses the same row');
-
-  const reset = await call({ action: 'config', config: { enabled: true, scope: 'all', productIds: [], categories: [] } });
-  eq(reset.statusCode, 200, 'resume/all-products config saves');
-  eq(reset.json.config, { enabled: true, scope: 'all', productIds: [], categories: [] }, 'config returns to all products');
 
   db.tables.coupons.push({ id: 998, code: 'SAVE10', type: 'percentage', value: 10, discountValue: 10, active: true, startDate: '2020-01-01', endDate: '2099-12-31', usageLimit: 1, usageCount: 0, description: 'Summer promo' });
   const adminReq = new EventEmitter();
@@ -355,12 +393,10 @@ console.log('\n[8] game status and product targeting config');
   ok(!adminRes.json.discounts.some((d) => String(d.description || '').startsWith('ZASHM_GAME:')), 'game pool codes are hidden from the discounts list');
 
   const adminSrc = readFileSync(join(ROOT, 'src/pages/AdminApp.js'), 'utf8');
-  ok(/Pause game now/.test(adminSrc) && /Resume game/.test(adminSrc), 'admin panel has pause and resume controls');
-  ok(/Selected products only/.test(adminSrc) && /Selected categories only/.test(adminSrc), 'admin panel offers product and category targeting');
   ok(/saveGameCouponConfig/.test(adminSrc), 'admin panel calls the config save action');
-  ok(/Marketing playbook/.test(adminSrc), 'admin panel shows the marketing playbook');
   const storeSrc = readFileSync(join(ROOT, 'src/store.js'), 'utf8');
   ok(/saveGameCouponConfig/.test(storeSrc) && /action: 'config'/.test(storeSrc), 'store exposes saveGameCouponConfig');
+  ok(/clearGameCoupons/.test(storeSrc) && /action: 'clear'/.test(storeSrc), 'store exposes clearGameCoupons');
   ok(/gameCouponsConfig/.test(storeSrc), 'store holds the game config state');
 }
 

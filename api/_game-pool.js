@@ -9,8 +9,8 @@
  *   ZASHM_GAME:available:<batchId>  — generated, not yet handed to a player
  *   ZASHM_GAME:assigned:<batchId>   — atomically claimed by one winning player
  *
- * Every coupon is percentage-based with the owner's chosen value and a code of
- * the form PLAYXXXXXXXX. Each code is single-use: a winner atomically claims an
+ * Every coupon uses the owner's chosen percentage or fixed-amount discount and
+ * a code of the form PLAYXXXXXXXX. Each code is single-use: a winner atomically claims an
  * available row (description moves from `available` to `assigned:<batch>:<vh>`),
  * and checkout consumes it once. Checkout (`api/orders.js` +
  * `supabase/atomic_place_order.sql`) remains the final authority and increments
@@ -32,7 +32,7 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const GAME_CODE_RE = /^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
 const GAME_CONFIG_CODE = 'ZASHMGAMECONFIG';
 const GAME_CONFIG_DESCRIPTION = 'ZASHM_GAME:config:v1';
-const DEFAULT_GAME_CONFIG = { enabled: true, scope: 'all', productIds: [], categories: [] };
+const DEFAULT_GAME_CONFIG = { enabled: true };
 const GAME_COUPON_COLUMNS = [
   'id', 'code', 'type', 'value', 'discountValue', 'active', 'description',
   'startDate', 'endDate', 'usageLimit', 'usageCount', 'minOrderAmount', 'maxDiscount',
@@ -70,19 +70,7 @@ function parseGameConfigRow(row) {
   if (!raw) return { ...DEFAULT_GAME_CONFIG };
   try {
     const parsed = JSON.parse(raw);
-    const scope = parsed && ['all', 'categories', 'products'].includes(parsed.scope) ? parsed.scope : 'all';
-    const productIds = Array.isArray(parsed && parsed.productIds)
-      ? [...new Set(parsed.productIds.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200)
-      : [];
-    const categories = Array.isArray(parsed && parsed.categories)
-      ? [...new Set(parsed.categories.map((v) => String(v || '').trim()).filter(Boolean))].slice(0, 50)
-      : [];
-    return {
-      enabled: parsed && parsed.enabled === false ? false : true,
-      scope,
-      productIds,
-      categories,
-    };
+    return { enabled: parsed && parsed.enabled === false ? false : true };
   } catch {
     return { ...DEFAULT_GAME_CONFIG };
   }
@@ -90,36 +78,11 @@ function parseGameConfigRow(row) {
 
 function serializeGameConfig(config) {
   const safe = config && typeof config === 'object' ? config : {};
-  const normalized = {
-    enabled: safe.enabled !== false,
-    scope: ['all', 'categories', 'products'].includes(safe.scope) ? safe.scope : 'all',
-    productIds: Array.isArray(safe.productIds)
-      ? [...new Set(safe.productIds.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200)
-      : [],
-    categories: Array.isArray(safe.categories)
-      ? [...new Set(safe.categories.map((v) => String(v || '').trim()).filter(Boolean))].slice(0, 50)
-      : [],
-  };
-  return GAME_CONFIG_DESCRIPTION + '\n' + JSON.stringify(normalized);
+  return GAME_CONFIG_DESCRIPTION + '\n' + JSON.stringify({ enabled: safe.enabled !== false });
 }
 
 function isGameConfigRow(row) {
   return Boolean(row && typeof row.description === 'string' && row.description.startsWith(GAME_CONFIG_DESCRIPTION));
-}
-
-function gameCouponAppliesToProduct(config, product, category) {
-  const cfg = config && typeof config === 'object' ? config : DEFAULT_GAME_CONFIG;
-  if (cfg.scope === 'categories') {
-    const cat = String(category || (product && product.category) || '').trim().toLowerCase();
-    const allowed = Array.isArray(cfg.categories) ? cfg.categories.map((v) => String(v).trim().toLowerCase()).filter(Boolean) : [];
-    return allowed.length > 0 ? allowed.includes(cat) : false;
-  }
-  if (cfg.scope === 'products') {
-    const id = Number(product && (product.id ?? product.productId));
-    const allowed = Array.isArray(cfg.productIds) ? cfg.productIds.map((n) => Number(n)) : [];
-    return Number.isInteger(id) && id > 0 ? allowed.includes(id) : false;
-  }
-  return true;
 }
 
 function makeBatchId(crypto) {
@@ -219,7 +182,6 @@ module.exports = {
   parseGameConfigRow,
   serializeGameConfig,
   isGameConfigRow,
-  gameCouponAppliesToProduct,
   assignedDescription,
   makeBatchId,
   randomGameCode,

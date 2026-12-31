@@ -5,7 +5,7 @@
  * floating reward game.
  *
  * The discount codes are NEVER embedded in the browser bundle. The owner
- * generates a pool of unique single-use percentage coupons in the admin
+ * generates a pool of unique single-use percentage or fixed-amount coupons in the admin
  * "Game Discounts" section. After a signed play token passes the win checks,
  * this route atomically assigns one available code from the newest batch to
  * that visitor and reveals only that code. Each code is valid for one redemption;
@@ -14,7 +14,7 @@
  * Actions:
  *   { action: 'status' }        -> { enabled, applicable, scope, rewardAvailable }
  *   { action: 'start' }         -> { token, rewardAvailable, ... }
- *   { action: 'reward', token } -> { code, percentage }
+ *   { action: 'reward', token } -> { code, type, value, percentage }
  */
 
 const crypto = require('crypto');
@@ -46,7 +46,6 @@ const {
   parsePoolDescription,
   parseGameConfigRow,
   isGameConfigRow,
-  gameCouponAppliesToProduct,
   assignedDescription,
 } = require('./_game-pool');
 
@@ -173,9 +172,11 @@ function isActiveAssignedReward(row, today, vh) {
   return Boolean(start && end && start <= today && end >= today);
 }
 
-function rewardPercentage(row) {
-  const pct = Number(row.value ?? row.discountValue);
-  return Number.isFinite(pct) ? pct : null;
+function rewardDetails(row) {
+  const type = row.type === 'percentage' ? 'percentage' : 'fixed';
+  const value = Number(row.value ?? row.discountValue);
+  if (!Number.isFinite(value)) return { type, value: null, percentage: null };
+  return { type, value, percentage: type === 'percentage' ? value : null };
 }
 
 // Legacy single-use batches tagged a code with the winner's visitor hash.
@@ -195,7 +196,7 @@ async function findActiveAssignedReward(visitorId) {
     const today = cairoDateString();
     const row = (Array.isArray(data) ? data : []).find((r) => isActiveAssignedReward(r, today, vh));
     if (!row) return null;
-    return { code: row.code, percentage: rewardPercentage(row) };
+    return { code: row.code, ...rewardDetails(row) };
   } catch (err) {
     console.error('Game reward lookup failed:', (err && err.code) || 'unknown');
     return null;
@@ -218,7 +219,7 @@ async function findActiveReward(visitorId, cookies) {
         .maybeSingle();
       if (error) throw error;
       if (row && parsePoolDescription(row.description) && couponIsRedeemable(row, cairoDateString())) {
-        return { code: row.code, percentage: rewardPercentage(row) };
+        return { code: row.code, ...rewardDetails(row) };
       }
     } catch (err) {
       console.error('Game reward lookup failed:', (err && err.code) || 'unknown');
@@ -289,7 +290,7 @@ async function pickFromPool(visitorId) {
       .select(GAME_COUPON_COLUMNS)
       .maybeSingle();
     if (updErr) throw updErr;
-    if (updated) return { code: updated.code, percentage: rewardPercentage(updated) };
+    if (updated) return { code: updated.code, ...rewardDetails(updated) };
   }
   return null;
 }
@@ -310,26 +311,7 @@ async function loadGameConfig() {
   }
 }
 
-function productFromBody(body) {
-  const src = body && typeof body === 'object' ? body : {};
-  const productId = Number(src.productId);
-  const category = typeof src.category === 'string' ? src.category.trim().slice(0, 60) : '';
-  return {
-    productId: Number.isInteger(productId) && productId > 0 ? productId : null,
-    category,
-  };
-}
-
-// The floating game has no product context, so scope only limits which cart
-// items can redeem the code (enforced by validate/orders). Callers that still
-// send a product context get the stricter product-level check.
-function gameApplicable(config, product) {
-  const hasContext = product.productId !== null || Boolean(product.category);
-  if (!hasContext) return true;
-  return gameCouponAppliesToProduct(config, { id: product.productId, category: product.category });
-}
-
-async function startGame(req, res, body) {
+async function startGame(req, res) {
   const cookies = parseCookies(req);
   let visitorId = decodeVisitor(cookies[VISITOR_COOKIE]);
   if (!visitorId) {
@@ -337,13 +319,8 @@ async function startGame(req, res, body) {
     setVisitorCookie(res, encodeVisitor(visitorId));
   }
   const config = await loadGameConfig();
-  const product = productFromBody(body);
-  const applicable = gameApplicable(config, product);
   if (config.enabled === false) {
-    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: false, applicable, scope: config.scope });
-  }
-  if (!applicable) {
-    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: true, applicable: false, scope: config.scope });
+    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: false, applicable: true, scope: 'all' });
   }
   const activeReward = await findActiveReward(visitorId, cookies);
   if (activeReward) {
@@ -353,8 +330,8 @@ async function startGame(req, res, body) {
       rewardLocked: true,
       enabled: true,
       applicable: true,
-      scope: config.scope,
-      activeReward: { code: activeReward.code, percentage: activeReward.percentage },
+      scope: 'all',
+      activeReward,
       message: 'You already unlocked a discount. Use it in your order before playing again.',
     });
   }
@@ -364,7 +341,7 @@ async function startGame(req, res, body) {
     rewardLocked: false,
     enabled: true,
     applicable: true,
-    scope: config.scope,
+    scope: 'all',
   });
 }
 
@@ -388,8 +365,7 @@ async function claimReward(req, res, body) {
       setRewardCookie(res, encodeRewardCode(existing.code, visitorId));
     }
     return json(res, 200, {
-      code: existing.code,
-      percentage: existing.percentage,
+      ...existing,
       alreadyClaimed: true,
     });
   }
@@ -471,16 +447,15 @@ async function handler(req, res) {
   }
   if (body.action === 'status') {
     const config = await loadGameConfig();
-    const product = productFromBody(body);
-    const applicable = gameApplicable(config, product);
+    const enabled = config.enabled !== false;
     return json(res, 200, {
-      enabled: config.enabled !== false,
-      applicable,
-      scope: config.scope,
-      rewardAvailable: config.enabled !== false && applicable ? await poolHasReward() : false,
+      enabled,
+      applicable: true,
+      scope: 'all',
+      rewardAvailable: enabled ? await poolHasReward() : false,
     });
   }
-  if (body.action === 'start') return startGame(req, res, body);
+  if (body.action === 'start') return startGame(req, res);
   if (body.action === 'reward') {
     const config = await loadGameConfig();
     if (config.enabled === false) return json(res, 409, { error: 'This game is currently unavailable.' });

@@ -63,8 +63,10 @@ console.log('\n[2] drawer placement and accessibility');
     'faster flip-back, snappier countdown and 2-second mismatch penalty');
   ok(/aria-label="Open your gift"/.test(game) && /Tap to open/.test(game) && /setGiftOpened\(true\)/.test(game),
     'win reveals a tappable gift box that opens the reward');
-  ok(/\$\{rewardPercentage\}% OFF/.test(game) && /setRewardPercentage/.test(game),
-    'opened gift shows the server-provided discount percentage in English');
+  ok(/rewardType === 'fixed' \? `\$\{rewardValue\} EGP OFF` : `\$\{rewardValue\}% OFF`/.test(game) && /setRewardValue/.test(game),
+    'opened gift shows the server-provided percentage or fixed EGP discount');
+  ok(/valid on any product/.test(game) && !/valid on selected products/.test(game),
+    'gift says single use at checkout and valid on any product');
   ok(/cornerStyle/.test(game) && /radial-gradient\(85% 65%/.test(game),
     'framed gold-lit vault replaces the plain board');
   const artSrc = readFileSync(new URL('../src/components/shop/GameCardArt.js', import.meta.url), 'utf8');

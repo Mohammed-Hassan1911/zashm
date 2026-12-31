@@ -4,7 +4,6 @@ const {
   isGameConfigRow,
   parseGameConfigRow,
   parsePoolDescription,
-  gameCouponAppliesToProduct,
   GAME_CONFIG_CODE,
   GAME_CODE_USE_LIMIT,
 } = require('./_game-pool');
@@ -571,8 +570,8 @@ async function placeOrder(req, res) {
         }
         c.usageLimit = GAME_CODE_USE_LIMIT;
       }
-      // Game discount scope is enforced server-side: the owner can pause the
-      // whole game or limit it to selected products/categories at any time.
+      // Game discount pause is enforced server-side: the owner can stop the
+      // whole game at any time and every game code stops working at checkout.
       if (typeof c.description === 'string' && c.description.startsWith('ZASHM_GAME:')) {
         const { data: cfgRows, error: cfgErr } = await sb
           .from('coupons')
@@ -587,13 +586,8 @@ async function placeOrder(req, res) {
         }
         const cfgRow = Array.isArray(cfgRows) ? cfgRows.find(isGameConfigRow) || cfgRows[0] || null : cfgRows || null;
         const config = parseGameConfigRow(cfgRow);
-        const applies = config.enabled !== false && orderItems.some((it) => {
-          const prod = productMap.get(it.productId);
-          const category = prod && prod.category ? prod.category : it.category;
-          return gameCouponAppliesToProduct(config, { id: it.productId, category }, category);
-        });
-        if (!applies) {
-          const msg = 'This discount code is no longer available for these items. Please remove it and try again.';
+        if (config.enabled === false) {
+          const msg = 'This discount code is no longer available. Please remove it and try again.';
           return json(res, 422, { success: false, error: msg, errors: [msg] });
         }
       }

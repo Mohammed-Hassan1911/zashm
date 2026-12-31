@@ -812,7 +812,7 @@ console.log('\n[15] normal refusals stay silent, successful orders notify normal
 }
 
 // ─── [16] game discount pause + product/category scope at checkout ──────────
-console.log('\n[16] game coupon pause and product scope are enforced at checkout');
+console.log('\n[16] game coupon pause is enforced and legacy scope is ignored at checkout');
 {
   const gameCoupon = {
     code: 'PLAYABCD2345',
@@ -852,19 +852,27 @@ console.log('\n[16] game coupon pause and product scope are enforced at checkout
   };
 
   eq((await run(null)).status, 200, 'game coupon works on all products by default');
-  eq((await run({ enabled: false, scope: 'all', productIds: [], categories: [] })).status, 422,
+  eq((await run({ enabled: false })).status, 422,
     'pausing the game rejects game coupons at checkout');
-  eq((await run({ enabled: true, scope: 'products', productIds: [999], categories: [] })).status, 422,
-    'game coupon rejected when the cart product is not targeted');
-  eq((await run({ enabled: true, scope: 'products', productIds: [1], categories: [] })).status, 200,
-    'game coupon accepted when the cart product is targeted');
-  eq((await run({ enabled: true, scope: 'categories', categories: ['Shoes'], productIds: [] })).status, 422,
-    'game coupon rejected when the cart category is not targeted');
-  eq((await run({ enabled: true, scope: 'categories', categories: ['Dresses'], productIds: [] })).status, 200,
-    'game coupon accepted when the cart category is targeted');
+  eq((await run({ enabled: true, scope: 'products', productIds: [999], categories: [] })).status, 200,
+    'legacy product targeting is ignored: game coupon works on any product');
+  eq((await run({ enabled: true, scope: 'categories', categories: ['Shoes'], productIds: [] })).status, 200,
+    'legacy category targeting is ignored: game coupon works on any category');
+  const fixedCoupon = {
+    ...gameCoupon,
+    code: 'PLAYFIXED234',
+    type: 'fixed',
+    value: 100,
+    discountValue: 100,
+    minOrderAmount: 0,
+    maxDiscount: null,
+    description: 'ZASHM_GAME:assigned:bbbbbbbbbbbb:0123456789ab',
+  };
+  eq((await run({ enabled: true }, fixedCoupon)).status, 200,
+    'fixed-amount game coupon works at checkout');
 
   const normal = { ...gameCoupon, code: 'SAVE10', description: 'Summer promo' };
-  eq((await run({ enabled: false, scope: 'all', productIds: [], categories: [] }, normal)).status, 200,
+  eq((await run({ enabled: false }, normal)).status, 200,
     'pausing the game does not affect normal discount codes');
 
   // Legacy shared game codes may carry a huge stored usageLimit. Checkout
@@ -883,13 +891,13 @@ console.log('\n[16] game coupon pause and product scope are enforced at checkout
   eq(orderRpcCalls(), rpcBefore, 'rejected legacy game code never reaches the order RPC');
 
   const ordersSrc = readFileSync(new URL('../api/orders.js', import.meta.url), 'utf8');
-  ok(/gameCouponAppliesToProduct/.test(ordersSrc) && /GAME_CONFIG_CODE/.test(ordersSrc),
-    'orders.js enforces the shared game config helper');
+  ok(/GAME_CONFIG_CODE/.test(ordersSrc) && !/gameCouponAppliesToProduct/.test(ordersSrc),
+    'orders.js enforces the whole-game pause and no longer uses product targeting');
   ok(/parsePoolDescription\(c\.description\)/.test(ordersSrc) && /GAME_CODE_USE_LIMIT/.test(ordersSrc),
     'orders.js normalizes legacy game rows to the single-use limit');
   captureNotifications();
   try {
-    const r = await run({ enabled: false, scope: 'all', productIds: [], categories: [] });
+    const r = await run({ enabled: false });
     eq(r.status, 422, 'paused game refusal is a 422');
     eq(notifyCalls.length, 0, 'business refusal stays silent (no Telegram failure alert)');
   } finally {

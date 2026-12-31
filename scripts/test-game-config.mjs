@@ -1,6 +1,8 @@
 /**
- * Behaviour tests for the game-discount pause + product/category targeting
- * enforced in /api/coupons/validate (and shared with /api/orders and /api/game).
+ * Behaviour tests for the simplified game pause config enforced in
+ * /api/coupons/validate. The old product/category targeting is gone: a game
+ * code works on every product, and the only switch is pause/run for the whole
+ * game.
  *
  *   node scripts/test-game-config.mjs
  *
@@ -184,31 +186,29 @@ async function validate(body) {
 
 console.log('\n[1] shared config helpers');
 {
-  eq(pool.DEFAULT_GAME_CONFIG, { enabled: true, scope: 'all', productIds: [], categories: [] },
-    'default game config is live across all products');
-  const cfg = { enabled: false, scope: 'products', productIds: [7, 7, 0, 'x', 11], categories: ['Dresses'] };
-  const parsed = pool.parseGameConfigRow({ description: pool.serializeGameConfig(cfg) });
-  eq(parsed, { enabled: false, scope: 'products', productIds: [7, 11], categories: ['Dresses'] },
-    'config round-trips and normalizes ids');
+  eq(pool.DEFAULT_GAME_CONFIG, { enabled: true },
+    'default game config only carries the live/paused switch');
+  const off = pool.parseGameConfigRow({ description: pool.serializeGameConfig({ enabled: false }) });
+  eq(off, { enabled: false }, 'config round-trips the enabled flag');
+  const on = pool.parseGameConfigRow({ description: pool.serializeGameConfig({ enabled: true }) });
+  eq(on, { enabled: true }, 'config round-trips a live game');
+  const legacy = pool.parseGameConfigRow({
+    description: pool.GAME_CONFIG_DESCRIPTION + '\n' + JSON.stringify({
+      enabled: false, scope: 'products', productIds: [7], categories: ['Dresses'],
+    }),
+  });
+  eq(legacy, { enabled: false }, 'legacy targeting keys are ignored, only enabled survives');
   eq(pool.parseGameConfigRow({ description: 'ZASHM_GAME:config:v1\n{broken' }),
     pool.DEFAULT_GAME_CONFIG, 'corrupt JSON falls back to default config');
   eq(pool.parseGameConfigRow({ description: 'ZASHM_GAME:available:aaaaaaaaaaaa' }),
     pool.DEFAULT_GAME_CONFIG, 'pool rows never parse as config');
-
-  const all = { enabled: true, scope: 'all', productIds: [], categories: [] };
-  eq(pool.gameCouponAppliesToProduct(all, { id: 1, category: 'Dresses' }), true, 'all scope applies everywhere');
-  const prod = { enabled: true, scope: 'products', productIds: [1], categories: [] };
-  eq(pool.gameCouponAppliesToProduct(prod, { id: 1, category: 'Dresses' }), true, 'product scope matches listed id');
-  eq(pool.gameCouponAppliesToProduct(prod, { id: 2, category: 'Dresses' }), false, 'product scope rejects unlisted id');
-  eq(pool.gameCouponAppliesToProduct(prod, { id: 1, category: 'Shoes' }, 'Shoes'), true, 'product scope ignores category');
-  const cats = { enabled: true, scope: 'categories', productIds: [], categories: ['dresses'] };
-  eq(pool.gameCouponAppliesToProduct(cats, { id: 2, category: 'Dresses' }), true, 'category scope is case-insensitive');
-  eq(pool.gameCouponAppliesToProduct(cats, { id: 1, category: 'Shoes' }), false, 'category scope rejects other categories');
-  eq(pool.gameCouponAppliesToProduct({ enabled: true, scope: 'categories', productIds: [], categories: [] }, { id: 1, category: 'Dresses' }),
-    false, 'empty category list never matches');
+  eq(typeof pool.gameCouponAppliesToProduct, 'undefined',
+    'product/category targeting helper was removed');
+  ok(!/scope|productIds|categories/.test(pool.serializeGameConfig({ enabled: false, scope: 'products', productIds: [1] })),
+    'serialized config contains no targeting fields');
 }
 
-console.log('\n[2] /api/coupons/validate enforces pause and targeting');
+console.log('\n[2] /api/coupons/validate enforces whole-game pause only');
 {
   reset();
   state.coupons.set('PLAYABCD2345', gameCoupon());
@@ -218,56 +218,53 @@ console.log('\n[2] /api/coupons/validate enforces pause and targeting');
   });
   eq(live.status, 200, 'default config validates the game coupon');
   eq(live.body.valid, true, 'default config returns valid');
+  eq(live.body.discount.type, 'percentage', 'percentage game coupon keeps its type');
 
-  setConfig({ enabled: false, scope: 'all', productIds: [], categories: [] });
+  setConfig({ enabled: false });
   const paused = await validate({
     code: 'PLAYABCD2345', subtotal: 500, items: [{ productId: 1, category: 'Dresses' }],
   });
   eq(paused.body.valid, false, 'paused game rejects the code immediately');
   ok(typeof paused.body.error === 'string' && paused.body.error.length > 0, 'pause returns a generic error');
 
-  setConfig({ enabled: true, scope: 'products', productIds: [1], categories: [] });
-  eq((await validate({
-    code: 'PLAYABCD2345', subtotal: 500, items: [{ productId: 1, category: 'Shoes' }],
-  })).body.valid, true, 'targeted product validates even if client category differs');
-  const notTargeted = await validate({
-    code: 'PLAYABCD2345', subtotal: 500, items: [{ productId: 2, category: 'Dresses' }],
+  // Old stored targeting must no longer limit which products can redeem a game code.
+  const legacyScoped = {
+    id: 5000,
+    code: pool.GAME_CONFIG_CODE,
+    active: false,
+    description: pool.GAME_CONFIG_DESCRIPTION + '\n' + JSON.stringify({
+      enabled: true, scope: 'products', productIds: [999], categories: [],
+    }),
+  };
+  state.coupons.set(pool.GAME_CONFIG_CODE, legacyScoped);
+  const anyProduct = await validate({
+    code: 'PLAYABCD2345', subtotal: 500, items: [{ productId: 2, category: 'Shoes' }],
   });
-  eq(notTargeted.body.valid, false, 'unlisted product is rejected using the DB category');
-  ok(/not valid for the selected products/.test(notTargeted.body.error || ''), 'product-scope refusal explains the scope');
+  eq(anyProduct.body.valid, true, 'game code works on any product even with legacy targeting stored');
+  ok(!JSON.stringify(anyProduct.body).includes('productIds'), 'old targeting internals never leak in the response');
 
-  const mixed = await validate({
-    code: 'PLAYABCD2345', subtotal: 500,
-    items: [{ productId: 2, category: 'Dresses' }, { productId: 1, category: 'Shoes' }],
-  });
-  eq(mixed.body.valid, true, 'one targeted item keeps the game coupon valid');
-
-  setConfig({ enabled: true, scope: 'categories', categories: ['Dresses'], productIds: [] });
-  eq((await validate({
-    code: 'PLAYABCD2345', subtotal: 500, items: [{ productId: 1 }],
-  })).body.valid, true, 'targeted category validates');
-  eq((await validate({
-    code: 'PLAYABCD2345', subtotal: 500, items: [{ productId: 2 }],
-  })).body.valid, false, 'other category is rejected');
+  // Fixed-amount game codes validate with the same single-use rules.
+  state.coupons.set('PLAYFIXED234', gameCoupon({
+    code: 'PLAYFIXED234', type: 'fixed', value: 100, discountValue: 100, minOrderAmount: 500, maxDiscount: null,
+  }));
+  setConfig({ enabled: true });
+  const fixed = await validate({ code: 'PLAYFIXED234', subtotal: 700, items: [{ productId: 2 }] });
+  eq(fixed.body.valid, true, 'fixed-amount game code validates');
+  eq(fixed.body.discount.type, 'fixed', 'fixed type is passed through to the bag');
+  eq(fixed.body.discount.value, 100, 'fixed amount is passed through to the bag');
+  eq((await validate({ code: 'PLAYFIXED234', subtotal: 400, items: [{ productId: 2 }] })).body.valid, false,
+    'minimum order amount still applies to fixed game codes');
 
   // Normal coupons are never affected by game config.
   state.coupons.set('SAVE10', couponRow());
-  setConfig({ enabled: false, scope: 'products', productIds: [999], categories: [] });
+  setConfig({ enabled: false });
   const normal = await validate({
     code: 'SAVE10', subtotal: 500, items: [{ productId: 2, category: 'Shoes' }],
   });
   eq(normal.body.valid, true, 'pausing the game leaves normal coupons working');
 
-  // Missing items (legacy caller) defers scope until checkout.
-  setConfig({ enabled: true, scope: 'products', productIds: [1], categories: [] });
-  eq((await validate({ code: 'PLAYABCD2345', subtotal: 500 })).body.valid, true,
-    'validation without cart items defers scope to checkout');
-
-  // Any billable response marks the config row hidden from the public payload.
-  ok(!JSON.stringify(live.body).includes('productIds'), 'config internals never leak in the response');
-
-  // A config read failure fails closed (never silently reverts to live/all).
-  setConfig({ enabled: true, scope: 'categories', categories: ['Dresses'], productIds: [] });
+  // A config read failure fails closed (never silently reverts to live).
+  setConfig({ enabled: true });
   state.failConfig = true;
   const failed = await validate({
     code: 'PLAYABCD2345', subtotal: 500, items: [{ productId: 1, category: 'Dresses' }],
@@ -275,16 +272,6 @@ console.log('\n[2] /api/coupons/validate enforces pause and targeting');
   eq(failed.body.valid, false, 'config lookup error fails closed for game codes');
   ok(/Could not validate/.test(failed.body.error || ''), 'config lookup error asks the shopper to retry');
   state.failConfig = false;
-
-  // A catalogue lookup failure also fails closed for scoped codes.
-  state.failCoupons = false;
-  setConfig({ enabled: true, scope: 'categories', categories: ['Dresses'], productIds: [] });
-  const originalProducts = new Map(state.products);
-  state.products.clear();
-  eq((await validate({
-    code: 'PLAYABCD2345', subtotal: 500, items: [{ productId: 1, category: 'Dresses' }],
-  })).body.valid, false, 'missing catalogue product never trusts the client category');
-  state.products = originalProducts;
 }
 
 console.log(`\ngame-config: ${pass} passed, ${fail} failed`);

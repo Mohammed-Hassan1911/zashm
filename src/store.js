@@ -343,7 +343,7 @@ export const useStore = create((set, get) => ({
   // Admin-only pool for the Match & Unlock game: unique, single-use codes.
   gameCoupons: [],
   gameCouponsStats: { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0, lowStock: false, outOfStock: false, lowStockAt: 0, latestReady: 0 },
-  gameCouponsConfig: { enabled: true, scope: 'all', productIds: [], categories: [] },
+  gameCouponsConfig: { enabled: true },
   gameCouponsLoadStatus: 'idle',
   gameCouponsError: null,
   // Public offers are read-only for shoppers; the admin copy is loaded from
@@ -1317,7 +1317,7 @@ export const useStore = create((set, get) => ({
       set({
         gameCoupons: Array.isArray(payload.coupons) ? payload.coupons : [],
         gameCouponsStats: payload.stats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0, lowStock: false, outOfStock: false, lowStockAt: 0, latestReady: 0 },
-        gameCouponsConfig: payload.config || { enabled: true, scope: 'all', productIds: [], categories: [] },
+        gameCouponsConfig: payload.config || { enabled: true },
         gameCouponsLoadStatus: 'success',
         gameCouponsError: null,
       });
@@ -1348,6 +1348,12 @@ export const useStore = create((set, get) => ({
 
   saveGameCouponConfig: async (config) => {
     const payload = await api.post('/admin/game-coupons', { action: 'config', config });
+    await get().refreshGameCoupons();
+    return payload;
+  },
+
+  clearGameCoupons: async () => {
+    const payload = await api.post('/admin/game-coupons', { action: 'clear' });
     await get().refreshGameCoupons();
     return payload;
   },
