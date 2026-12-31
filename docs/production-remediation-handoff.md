@@ -2407,3 +2407,64 @@ Replace) to rotate the existing pool. Rollback:
 `npx wrangler rollback 0a582da5-fc92-4c26-a5cc-25da1e98c018 --config wrangler.production.toml`
 (code only; existing coupon rows keep their stored limits, and this new code
 already treats any used game row as spent).
+
+### 13.49 Simplified game discounts dashboard + fixed EGP rewards + old-code cleanup (2026-12-31, owner-approved)
+
+Owner request: keep only code generation (percentage or fixed EGP discount, max
+discount, min order price), a whole-game pause/run button, and the existing game
+codes list; remove the rest of the panel; delete all old game codes so fresh
+batches can be generated.
+
+- `src/pages/AdminApp.js` + `src/store.js`: rebuilt `GameDiscountsPanel` with
+  discount type (Percentage % / Fixed amount EGP), value, count (1–500),
+  optional min order and max discount, single Game live/paused toggle, low/out
+  of-stock alert, stats, filters, and codes table; removed targeting UI,
+  marketing playbook, batch mode selector and date pickers. Added “Delete all
+  old codes” confirmation wired to `POST /api/admin/game-coupons { action:'clear' }`
+  via `clearGameCoupons`.
+- `api/admin/_game-coupons.js`: `validateBatchInput` accepts `type:
+  'percentage' | 'fixed'` with `value` (legacy `percentage` alias retained),
+  fixed EGP capped at 10,000,000 with 2 decimals, generates `type/value/
+  discountValue`; config validation reduced to `{ enabled }`; new `clear`
+  action deletes unreferenced game pool rows, keeps rows tied to non-cancelled
+  orders and pauses them (coupon invariant preserved), requires
+  `discounts.write` and is rate-limited.
+- `api/_game-pool.js`: config is now `{ enabled }` only; legacy stored
+  `scope/productIds/categories` keys are ignored and dropped on save.
+- `api/_game.js`: reward/start responses carry `{ code, type, value,
+  percentage? }`; `status/start` always report `applicable:true, scope:'all'`;
+  pause still blocks start/reward.
+- `api/coupons/validate.js` + `api/orders.js`: game codes enforce whole-game
+  pause only; legacy product/category targeting is ignored, so a running game
+  works on any product; normal coupons unaffected.
+- `src/components/shop/MemoryDiscountGame.js`: gift reveals display `X% OFF`
+  or `X EGP OFF` and “Single use at checkout · valid on any product”.
+- Tests updated: `test-game-coupons` 357/0, `test-game-api` 127/0,
+  `test-game-config` 22/0, `test-memory-game` 37/0, `test-order-pricing` 140/0,
+  `test-coupons` 97/0, `test-final-hardening` 339/0; full
+  `ZSHM_REQUIRE_SQL_TESTS=1 npm test` passed with temporary PostgreSQL 17
+  cluster ran, 0 skipped, 0 failed. `npm run build`, production
+  `build-production` + prerender, `gate:production` (0 problems) and
+  `wrangler deploy --dry-run` clean.
+
+Production data cleanup (backup first at ignored
+`backups/game-cleanup-1798737510584.json`): 49 pool rows existed (48 unused
+legacy `available` rows + 1 used `assigned` row `PLAY6Y8M5LWW` referenced by
+pending order `ZSH-MY3L0WCW-1398EC57`). Deleted the 48 unreferenced old rows;
+kept `PLAY6Y8M5LWW` and paused it (`active=false`) because the coupon invariant
+forbids deleting a code referenced by a non-cancelled order. Config row
+`ZASHMGAMECONFIG` description rewritten to `ZASHM_GAME:config:v1
+{"enabled":false}` (game remains paused; owner can press “Run game” after
+generating fresh codes). No other coupons or orders touched.
+
+Released 2026-12-31: commit `be9e12e` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `dc398189-c738-4366-b4cf-435c971a54e7`. Live smoke 116/0/0
+(one earlier run had a transient 877ms median TTFB vs 800ms limit; rerun
+passed); `X-Robots-Tag: noindex, nofollow, noarchive` preserved; live
+`/api/game status` → `{"enabled":false,"applicable":true,"scope":"all","rewardAvailable":false}`;
+live `index-ClLkP7-L.js`, `index-CKFXFaTo.css`, `AdminApp-_nEu2EIf.js`,
+`AdminApp-SK1cpEQw.css`, `ProductPage-4_at5vAL.js`, `ProductPage-Ci69MWJF.css`
+sha256-identical to `build-production`. Rollback:
+`npx wrangler rollback 7ae947d0-f909-4f35-b323-e58e2a628fad --config wrangler.production.toml`
+(code only; deleted legacy coupon rows are not restored by a code rollback and
+can be re-imported from the backup file if needed).
