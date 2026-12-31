@@ -2342,3 +2342,34 @@ sha256-identical to `build-production`; live `/api/game` start → reward (10%
 `npx wrangler rollback 797e06ff-95e8-4dbf-8c24-5c93bdce53af --config wrangler.production.toml`
 (code only; the 48 upgraded coupon rows stay effectively unlimited unless
 separately reverted).
+
+### 13.47 Game discount pause + product/category targeting + marketing controls (2026-12-31, owner-approved)
+
+Owner request: pause the game discount at any time, limit it to selected
+products/categories, and add useful marketing controls. No schema migration was
+needed: settings live in one internal `coupons` row `ZASHMGAMECONFIG` whose
+description is `ZASHM_GAME:config:v1\n{...}`; the row is always `active=false`
+so it can never be redeemed, hidden from the admin discounts list, and defaults
+to live/all when absent.
+
+- `api/_game-pool.js`: shared config parse/serialize + `gameCouponAppliesToProduct` (`all` / `products` / `categories`).
+- `api/admin/_game-coupons.js`: `POST/PATCH { action:'config' }` (requires `discounts.write`, rate-limited) saves pause/resume and targeting; batch generation accepts optional `minOrderAmount` + `maxDiscount`; GET returns `config`; pool/config reads are separated so a full pool can never hide the settings row.
+- `api/_game.js`: `status` action; `start` returns `enabled/applicable` and issues no token for paused or non-targeted products; `reward` refuses claims while paused.
+- `api/coupons/validate.js`: game codes enforce pause + product/category scope against `products_public` (never trusts a client category when lookup misses); config/catalogue errors fail closed.
+- `api/orders.js`: checkout independently re-checks pause + scope on game codes before pricing; normal codes are unaffected.
+- `src/components/shop/MemoryDiscountGame.js` + `ProductPage.js`: storefront checks status with `productId/category` and hides the game when paused or not applicable.
+- `src/pages/AdminApp.js` + `src/store.js`: pause-now / resume, scope selector, product search/checkbox list, category chips, optional min order + max discount, per-code unlimited display, and a marketing playbook.
+- `scripts/test-game-config.mjs` (new) + `scripts/test-game-api.mjs` (103/0), `scripts/test-game-coupons.mjs` (300/0), `scripts/test-order-pricing.mjs` (136/0), `scripts/test-memory-game.mjs` (32/0).
+
+Gates: `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 16 SQL suites actually ran on
+temporary PostgreSQL 17 cluster, 0 skipped, 0 failed; `npm run build` passed;
+`gate:production` 0 problems; `wrangler deploy --dry-run` clean.
+
+Released 2026-12-31: commit `6b9532b` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `0a582da5-fc92-4c26-a5cc-25da1e98c018`. Live smoke 116/0;
+`X-Robots-Tag: noindex, nofollow, noarchive` preserved; live
+`/api/game status` → `{"enabled":true,"applicable":true,"rewardAvailable":true}`;
+live `index-U8U--MiY.js`, `AdminApp-CaoSOHP6.js` and `ProductPage-D0gNHzD6.js`
+sha256-identical to `build-production`. Rollback:
+`npx wrangler rollback 9f241fa3-7a8b-42f6-99a6-4d8f4d17e742 --config wrangler.production.toml`
+(config row is created only when the owner saves settings; no data migration).
