@@ -6,7 +6,6 @@ import { useStore } from '../store';
 import ProductCard from '../components/shop/ProductCard';
 import ProductReviews from '../components/shop/ProductReviews';
 import SizeFinder from '../components/shop/SizeFinder';
-import MemoryDiscountGame from '../components/shop/MemoryDiscountGame';
 import SafeImage from '../components/ui/SafeImage';
 import ProductImageLightbox from '../components/ui/ProductImageLightbox';
 import { ProductPageSkeleton } from '../components/ui/PageSkeletons';
@@ -671,8 +670,6 @@ export default function ProductPage() {
               stockFor={(size) => sellableStockFor(p, size, selColor)}
               onOpenSizeGuide={() => setSizeGuideOpen(true)}
             />
-
-            <MemoryDiscountGame productId={p.id} category={p.category} />
 
             {/* The reassurance reads before the action, so the buy row is the
                 last thing the eye lands on. */}

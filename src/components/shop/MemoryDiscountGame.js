@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, Gift, X } from 'lucide-react';
+import { Gamepad2, X } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { focusFirstElement, redirectOutsideFocus, trapTabKey } from '../../lib/focus-trap';
 import { GAME_ART, GameCardBack, GiftBoxArt } from './GameCardArt';
@@ -31,13 +32,13 @@ function makeDeck() {
 
 /**
  * "Play a game and get a discount" — a 12-card / 6-pair, 35-second memory game
- * drawer mounted directly under "Find my size" on product pages.
+ * opened from a floating icon opposite WhatsApp on every storefront page.
  *
  * The reward code is never in the browser bundle: opening the drawer asks
  * /api/game for a signed play token, and a win reveals a gift box that opens to
- * the server-issued coupon and its discount percentage.
+ * the single-use server-assigned coupon and its discount percentage.
  */
-export default function MemoryDiscountGame({ productId = null, category = '' }) {
+export default function MemoryDiscountGame() {
   const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [deck, setDeck] = useState(() => makeDeck());
@@ -56,6 +57,7 @@ export default function MemoryDiscountGame({ productId = null, category = '' }) 
   const [rewardLocked, setRewardLocked] = useState(false);
   const [gameEnabled, setGameEnabled] = useState(true);
   const [gameApplicable, setGameApplicable] = useState(true);
+  const [gameScope, setGameScope] = useState('all');
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState('');
   const [rewardCode, setRewardCode] = useState('');
@@ -185,13 +187,15 @@ export default function MemoryDiscountGame({ productId = null, category = '' }) 
       setRewardLocked(false);
     }
     try {
-      const data = await apiFetch('/game', { method: 'POST', body: { action: 'start', productId, category } });
+      const data = await apiFetch('/game', { method: 'POST', body: { action: 'start' } });
       if (sessionRef.current !== sessionId) return;
       const enabled = data && data.enabled === false ? false : true;
       const applicable = data && data.applicable === false ? false : true;
+      const rewardReady = data && data.rewardAvailable === false ? false : true;
       setGameEnabled(enabled);
       setGameApplicable(applicable);
-      if (!enabled || !applicable) {
+      if (typeof (data && data.scope) === 'string') setGameScope(data.scope);
+      if (!enabled || !applicable || !rewardReady) {
         stopTimer();
         stopCountdown();
         setCountdown(0);
@@ -199,6 +203,9 @@ export default function MemoryDiscountGame({ productId = null, category = '' }) 
         setPlayToken('');
         setRewardAvailable(false);
         setRewardLocked(false);
+        if (enabled && applicable && !rewardReady) {
+          setStartError('No rewards available right now. Please check back soon.');
+        }
         return;
       }
       const locked = Boolean(data && data.rewardLocked && data.activeReward && data.activeReward.code);
@@ -261,16 +268,24 @@ export default function MemoryDiscountGame({ productId = null, category = '' }) 
     let cancelled = false;
     (async () => {
       try {
-        const data = await apiFetch('/game', { method: 'POST', body: { action: 'status', productId, category } });
+        const data = await apiFetch('/game', { method: 'POST', body: { action: 'status' } });
         if (cancelled) return;
         setGameEnabled(data && data.enabled === false ? false : true);
         setGameApplicable(data && data.applicable === false ? false : true);
+        if (typeof (data && data.scope) === 'string') setGameScope(data.scope);
       } catch {
         if (!cancelled) { setGameEnabled(true); setGameApplicable(true); }
       }
     })();
     return () => { cancelled = true; };
-  }, [productId, category]);
+  }, []);
+
+  // Hide both floating actions while the game dialog owns the screen.
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return undefined;
+    document.body.classList.add('game-drawer-open');
+    return () => document.body.classList.remove('game-drawer-open');
+  }, [open]);
 
   const gameVisible = gameEnabled && gameApplicable;
 
@@ -301,7 +316,14 @@ export default function MemoryDiscountGame({ productId = null, category = '' }) 
       penaltyRef.current = null;
     }
     setOpen(false);
-    try { triggerRef.current?.focus?.({ preventScroll: true }); } catch { /* ignore */ }
+    const focusTrigger = () => {
+      try { triggerRef.current?.focus?.({ preventScroll: true }); } catch { /* ignore */ }
+    };
+    if (typeof window !== 'undefined' && window.requestAnimationFrame) {
+      window.requestAnimationFrame(focusTrigger);
+    } else {
+      focusTrigger();
+    }
   };
 
   // Lock the page behind the drawer and restore the exact scroll offset on
@@ -426,26 +448,21 @@ export default function MemoryDiscountGame({ productId = null, category = '' }) 
     ...position,
   });
 
-  if (!gameVisible) return null;
+  if (!gameVisible || typeof document === 'undefined') return null;
 
-  return (
-    <div className="size-finder" style={{ marginTop: -16, marginBottom: 28 }}>
+  return createPortal(
+    <>
       <button
         type="button"
         ref={triggerRef}
-        className="size-finder-trigger"
+        className="game-fab"
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label="Play a game and get a discount"
+        title="Play & win a discount"
         onClick={openDrawer}
       >
-        <span className="size-finder-trigger-icon" aria-hidden="true">
-          <Gift size={15} />
-        </span>
-        <span className="size-finder-trigger-text">
-          <span className="size-finder-trigger-title">Play a game and get a discount</span>
-          <span className="size-finder-trigger-meta">35s · 6 pairs · limited reward</span>
-        </span>
-        <ArrowRight size={16} aria-hidden="true" className="size-finder-trigger-arrow" />
+        <Gamepad2 size={22} aria-hidden="true" />
       </button>
 
       <AnimatePresence>
@@ -614,7 +631,9 @@ export default function MemoryDiscountGame({ productId = null, category = '' }) 
                                     {copied ? 'Copied' : 'Copy'}
                                   </button>
                                 </div>
-                                <p style={{ margin: '12px 0 0', fontSize: 10, color: 'var(--text3)' }}>Single use at checkout</p>
+                                <p style={{ margin: '12px 0 0', fontSize: 10, color: 'var(--text3)' }}>
+                                  {`Single use at checkout · ${gameScope === 'all' ? 'valid on any product' : 'valid on selected products'}`}
+                                </p>
                               </>
                             )}
                             {!claiming && !rewardCode && claimError && (
@@ -802,6 +821,7 @@ export default function MemoryDiscountGame({ productId = null, category = '' }) 
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </>,
+    document.body
   );
 }

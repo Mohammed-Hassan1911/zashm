@@ -2994,9 +2994,58 @@ select option { background: var(--bg3); }
   outline-offset: 2px;
 }
 
+/* The reward game floats on the opposite side of WhatsApp, matching its disc
+   and safe-area offsets. It opens the Match & Unlock drawer. */
+.game-fab {
+  position: fixed;
+  z-index: var(--floating-action-z);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  background: linear-gradient(165deg, rgba(36, 31, 23, 0.96) 0%, rgba(14, 13, 12, 0.98) 72%);
+  color: var(--gold-light);
+  border: 1px solid rgba(201, 168, 76, 0.4);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 242, 205, 0.12);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.game-fab:hover,
+.game-fab:focus-visible {
+  color: var(--gold-light);
+  border-color: rgba(240, 212, 146, 0.82);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 246, 214, 0.2);
+}
+
+.game-fab:focus-visible {
+  outline: 2px solid var(--gold-light);
+  outline-offset: 2px;
+}
+
 /* While the size finder is open it owns the screen, so the WhatsApp action is
    taken out of the way. It comes back the moment the finder closes. */
 body.size-finder-open .whatsapp-fab {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* A modal drawer also hides both floating actions until it closes. */
+body.size-finder-open .game-fab,
+body.game-drawer-open .whatsapp-fab,
+body.game-drawer-open .game-fab {
   visibility: hidden;
   pointer-events: none;
 }
@@ -3346,6 +3395,34 @@ body.size-finder-open .whatsapp-fab {
       inset 0 1px 0 rgba(255, 246, 214, 0.22);
   }
   .whatsapp-fab svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .game-fab {
+    left: auto;
+    right: calc(16px + env(safe-area-inset-right, 0px));
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    width: 54px;
+    height: 54px;
+    padding: 0;
+    border: 5px solid transparent;
+    border-color: transparent;
+    background-clip: padding-box;
+    box-shadow:
+      0 6px 18px rgba(0, 0, 0, 0.5),
+      inset 0 0 0 1px rgba(201, 168, 76, 0.4),
+      inset 0 1px 0 rgba(255, 242, 205, 0.14);
+  }
+  .game-fab:hover,
+  .game-fab:focus-visible {
+    border-color: transparent;
+    box-shadow:
+      0 8px 22px rgba(0, 0, 0, 0.52),
+      inset 0 0 0 1px rgba(240, 212, 146, 0.8),
+      inset 0 1px 0 rgba(255, 246, 214, 0.22);
+  }
+  .game-fab svg {
     width: 22px;
     height: 22px;
   }

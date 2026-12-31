@@ -105,9 +105,10 @@ console.log('\n[1] code generator and pool contract');
     { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: '0123456789ab' }, 'parses visitor-bound assigned tag');
   eq(pool.assignedDescription('bbbbbbbbbbbb', '0123456789ab'), 'ZASHM_GAME:assigned:bbbbbbbbbbbb:0123456789ab', 'builds visitor-bound assigned tag');
   eq(pool.parsePoolDescription('SAVE10'), null, 'ignores normal discount codes');
-  eq(handler._test.validateBatchInput({ percentage: 10 }).mode, 'add', 'batch mode defaults to Add');
-  eq(handler._test.validateBatchInput({ percentage: 10, mode: 'replace' }).mode, 'replace', 'Replace can be chosen explicitly');
-  eq(pool.GAME_CODE_USE_LIMIT, 1000000, 'each shared game code allows effectively unlimited redemptions');
+  eq(handler._test.validateBatchInput({ percentage: 10 }).mode, 'replace', 'batch mode defaults to Replace so new codes are distributed first');
+  eq(handler._test.validateBatchInput({ percentage: 10, mode: 'add' }).mode, 'add', 'Add can be chosen explicitly as a backup');
+  eq(pool.GAME_CODE_USE_LIMIT, 1, 'each game code is single-use');
+  eq(pool.LOW_STOCK_RATIO, 0.1, 'low-stock warning triggers at 10% of the latest batch remaining');
   eq(handler._test.MAX_PER_BATCH, 500, 'a batch can generate up to 500 codes');
   eq(handler._test.MAX_AVAILABLE_POOL, 1000, 'up to 1000 ready codes can be available at once');
   ok(handler._test.validateBatchInput({ percentage: 10, count: 500 }), '500-code batch is accepted');
@@ -137,6 +138,8 @@ console.log('\n[3] batch generation and validation');
   for (const input of bad) {
     eq((await call(input)).statusCode, 422, `rejects ${JSON.stringify(input)}`);
   }
+  const empty = await call({}, { method: 'GET' });
+  eq(empty.json.stats.outOfStock, true, 'an empty pool is reported as out of stock so the dashboard warns');
   const res = await call({ percentage: 12.5, count: 100, startDate: '2026-12-25', endDate: '2027-01-24' });
   eq(res.statusCode, 200, 'generates a 100-code batch');
   eq(res.json.createdCount, 100, 'createdCount is 100');
@@ -145,40 +148,47 @@ console.log('\n[3] batch generation and validation');
   const rows = db.tables.coupons;
   eq(rows.length, 100, '100 coupon rows were inserted');
   ok(rows.every((r) => r.type === 'percentage' && r.value === 12.5 && r.discountValue === 12.5), 'all codes share the owner percentage');
-  ok(rows.every((r) => r.usageLimit === 1000000 && r.usageCount === 0 && r.active === true),
-    'all codes are shared (effectively unlimited uses) and active');
+  ok(rows.every((r) => r.usageLimit === 1 && r.usageCount === 0 && r.active === true),
+    'all codes are single-use and active');
+  ok(res.json.stats.lowStock === false && res.json.stats.outOfStock === false && res.json.stats.lowStockAt === 10 && res.json.stats.latestReady === 100,
+    'fresh 100-code batch reports 100 ready, threshold 10 and no warning');
   ok(rows.every((r) => /^ZASHM_GAME:available:[a-f0-9]{12}$/.test(r.description)), 'all codes carry the available pool tag');
 }
 
-console.log('\n[4] adding by default, explicit replacing and the 1000-code cap');
+console.log('\n[4] new batch rotation by default, Add backup and the 1000-code cap');
 {
-  // Default Add keeps every old ready code active alongside the new batch.
-  const added = await call({ percentage: 15, count: 500 });
-  eq(added.statusCode, 200, 'default Add succeeds');
-  eq(added.json.deactivated, 0, 'default Add pauses no old codes');
-  eq(added.json.stats.available, 600, 'old 100 + new 500 are all ready');
-  eq(db.tables.coupons.filter((r) => r.active === false).length, 0, 'no old rows were deactivated or deleted');
+  // A newly generated batch starts distribution from its codes and pauses the
+  // old ready pool by default.
+  const rotated = await call({ percentage: 15, count: 500 });
+  eq(rotated.statusCode, 200, 'new batch succeeds with default rotation');
+  eq(rotated.json.deactivated, 100, 'default rotation pauses old ready codes');
+  eq(rotated.json.stats.available, 500, 'new batch is the only ready pool by default');
+  eq(db.tables.coupons.filter((r) => r.active === false).length, 100, 'old rows kept inactive for history (no destructive delete)');
 
-  const fill = await call({ percentage: 12, count: 400 });
-  eq(fill.statusCode, 200, 'pool can grow to 1000 ready codes');
+  const added = await call({ percentage: 12, count: 400, mode: 'add' });
+  eq(added.statusCode, 200, 'explicit Add succeeds');
+  eq(added.json.deactivated, 0, 'Add pauses no old codes');
+  eq(added.json.stats.available, 900, 'old 500 + new 400 are ready');
+
+  const fill = await call({ percentage: 12, count: 100, mode: 'add' });
+  eq(fill.statusCode, 200, 'Add can grow the pool to 1000 ready codes');
   eq(fill.json.stats.available, 1000, '1000 ready codes are available');
 
-  const tooMany = await call({ percentage: 15, count: 1 });
-  eq(tooMany.statusCode, 409, 'default Add cannot exceed the 1000-code available cap');
+  const tooMany = await call({ percentage: 15, count: 1, mode: 'add' });
+  eq(tooMany.statusCode, 409, 'Add cannot exceed the 1000-code available cap');
 
   const replace = await call({ percentage: 10, count: 500, mode: 'replace' });
   eq(replace.statusCode, 200, 'explicit Replace succeeds');
-  eq(replace.json.deactivated, 1000, 'old ready batches were paused');
+  eq(replace.json.deactivated, 1000, 'all old ready batches were paused');
   eq(replace.json.stats.available, 500, 'new batch is the only ready pool');
-  eq(db.tables.coupons.filter((r) => r.active === false).length, 1000, 'old rows kept inactive for history (no destructive delete)');
+  eq(db.tables.coupons.filter((r) => r.active === false).length, 1100, 'old rows kept inactive for history (no destructive delete)');
 }
 
-console.log('\n[5] pause, resume and safe deletion');
+console.log('\n[5] pause, resume, single-use stats and safe deletion');
 {
   const list = await call({}, { method: 'GET' });
   const ready = list.json.coupons.filter((r) => /^ZASHM_GAME:available:/.test(r.description) && r.active);
   eq(ready.length, 500, 'GET returns 500 ready codes after the last rotation');
-  eq(ready.length, 500, 'GET returns 500 active codes');
 
   const nonGame = { id: 999, code: 'SAVE10', description: 'Summer promo', active: true, usageCount: 0, usageLimit: 1 };
   db.tables.coupons.unshift(nonGame);
@@ -195,7 +205,12 @@ console.log('\n[5] pause, resume and safe deletion');
   eq((await call({ id: ready[1].id }, { method: 'DELETE' })).statusCode, 409, 'assigned code cannot be deleted');
 
   mutate(ready[2].id, { usageCount: 1 });
-  eq((await call({ id: ready[2].id }, { method: 'DELETE' })).statusCode, 409, 'code used at least once cannot be deleted');
+  eq((await call({ id: ready[2].id }, { method: 'DELETE' })).statusCode, 409, 'single-use code used at checkout cannot be deleted');
+
+  const statsUsed = (await call({}, { method: 'GET' })).json.stats;
+  eq(statsUsed.available, 498, 'single-use code leaves the ready pool once used');
+  eq(statsUsed.assigned, 1, 'code given to a winner is counted separately');
+  eq(statsUsed.redeemed, 1, 'single used code counts as used up');
 
   const inOrder = ready[3];
   db.tables.orders.push({ id: 'ZSH-TEST', discountCode: inOrder.code, status: 'Pending' });
@@ -203,16 +218,57 @@ console.log('\n[5] pause, resume and safe deletion');
 
   eq((await call({ id: target.id }, { method: 'DELETE' })).statusCode, 200, 'unused ready code can be deleted');
   const statsAfter = (await call({}, { method: 'GET' })).json.stats;
-  eq(statsAfter.available, 498, 'ready pool reflects the deleted code');
+  eq(statsAfter.available, 497, 'ready pool reflects the deleted code');
   eq(statsAfter.assigned, 1, 'legacy assigned code stays counted');
-
-  mutate(ready[2].id, { usageCount: 1000000 });
-  const statsExhausted = (await call({}, { method: 'GET' })).json.stats;
-  eq(statsExhausted.redeemed, 1, 'shared code leaves the ready pool only when its full usage limit is spent');
-  eq(statsExhausted.available, 497, 'other shared codes remain ready');
+  eq(statsAfter.redeemed, 1, 'used single-use code stays counted');
 }
 
-console.log('\n[6] admin dispatcher and frontend contracts');
+console.log('\n[6] low-stock warning at 10% remaining and newer batch priority');
+{
+  db.tables.coupons.length = 0;
+  db.tables.orders.length = 0;
+  const batch = await call({ percentage: 10, count: 100 });
+  eq(batch.statusCode, 200, 'fresh 100-code batch generated');
+  const batchRows = db.tables.coupons.filter((r) => /^ZASHM_GAME:available:/.test(r.description));
+  eq(batchRows.length, 100, '100 ready single-use rows exist');
+
+  // Simulate 90 redemptions: 10 ready remain, which is the 10% warning line.
+  for (const row of batchRows.slice(0, 89)) row.usageCount = 1;
+  let stats = (await call({}, { method: 'GET' })).json.stats;
+  eq(stats.available, 11, '11 codes remain ready after 89 uses');
+  eq(stats.latestReady, 11, 'latest batch reports 11 ready codes');
+  eq(stats.redeemed, 89, '89 codes counted as used');
+  eq(stats.lowStock, false, 'no warning while more than 10% remain');
+  eq(stats.outOfStock, false, 'pool is not out of stock');
+
+  batchRows[89].usageCount = 1;
+  stats = (await call({}, { method: 'GET' })).json.stats;
+  eq(stats.available, 10, '10 codes remain ready after 90 uses');
+  eq(stats.latestReady, 10, 'latest batch reports 10 ready codes');
+  eq(stats.lowStockAt, 10, 'warning threshold is 10 for a 100-code batch');
+  eq(stats.lowStock, true, 'low-stock warning fires at 10 remaining');
+  eq(stats.outOfStock, false, 'still not out of stock while 10 remain');
+
+  for (const row of batchRows.slice(90)) row.usageCount = 1;
+  stats = (await call({}, { method: 'GET' })).json.stats;
+  eq(stats.available, 0, 'no ready codes remain after all 100 uses');
+  eq(stats.outOfStock, true, 'out-of-stock alert fires when none remain');
+  eq(stats.lowStock, false, 'low-stock flag yields to the stronger out-of-stock alert');
+
+  // A fresh batch clears the warning; old redeemed rows stay active for history
+  // but must not skew the newest batch's 10% threshold.
+  const next = await call({ percentage: 10, count: 50 });
+  eq(next.statusCode, 200, 'replacement batch generated');
+  eq(next.json.deactivated, 100, 'replace retires every old available row, including used legacy shared rows');
+  eq(next.json.stats.available, 50, 'new batch starts with 50 ready codes');
+  eq(next.json.stats.latestReady, 50, 'latest batch reports 50 ready codes');
+  eq(next.json.stats.redeemed, 100, 'old redeemed history is preserved');
+  eq(next.json.stats.lowStockAt, 5, 'threshold is based on the newest batch only');
+  eq(next.json.stats.lowStock, false, 'warning clears after generating a new batch');
+  eq(next.json.stats.outOfStock, false, 'out-of-stock clears after generating a new batch');
+}
+
+console.log('\n[7] admin dispatcher and frontend contracts');
 {
   const dispatchReq = new EventEmitter();
   dispatchReq.method = 'OPTIONS';
@@ -227,9 +283,13 @@ console.log('\n[6] admin dispatcher and frontend contracts');
   ok(/id:'game', label:'Game Discounts'/.test(adminSrc), 'sidebar has a Game Discounts section');
   ok(/function GameDiscountsPanel/.test(adminSrc) && /adminPage === 'game'/.test(adminSrc), 'GameDiscountsPanel is rendered for the game page');
   ok(/generateGameCoupons|refreshGameCoupons/.test(adminSrc), 'panel calls the game coupon pool actions');
-  ok(/mode: 'add'/.test(adminSrc) && /Keep old codes active \(Add\)/.test(adminSrc), 'panel defaults to Add so old codes stay active');
+  ok(/mode: 'replace'/.test(adminSrc) && /Replace batch/.test(adminSrc), 'panel defaults to Replace so new codes are distributed first');
   ok(/count > 500/.test(adminSrc) && /max="500"/.test(adminSrc) && /count: '100'/.test(adminSrc), 'panel allows up to 500-code batches');
-  ok(/1,000,000 redemptions/.test(adminSrc), 'panel explains that each shared code is effectively unlimited');
+  ok(/single-use/i.test(adminSrc), 'panel explains that each code is single-use');
+  ok(/Low stock:/.test(adminSrc) && /No unused game codes are ready/.test(adminSrc) && /role="alert"/.test(adminSrc),
+    'panel shows an alert banner when codes are low or exhausted');
+  ok(!/1,000,000 redemptions/.test(adminSrc), 'panel no longer describes shared unlimited codes');
+  ok(/used >= 1 \|\|/.test(adminSrc), 'panel marks any used game row as used up even when a legacy row has a huge limit');
   const authSrc = read('src/lib/auth.js');
   ok(/game: 'discounts\.read'/.test(authSrc), 'game page uses the existing discounts.read permission');
   const storeSrc = read('src/store.js');
@@ -241,7 +301,7 @@ console.log('\n[6] admin dispatcher and frontend contracts');
   ok((vercel.rewrites || []).some((r) => r.source === '/api/admin/game-coupons'), 'Vercel rewrites /api/admin/game-coupons');
 }
 
-console.log('\n[7] game status and product targeting config');
+console.log('\n[8] game status and product targeting config');
 {
   eq(handler._test.validateConfigInput({}),
     { config: { enabled: true, scope: 'all', productIds: [], categories: [] } },
@@ -282,6 +342,7 @@ console.log('\n[7] game status and product targeting config');
   eq(reset.statusCode, 200, 'resume/all-products config saves');
   eq(reset.json.config, { enabled: true, scope: 'all', productIds: [], categories: [] }, 'config returns to all products');
 
+  db.tables.coupons.push({ id: 998, code: 'SAVE10', type: 'percentage', value: 10, discountValue: 10, active: true, startDate: '2020-01-01', endDate: '2099-12-31', usageLimit: 1, usageCount: 0, description: 'Summer promo' });
   const adminReq = new EventEmitter();
   adminReq.method = 'GET';
   adminReq.query = {};

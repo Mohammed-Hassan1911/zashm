@@ -3479,9 +3479,9 @@ function gameCouponState(c, today) {
   const note = /^ZASHM_GAME:(available|assigned):/.exec(String(c.description || ''));
   const used = Number(c.usageCount || 0);
   const limit = Number(c.usageLimit || 0);
-  if (limit > 0 && used >= limit) return { key: 'redeemed', label: 'Used up', color: '#27ae60' };
+  if (used >= 1 || (limit > 0 && used >= limit)) return { key: 'redeemed', label: 'Used up', color: '#27ae60' };
   if (!c.active || !(c.startDate <= today && c.endDate >= today)) return { key: 'inactive', label: 'Paused / expired', color: 'var(--text3)' };
-  if (note && note[1] === 'assigned') return { key: 'assigned', label: 'Legacy assigned', color: 'var(--gold)' };
+  if (note && note[1] === 'assigned') return { key: 'assigned', label: 'Given to player', color: 'var(--gold)' };
   if (note && note[1] === 'available') return { key: 'available', label: 'Ready', color: '#3498db' };
   return { key: 'other', label: '—', color: 'var(--text3)' };
 }
@@ -3498,7 +3498,7 @@ function GameDiscountsPanel({ canEdit }) {
     d.setUTCDate(d.getUTCDate() + 30);
     return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
   }, [today]);
-  const [form, setForm] = useState({ percentage: '10', count: '100', startDate: today, endDate: defaultEnd, mode: 'add', minOrderAmount: '', maxDiscount: '' });
+  const [form, setForm] = useState({ percentage: '10', count: '100', startDate: today, endDate: defaultEnd, mode: 'replace', minOrderAmount: '', maxDiscount: '' });
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [filter, setFilter] = useState('all');
@@ -3533,7 +3533,7 @@ function GameDiscountsPanel({ canEdit }) {
   });
 
   const rows = Array.isArray(gameCoupons) ? gameCoupons : [];
-  const stats = gameCouponsStats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 };
+  const stats = gameCouponsStats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0, lowStock: false, outOfStock: false, lowStockAt: 0, latestReady: 0 };
   const visible = rows.filter(c => filter === 'all' || gameCouponState(c, today).key === filter);
 
   const copy = async (text, key) => {
@@ -3642,10 +3642,31 @@ function GameDiscountsPanel({ canEdit }) {
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, margin: 0 }}>Game Discounts</h2>
         </div>
         <p style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.7, margin: '0 0 16px' }}>
-          Match &amp; Unlock winners receive one code from this shared pool, spread evenly across all ready codes (least-used first).
-          Each code stays valid for up to 1,000,000 redemptions — effectively unlimited — and can be paused or rotated at any time.
-          Set the percentage once — every code in the batch has the same value. New batches add to the pool by default; use Replace to pause older ready codes.
+          Match &amp; Unlock winners each receive one random, single-use code from the newest batch.
+          Every code works once at checkout and stays valid for the selected products/categories only.
+          Generating a new batch starts distribution from the new codes and pauses older ready codes by default;
+          use Add only when you want to keep older ready codes as a backup. You will see a warning here when only
+          10% or fewer codes remain in the latest batch so you can generate more before winners run out.
         </p>
+
+        {!loading && !failed && (stats.outOfStock || stats.lowStock) && (
+          <div role="alert" style={{ border: '1px solid rgba(243,156,18,0.45)', background: 'rgba(243,156,18,0.09)', borderRadius: 8, padding: '12px 14px', marginBottom: 16, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+            <AlertCircle size={16} style={{ color: '#f39c12', flexShrink: 0, marginTop: 2 }} />
+            <div style={{ fontSize: 12, lineHeight: 1.7, color: 'var(--text)' }}>
+              {stats.outOfStock ? (
+                <>
+                  <strong>No unused game codes are ready.</strong> Winners cannot receive a reward right now —
+                  generate a new batch{stats.inactive > 0 ? ' or resume paused codes' : ''} to keep the game running.
+                </>
+              ) : (
+                <>
+                  <strong>Low stock:</strong> only {stats.latestReady || stats.available} unused {(stats.latestReady || stats.available) === 1 ? 'code is' : 'codes are'} left
+                  in the latest batch (10% or fewer). Generate new codes now so the game does not run out.
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Master switch + product/category targeting: pause the game instantly
             or restrict rewards to selected products without touching coupons. */}
@@ -3654,7 +3675,7 @@ function GameDiscountsPanel({ canEdit }) {
             <div>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Game status &amp; targeting</div>
               <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>
-                Pause stops new rewards and game coupon checkouts immediately. Targeting controls where the game appears and where its codes can be used.
+                Pause hides the floating game and stops game coupon checkouts immediately. Targeting controls which products or categories can redeem a game code at checkout.
               </div>
             </div>
             {canEdit && (
@@ -3678,7 +3699,7 @@ function GameDiscountsPanel({ canEdit }) {
               {(cfgDraft && cfgDraft.enabled === false) ? 'Paused' : 'Live'}
             </span>
             <span style={{ color: 'var(--text3)' }}>·</span>
-            <label htmlFor="game-scope" style={{ color: 'var(--text3)' }}>Where it works:</label>
+            <label htmlFor="game-scope" style={{ color: 'var(--text3)' }}>Codes redeemable on:</label>
             <select id="game-scope" disabled={!canEdit || cfgSaving} value={(cfgDraft && cfgDraft.scope) || 'all'}
               onChange={e => patchConfig({ scope: e.target.value })}
               style={{ width: 'auto', minWidth: 190, padding: '6px 8px', fontSize: 11 }}>
@@ -3754,8 +3775,8 @@ function GameDiscountsPanel({ canEdit }) {
           <div>
             <label htmlFor="game-mode" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Batch mode</label>
             <select id="game-mode" value={form.mode} disabled={!canEdit || saving} onChange={e => update('mode', e.target.value)} style={{ width: '100%' }}>
-              <option value="add">Keep old codes active (Add)</option>
-              <option value="replace">Pause old ready codes (Replace)</option>
+              <option value="replace">Replace batch — distribute new codes first, pause old ready codes</option>
+              <option value="add">Add — new codes first, keep old ready codes as backup</option>
             </select>
           </div>
           <div>
@@ -3783,8 +3804,8 @@ function GameDiscountsPanel({ canEdit }) {
             <li>Use <strong>Selected products</strong> or <strong>Selected categories</strong> to push slow-moving stock or high-margin pieces without discounting the whole catalogue.</li>
             <li>Set a short date window (24–72 hours) for urgency, then use <strong>Replace</strong> to rotate to a fresh percentage or new target group.</li>
             <li>Add a <strong>Min order</strong> (e.g. 1,500 EGP) to lift basket size, or a <strong>Max discount</strong> cap to protect margin on high-ticket items.</li>
-            <li>Promote the game on product pages and WhatsApp as “Play &amp; Unlock” — the reward code is only revealed to winners, so it never leaks into public posts.</li>
-            <li>Watch <strong>Given to players</strong> and <strong>Used up</strong>: if many winners hold unused codes, pause or rotate to control discount liability.</li>
+            <li>Promote the floating game icon on every storefront page and WhatsApp as “Play &amp; Unlock” — the reward code is only revealed to winners, so it never leaks into public posts.</li>
+            <li>Watch <strong>Given to players</strong> and <strong>Used up</strong>, and act on the low-stock warning before ready codes reach zero. Each code is single-use.</li>
           </ul>
         </div>
 
@@ -3882,7 +3903,7 @@ function GameDiscountsPanel({ canEdit }) {
                       <td style={{ padding: '9px 6px', color: 'var(--gold-light)' }}>
                         {c.value}%
                         <div style={{ fontSize: 10, color: 'var(--text3)' }}>
-                          {c.usageCount || 0} uses{Number(c.usageLimit) >= 1000000 ? ' · unlimited' : ` / ${c.usageLimit || 1}`}
+                          {c.usageCount || 0} / {c.usageLimit || 1} used{Number(c.usageLimit) >= 1000000 ? ' · legacy' : ' · single use'}
                         </div>
                       </td>
                       <td style={{ padding: '9px 6px', color: st.color, whiteSpace: 'nowrap' }}>{st.label}</td>

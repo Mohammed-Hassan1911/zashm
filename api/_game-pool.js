@@ -10,21 +10,20 @@
  *   ZASHM_GAME:assigned:<batchId>   — atomically claimed by one winning player
  *
  * Every coupon is percentage-based with the owner's chosen value and a code of
- * the form PLAYXXXXXXXX. Codes are shared: each winner receives one from the
- * ready pool (preferring the least-used codes so the batch spreads evenly), and
- * each code stays valid for up to GAME_CODE_USE_LIMIT redemptions — effectively
- * unlimited without changing the SQL checkout functions. Checkout
- * (`api/orders.js` + `supabase/atomic_place_order.sql`) remains the final
- * authority and increments usageCount atomically.
+ * the form PLAYXXXXXXXX. Each code is single-use: a winner atomically claims an
+ * available row (description moves from `available` to `assigned:<batch>:<vh>`),
+ * and checkout consumes it once. Checkout (`api/orders.js` +
+ * `supabase/atomic_place_order.sql`) remains the final authority and increments
+ * usageCount atomically.
  *
  * Legacy `ZASHM_GAME:assigned:<batch>[:<visitorHash>]` tags from earlier
- * single-use batches are still parsed for existing rows.
+ * single-use batches are still parsed for existing rows, and old shared rows
+ * are safely converted to single-use when a winner claims them.
  */
 
-// The SQL checkout functions treat usageLimit=0 as "no uses remaining", so an
-// effectively unlimited shared code uses the largest value accepted by the
-// admin coupon validator (1,000,000) instead of a NULL/0 semantics change.
-const GAME_CODE_USE_LIMIT = 1000000;
+const GAME_CODE_USE_LIMIT = 1;
+// Warn the admin once only 10% (or less) of a batch's codes remain unclaimed.
+const LOW_STOCK_RATIO = 0.1;
 const POOL_AVAILABLE = 'ZASHM_GAME:available:';
 const POOL_ASSIGNED = 'ZASHM_GAME:assigned:';
 const POOL_QUERY = 'ZASHM_GAME:%';
@@ -143,18 +142,61 @@ function randomGameCode(crypto) {
 }
 
 function poolStats(rows, today) {
-  const stats = { total: rows.length, available: 0, assigned: 0, redeemed: 0, inactive: 0 };
+  const stats = {
+    total: rows.length, available: 0, assigned: 0, redeemed: 0, inactive: 0,
+    lowStock: false, outOfStock: false, lowStockAt: 0, latestReady: 0,
+  };
+  const batches = new Map();
+  const batchEntry = (batch, id) => {
+    let entry = batches.get(batch);
+    if (!entry) {
+      entry = { ready: 0, assigned: 0, redeemed: 0, maxId: -Infinity };
+      batches.set(batch, entry);
+    }
+    const n = Number(id);
+    if (Number.isFinite(n) && n > entry.maxId) entry.maxId = n;
+    return entry;
+  };
+
   for (const row of rows) {
     const parsed = parsePoolDescription(row.description);
     if (!parsed) continue;
     const used = Number(row.usageCount || 0);
-    const limit = Number(row.usageLimit || 0);
-    // Shared codes stay in the available pool until their usage limit is spent.
-    if (limit > 0 && used >= limit) stats.redeemed += 1;
-    else if (!row.active || !(row.startDate <= today && row.endDate >= today)) stats.inactive += 1;
-    else if (parsed.state === 'available') stats.available += 1;
-    else stats.assigned += 1;
+    // Single-use codes count as used as soon as checkout consumes one. Legacy
+    // shared codes with any use are also treated as spent so they are never
+    // offered to a new winner.
+    if (used > 0) {
+      stats.redeemed += 1;
+      if (row.active === true) batchEntry(parsed.batch, row.id).redeemed += 1;
+    } else if (!row.active || !(row.startDate <= today && row.endDate >= today)) {
+      stats.inactive += 1;
+    } else if (parsed.state === 'available') {
+      stats.available += 1;
+      batchEntry(parsed.batch, row.id).ready += 1;
+    } else {
+      stats.assigned += 1;
+      batchEntry(parsed.batch, row.id).assigned += 1;
+    }
   }
+
+  // Warn once the newest distribution batch has only 10% (or fewer) of its
+  // codes left unclaimed. Older batches' spent codes never skew this warning.
+  const activeBatches = [...batches.entries()]
+    .map(([batch, entry]) => ({
+      batch,
+      ...entry,
+      inPlay: entry.ready + entry.assigned + entry.redeemed,
+    }))
+    .filter((entry) => entry.inPlay > 0)
+    .sort((a, b) => (a.maxId - b.maxId) || a.batch.localeCompare(b.batch));
+  const readyBatches = activeBatches.filter((entry) => entry.ready > 0);
+  const focus = readyBatches.length ? readyBatches[readyBatches.length - 1] : null;
+  if (focus) {
+    stats.latestReady = focus.ready;
+    stats.lowStockAt = Math.ceil(focus.inPlay * LOW_STOCK_RATIO);
+    stats.lowStock = focus.ready <= stats.lowStockAt;
+  }
+  stats.outOfStock = stats.available === 0;
   return stats;
 }
 
@@ -164,6 +206,7 @@ function assignedDescription(batch, visitorHash) {
 
 module.exports = {
   GAME_CODE_USE_LIMIT,
+  LOW_STOCK_RATIO,
   POOL_AVAILABLE,
   POOL_ASSIGNED,
   POOL_QUERY,

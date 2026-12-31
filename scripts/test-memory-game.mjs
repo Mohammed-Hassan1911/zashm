@@ -7,10 +7,13 @@
  *   node scripts/test-memory-game.mjs
  */
 import { readFileSync } from 'node:fs';
+import { readCss } from './lib/css-source.mjs';
 
 const game = readFileSync(new URL('../src/components/shop/MemoryDiscountGame.js', import.meta.url), 'utf8');
 const product = readFileSync(new URL('../src/pages/ProductPage.js', import.meta.url), 'utf8');
 const home = readFileSync(new URL('../src/pages/HomePage.js', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../src/App.js', import.meta.url), 'utf8');
+const css = readCss();
 
 let pass = 0;
 let fail = 0;
@@ -73,10 +76,16 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/triggerRef\.current\?\.focus/.test(game), 'focus returns to the trigger on close');
   ok(/body\.style\.position = 'fixed'/.test(game) && /window\.scrollTo\(0, scrollY\)/.test(game), 'background scroll is locked and restored');
   ok(/size-finder-overlay/.test(game) && /size-finder-dialog/.test(game), 'reuses the luxury size-finder drawer styling');
-  ok(/<MemoryDiscountGame productId=\{p\.id\} category=\{p\.category\} \/>/.test(product)
-    && product.indexOf('<SizeFinder') < product.indexOf('<MemoryDiscountGame'),
-    'mounted directly under Find my size with product targeting props');
-  ok(!/MemoryDiscountGame/.test(home), 'removed from the home page');
+  ok(!/MemoryDiscountGame/.test(product), 'game is not mounted in the product page section');
+  ok(!/MemoryDiscountGame/.test(home), 'game is not part of the home page content');
+  ok(/\{currentPage !== 'checkout' && !cartOpen && <MemoryDiscountGame \/>\}/.test(app),
+    'floating game is mounted globally from the storefront shell (hidden in checkout and with the bag open)');
+  ok(/createPortal\(/.test(game) && /document\.body/.test(game) && /className="game-fab"/.test(game),
+    'floating game renders a portalled FAB on the opposite side of WhatsApp');
+  ok(/\.whatsapp-fab\s*\{[^}]*left:\s*calc\(24px/.test(css) && /\.game-fab\s*\{[^}]*right:\s*calc\(24px/.test(css),
+    'game FAB sits on the opposite side from the left-aligned WhatsApp FAB');
+  ok(/body\.game-drawer-open \.whatsapp-fab/.test(css) && /body\.game-drawer-open \.game-fab/.test(css),
+    'both floating actions hide while the game drawer is open');
 }
 
 console.log('\n[3] storefront isolation');

@@ -1650,6 +1650,10 @@ function couponIsRedeemable(row, today, { allowExhausted = false } = {}) {
     const used = Number(row.usageCount || 0);
     const limit = Number(row.usageLimit || 0);
     if (!Number.isFinite(used) || !Number.isFinite(limit) || !(used < limit)) return false;
+    // Game rewards are single-use regardless of a legacy row's stored limit.
+    if (typeof row.description === 'string' && row.description.startsWith('ZASHM_GAME:') && used >= 1) {
+      return false;
+    }
   }
   return couponDiscountValue(row) !== null;
 }

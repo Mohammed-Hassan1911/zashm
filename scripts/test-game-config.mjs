@@ -116,7 +116,7 @@ const couponRow = (over = {}) => ({
 
 const gameCoupon = (over = {}) => couponRow({
   code: 'PLAYABCD2345',
-  usageLimit: 1000000,
+  usageLimit: 1,
   description: 'ZASHM_GAME:available:aaaaaaaaaaaa',
   ...over,
 });

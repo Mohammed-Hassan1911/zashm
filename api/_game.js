@@ -2,18 +2,18 @@
 
 /**
  * POST /api/game — server-authoritative reward issuance for the Match & Unlock
- * drawer game on product pages.
+ * floating reward game.
  *
  * The discount codes are NEVER embedded in the browser bundle. The owner
- * generates a shared pool of unique percentage coupons in the admin
+ * generates a pool of unique single-use percentage coupons in the admin
  * "Game Discounts" section. After a signed play token passes the win checks,
- * this route picks one code from that pool (preferring the least-used codes so
- * winners spread across the batch) and reveals only that code. Every code can
- * be redeemed by up to its usageLimit customers; api/orders.js and
- * atomic_place_order() remain the final authority at checkout.
+ * this route atomically assigns one available code from the newest batch to
+ * that visitor and reveals only that code. Each code is valid for one redemption;
+ * api/orders.js and atomic_place_order() remain the final authority at checkout.
  *
  * Actions:
- *   { action: 'start' }         -> { token, rewardAvailable }
+ *   { action: 'status' }        -> { enabled, applicable, scope, rewardAvailable }
+ *   { action: 'start' }         -> { token, rewardAvailable, ... }
  *   { action: 'reward', token } -> { code, percentage }
  */
 
@@ -40,12 +40,14 @@ const {
   POOL_AVAILABLE,
   POOL_ASSIGNED,
   GAME_COUPON_COLUMNS,
+  GAME_CODE_USE_LIMIT,
   GAME_CONFIG_CODE,
   DEFAULT_GAME_CONFIG,
   parsePoolDescription,
   parseGameConfigRow,
   isGameConfigRow,
   gameCouponAppliesToProduct,
+  assignedDescription,
 } = require('./_game-pool');
 
 const VISITOR_COOKIE = 'zashm_game_vid';
@@ -230,11 +232,13 @@ function readyPoolQuery() {
     .from('coupons')
     .select(GAME_COUPON_COLUMNS)
     // Ready-only filter before limiting: assigned rows must never hide the
-    // available codes below them. Ordered by usageCount so the first rows are
-    // the least-used codes in the batch.
+    // available codes below them. Newest rows first so a freshly generated
+    // batch is handed out before leftover codes from an older one.
     .like('description', `${POOL_AVAILABLE}%`)
     .eq('active', true)
-    .order('usageCount', { ascending: true })
+    // Unused only: partially used legacy shared codes must never be claimed.
+    .eq('usageCount', 0)
+    .order('id', { ascending: false })
     .limit(1000);
 }
 
@@ -252,20 +256,42 @@ async function poolHasReward() {
   }
 }
 
-// Pick a shared code from the ready pool, spreading winners across the batch by
-// choosing randomly among the least-used redeemable codes. No row is rewritten:
-// checkout's atomic_place_order() enforces the per-code usageLimit and
-// increments usageCount inside the order transaction.
-async function pickFromPool() {
-  const today = cairoDateString();
-  const { data, error } = await readyPoolQuery();
-  if (error) throw error;
-  const ready = (Array.isArray(data) ? data : []).filter((row) => isAvailablePoolRow(row, today));
-  if (!ready.length) return null;
-  const minUsed = Number(ready[0].usageCount || 0);
-  const tier = ready.filter((row) => Number(row.usageCount || 0) === minUsed);
-  const chosen = tier[Math.floor(Math.random() * tier.length)];
-  return { code: chosen.code, percentage: rewardPercentage(chosen) };
+// Atomically assign one single-use code from the newest ready batch to this
+// visitor. The update is a compare-and-swap on the exact row state, so two
+// concurrent winners can never receive the same code. Assigned rows keep
+// usageLimit=1; checkout's atomic_place_order() consumes that one use.
+async function pickFromPool(visitorId) {
+  const vh = visitorHash(visitorId);
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const today = cairoDateString();
+    const { data, error } = await readyPoolQuery();
+    if (error) throw error;
+    const ready = (Array.isArray(data) ? data : []).filter((row) => isAvailablePoolRow(row, today));
+    if (!ready.length) return null;
+    const newest = parsePoolDescription(ready[0].description);
+    const batch = newest && newest.batch;
+    const batchRows = batch
+      ? ready.filter((row) => {
+        const parsed = parsePoolDescription(row.description);
+        return parsed && parsed.batch === batch;
+      })
+      : ready;
+    const chosen = batchRows[Math.floor(Math.random() * batchRows.length)];
+    const parsed = parsePoolDescription(chosen.description);
+    if (!parsed || parsed.state !== 'available') continue;
+    const { data: updated, error: updErr } = await supabaseAdmin()
+      .from('coupons')
+      .update({ description: assignedDescription(parsed.batch, vh), usageLimit: GAME_CODE_USE_LIMIT })
+      .eq('id', chosen.id)
+      .eq('description', chosen.description)
+      .eq('active', true)
+      .eq('usageCount', 0)
+      .select(GAME_COUPON_COLUMNS)
+      .maybeSingle();
+    if (updErr) throw updErr;
+    if (updated) return { code: updated.code, percentage: rewardPercentage(updated) };
+  }
+  return null;
 }
 
 async function loadGameConfig() {
@@ -294,6 +320,15 @@ function productFromBody(body) {
   };
 }
 
+// The floating game has no product context, so scope only limits which cart
+// items can redeem the code (enforced by validate/orders). Callers that still
+// send a product context get the stricter product-level check.
+function gameApplicable(config, product) {
+  const hasContext = product.productId !== null || Boolean(product.category);
+  if (!hasContext) return true;
+  return gameCouponAppliesToProduct(config, { id: product.productId, category: product.category });
+}
+
 async function startGame(req, res, body) {
   const cookies = parseCookies(req);
   let visitorId = decodeVisitor(cookies[VISITOR_COOKIE]);
@@ -303,12 +338,12 @@ async function startGame(req, res, body) {
   }
   const config = await loadGameConfig();
   const product = productFromBody(body);
-  const applicable = gameCouponAppliesToProduct(config, { id: product.productId, category: product.category });
+  const applicable = gameApplicable(config, product);
   if (config.enabled === false) {
-    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: false, applicable });
+    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: false, applicable, scope: config.scope });
   }
   if (!applicable) {
-    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: true, applicable: false });
+    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: true, applicable: false, scope: config.scope });
   }
   const activeReward = await findActiveReward(visitorId, cookies);
   if (activeReward) {
@@ -318,6 +353,7 @@ async function startGame(req, res, body) {
       rewardLocked: true,
       enabled: true,
       applicable: true,
+      scope: config.scope,
       activeReward: { code: activeReward.code, percentage: activeReward.percentage },
       message: 'You already unlocked a discount. Use it in your order before playing again.',
     });
@@ -328,6 +364,7 @@ async function startGame(req, res, body) {
     rewardLocked: false,
     enabled: true,
     applicable: true,
+    scope: config.scope,
   });
 }
 
@@ -397,7 +434,7 @@ async function claimReward(req, res, body) {
 
   let reward;
   try {
-    reward = await pickFromPool();
+    reward = await pickFromPool(visitorId);
   } catch (err) {
     console.error('Game reward claim failed:', (err && err.code) || 'unknown');
     return json(res, 500, { error: 'Could not claim the reward right now. Please try again.' });
@@ -435,8 +472,13 @@ async function handler(req, res) {
   if (body.action === 'status') {
     const config = await loadGameConfig();
     const product = productFromBody(body);
-    const applicable = gameCouponAppliesToProduct(config, { id: product.productId, category: product.category });
-    return json(res, 200, { enabled: config.enabled !== false, applicable, rewardAvailable: config.enabled !== false && applicable ? await poolHasReward() : false });
+    const applicable = gameApplicable(config, product);
+    return json(res, 200, {
+      enabled: config.enabled !== false,
+      applicable,
+      scope: config.scope,
+      rewardAvailable: config.enabled !== false && applicable ? await poolHasReward() : false,
+    });
   }
   if (body.action === 'start') return startGame(req, res, body);
   if (body.action === 'reward') {

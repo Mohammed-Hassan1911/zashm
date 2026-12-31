@@ -35,9 +35,11 @@ const counters = new Map();
 let limiterDegraded = false;
 const libPath = require.resolve('../api/_lib.js');
 
+let nextRowId = 1000;
 function gameRow(code, overrides = {}) {
+  nextRowId += 1;
   return {
-    id: 1000 + db.tables.coupons.length + 1,
+    id: nextRowId,
     code,
     type: 'percentage',
     value: 10,
@@ -46,7 +48,7 @@ function gameRow(code, overrides = {}) {
     description: 'ZASHM_GAME:available:aaaaaaaaaaaa',
     startDate: '2020-01-01',
     endDate: '2099-12-31',
-    usageLimit: 1000000,
+    usageLimit: 1,
     usageCount: 0,
     minOrderAmount: 0,
     maxDiscount: null,
@@ -233,6 +235,11 @@ console.log('\n[2] start action and pool availability');
   db.tables.coupons[0].endDate = '2099-12-31';
   db.tables.coupons[0].active = false;
   eq((await call({ action: 'start' })).json.rewardAvailable, false, 'paused pool -> rewardAvailable false');
+  db.tables.coupons[0].active = true;
+  db.tables.coupons[0].usageCount = 1;
+  db.tables.coupons[0].usageLimit = 1000000;
+  eq((await call({ action: 'start' })).json.rewardAvailable, false,
+    'partially used legacy shared code is never offered to a new winner');
   seedPool(2);
 }
 
@@ -259,7 +266,7 @@ console.log('\n[3] reward guards and invalid-request IP budget');
   seedPool(4);
 }
 
-console.log('\n[4] shared reward issuance and one-active-reward-per-visitor lock');
+console.log('\n[4] single-use reward issuance and one-active-reward-per-visitor lock');
 {
   counters.clear();
   seedPool(10);
@@ -273,9 +280,10 @@ console.log('\n[4] shared reward issuance and one-active-reward-per-visitor lock
   eq(first.json.percentage, 10, 'returns the coupon discount percentage for the gift reveal');
   ok(/^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(first.json.code), 'code matches the game coupon format');
   const claimedRow = db.tables.coupons.find((r) => r.code === first.json.code);
-  ok(/^ZASHM_GAME:available:[a-f0-9]{12}$/.test(claimedRow.description), 'shared code stays in the available pool');
-  eq(claimedRow.usageLimit, 1000000, 'shared code allows effectively unlimited redemptions');
-  eq(claimedRow.usageCount, 0, 'issuing a reward does not consume a use');
+  const vh = require('node:crypto').createHash('sha256').update(`game-visitor:${visitorId}`).digest('hex').slice(0, 12);
+  eq(claimedRow.description, `ZASHM_GAME:assigned:aaaaaaaaaaaa:${vh}`, 'winning code is atomically assigned to this visitor');
+  eq(claimedRow.usageLimit, 1, 'assigned code is single-use');
+  eq(claimedRow.usageCount, 0, 'issuing a reward does not consume the checkout use');
 
   const rewardCookie = extractCookie(first, T.REWARD_COOKIE);
   ok(/^zashm_game_code=c1\./.test(rewardCookie), 'reward claim sets a signed reward cookie');
@@ -300,17 +308,17 @@ console.log('\n[4] shared reward issuance and one-active-reward-per-visitor lock
   eq(startLocked.json.activeReward.code, first.json.code, 'start returns the existing active reward code');
   ok(!startLocked.json.token, 'no play token is issued while reward is locked');
 
-  // Once the code reaches its usage limit, the visitor may play and win again.
-  claimedRow.usageCount = claimedRow.usageLimit;
+  // Once checkout consumes the single use, the visitor may play and win again.
+  claimedRow.usageCount = 1;
   const startAfterUse = await call({ action: 'start' }, { cookie });
-  eq(startAfterUse.json.rewardLocked, false, 'after the code is used up, visitor is no longer locked');
+  eq(startAfterUse.json.rewardLocked, false, 'after the single use is consumed, visitor is no longer locked');
   ok(typeof startAfterUse.json.token === 'string' && startAfterUse.json.token.startsWith('p1.'), 'after use, a new play token is issued');
   const third = await call({ action: 'reward', token: agedPlayToken(visitorId, 6000) }, { cookie });
   eq(third.statusCode, 200, 'after use, visitor can win a new reward');
-  ok(third.json.code !== first.json.code, 'new reward after use is a different code');
+  ok(third.json.code !== first.json.code, 'new reward after use is a different single-use code');
 }
 
-console.log('\n[5] concurrent winners share the pool and spread across least-used codes');
+console.log('\n[5] concurrent winners receive distinct codes from the newest batch');
 {
   counters.clear();
   seedPool(10);
@@ -321,44 +329,46 @@ console.log('\n[5] concurrent winners share the pool and spread across least-use
     return call({ action: 'reward', token }, { cookie, headers: { 'x-fake-ip': `198.51.100.${i + 1}` } });
   }));
   ok(results.every((r) => r.statusCode === 200), '10 concurrent winners all succeeded');
-  ok(results.every((r) => db.tables.coupons.some((c) => c.code === r.json.code)), 'all issued codes come from the shared pool');
-  eq(db.tables.coupons.filter((r) => /^ZASHM_GAME:assigned:/.test(r.description)).length, 0, 'no coupon row is rewritten on claim');
-  ok(db.tables.coupons.every((r) => r.usageCount === 0), 'claim never increments usageCount (checkout does that atomically)');
+  const issued = results.map((r) => r.json.code);
+  eq(new Set(issued).size, 10, 'all 10 winners received distinct codes');
+  ok(issued.every((code) => db.tables.coupons.some((c) => c.code === code)), 'all issued codes come from the pool');
+  eq(db.tables.coupons.filter((r) => /^ZASHM_GAME:assigned:/.test(r.description)).length, 10, 'every claimed row was atomically assigned');
+  eq(db.tables.coupons.filter((r) => /^ZASHM_GAME:available:/.test(r.description)).length, 0, 'no code stays available after assignment');
+  ok(db.tables.coupons.every((r) => r.usageLimit === 1 && r.usageCount === 0),
+    'every row is single-use and claim never increments usageCount (checkout consumes it)');
 
-  // A single shared code can be handed to multiple distinct shoppers.
-  seedPool(1);
-  const sharedCode = db.tables.coupons[0].code;
-  const a = await call({ action: 'reward', token: agedPlayToken('1'.repeat(32), 6000) },
-    { cookie: `zashm_game_vid=${T.encodeVisitor('1'.repeat(32))}`, headers: { 'x-fake-ip': '198.51.100.21' } });
-  const b = await call({ action: 'reward', token: agedPlayToken('2'.repeat(32), 6000) },
-    { cookie: `zashm_game_vid=${T.encodeVisitor('2'.repeat(32))}`, headers: { 'x-fake-ip': '198.51.100.22' } });
-  eq(a.json.code, sharedCode, 'first shopper receives the shared code');
-  eq(b.json.code, sharedCode, 'second shopper can receive the same shared code');
+  const extraVisitor = '0'.repeat(31) + '1';
+  const extra = await call({ action: 'reward', token: agedPlayToken(extraVisitor, 6000) },
+    { cookie: `zashm_game_vid=${T.encodeVisitor(extraVisitor)}`, headers: { 'x-fake-ip': '198.51.100.99' } });
+  eq(extra.statusCode, 409, 'an extra winner cannot reuse an already-assigned single-use code');
 
-  // Distribution prefers the least-used codes and skips exhausted ones.
-  seedPool(5);
-  db.tables.coupons[0].usageCount = 1000000;
-  for (let i = 1; i < 4; i += 1) db.tables.coupons[i].usageCount = 12;
-  const leastUsed = db.tables.coupons[4].code;
-  const picks = new Set();
-  for (let i = 0; i < 12; i += 1) {
-    const vid = (i + 40).toString(16).padStart(2, '0').repeat(16);
-    const res = await call({ action: 'reward', token: agedPlayToken(vid, 6000) },
-      { cookie: `zashm_game_vid=${T.encodeVisitor(vid)}`, headers: { 'x-fake-ip': `198.51.100.${40 + i}` } });
-    picks.add(res.json.code);
-  }
-  eq([...picks], [leastUsed], 'winners are routed to the least-used code first');
-  db.tables.coupons[4].usageCount = 1000000;
-  const afterExhaust = new Set();
-  for (let i = 0; i < 12; i += 1) {
-    const vid = (i + 60).toString(16).padStart(2, '0').repeat(16);
-    const res = await call({ action: 'reward', token: agedPlayToken(vid, 6000) },
-      { cookie: `zashm_game_vid=${T.encodeVisitor(vid)}`, headers: { 'x-fake-ip': `198.51.100.${60 + i}` } });
-    afterExhaust.add(res.json.code);
-  }
-  ok([...afterExhaust].every((code) => code !== leastUsed && code !== db.tables.coupons[0].code),
-    'exhausted codes are never issued again');
-  ok(afterExhaust.size > 1, 'once the least-used tier is spent, winners spread across the next tier');
+  // Newest batch is distributed first; older ready codes are only used after
+  // the new batch is exhausted.
+  db.tables.coupons = [
+    gameRow('PLAYOLDER234', { id: 100, description: 'ZASHM_GAME:available:aaaaaaaaaaaa' }),
+    gameRow('PLAYNEWAA234', { id: 201, description: 'ZASHM_GAME:available:bbbbbbbbbbbb' }),
+    gameRow('PLAYNEWBB234', { id: 202, description: 'ZASHM_GAME:available:bbbbbbbbbbbb' }),
+  ];
+  const claimFor = async (n, ip) => {
+    const vid = String(n).padStart(2, '0').repeat(16);
+    return call({ action: 'reward', token: agedPlayToken(vid, 6000) },
+      { cookie: `zashm_game_vid=${T.encodeVisitor(vid)}`, headers: { 'x-fake-ip': ip } });
+  };
+  const firstNew = await claimFor(31, '198.51.100.31');
+  const secondNew = await claimFor(32, '198.51.100.32');
+  eq([firstNew.json.code, secondNew.json.code].sort(), ['PLAYNEWAA234', 'PLAYNEWBB234'], 'both codes from the newest batch are distributed first');
+  const older = await claimFor(33, '198.51.100.33');
+  eq(older.statusCode, 200, 'older ready batch is used once the new batch is spent');
+  eq(older.json.code, 'PLAYOLDER234', 'older fallback code is assigned last');
+
+  // A partially used legacy shared code is never offered as a new single-use reward.
+  db.tables.coupons = [
+    gameRow('PLAYLEGACY23', { id: 300, description: 'ZASHM_GAME:available:cccccccccccc', usageLimit: 1000000, usageCount: 1 }),
+    gameRow('PLAYREADY234', { id: 301, description: 'ZASHM_GAME:available:cccccccccccc', usageLimit: 1, usageCount: 0 }),
+  ];
+  const fresh = await claimFor(34, '198.51.100.34');
+  eq(fresh.statusCode, 200, 'fresh single-use code is issued');
+  eq(fresh.json.code, 'PLAYREADY234', 'partially used legacy shared code is skipped');
 }
 
 console.log('\n[6] degraded shared limiter fails closed for reward issuance');
@@ -390,16 +400,22 @@ console.log('\n[7] client, routing and bundle contracts');
     'uses the shared modal focus trap');
   ok(/Retry reward/.test(gameSrc), 'claim error offers a retry');
   const productSrc = readFileSync(join(ROOT, 'src/pages/ProductPage.js'), 'utf8');
-  ok(/<MemoryDiscountGame productId=\{p\.id\} category=\{p\.category\} \/>/.test(productSrc) && productSrc.indexOf('<SizeFinder') < productSrc.indexOf('<MemoryDiscountGame'),
-    'drawer is mounted right under SizeFinder with product targeting');
+  ok(!/MemoryDiscountGame/.test(productSrc), 'game is no longer mounted in the product page layout');
   const homeSrc = readFileSync(join(ROOT, 'src/pages/HomePage.js'), 'utf8');
-  ok(!/MemoryDiscountGame/.test(homeSrc), 'game removed from the home page');
+  ok(!/MemoryDiscountGame/.test(homeSrc), 'game removed from the home page content');
+  const appSrc = readFileSync(join(ROOT, 'src/App.js'), 'utf8');
+  ok(/currentPage !== 'checkout' && !cartOpen && <MemoryDiscountGame \/>/.test(appSrc),
+    'floating game is mounted globally from the storefront shell');
+  ok(!/productId|category/.test(gameSrc), 'floating game does not send product context');
   const runtimeSrc = readFileSync(join(ROOT, 'src/lib/worker-runtime.mjs'), 'utf8');
   ok(/\['\/api\/game'/.test(runtimeSrc), 'Worker routes /api/game');
   ok(!/GAME_REWARD_CODE/.test(runtimeSrc), 'no static reward code env in the Worker');
   const apiSrc = readFileSync(join(ROOT, 'api/_game.js'), 'utf8');
   ok(/rateLimitSharedStrict/.test(apiSrc) && /enforceMutationOrigin/.test(apiSrc), 'reward issuance fails closed and enforces Origin');
-  ok(/pickFromPool/.test(apiSrc) && /\.order\('usageCount', \{ ascending: true \}\)/.test(apiSrc), 'claim spreads winners across the least-used shared codes');
+  ok(/pickFromPool/.test(apiSrc) && /\.order\('id', \{ ascending: false \}\)/.test(apiSrc) && /assignedDescription/.test(apiSrc),
+    'claim assigns a random single-use code from the newest batch atomically');
+  ok(/\.eq\('usageCount', 0\)/.test(apiSrc) && /\.eq\('description', chosen\.description\)/.test(apiSrc),
+    'compare-and-swap update prevents double assignment under concurrency');
   ok(/encodeRewardCode/.test(apiSrc) && /decodeRewardCode/.test(apiSrc), 'active reward is tracked with a signed visitor-bound cookie');
   const poolSrc = readFileSync(join(ROOT, 'api/_game-pool.js'), 'utf8');
   ok(/ZASHM_GAME:available:/.test(poolSrc) && /ZASHM_GAME:assigned:/.test(poolSrc), 'pool contract is shared between game and admin');
@@ -485,6 +501,9 @@ console.log('\n[9] admin global pause and product targeting');
   eq(statusLive.json.rewardAvailable, true, 'default config reports a reward');
 
   setCfg({ enabled: false, scope: 'all' });
+  const pausedGlobal = await call({ action: 'status' });
+  eq(pausedGlobal.json.enabled, false, 'global status reports the game paused');
+  eq(pausedGlobal.json.rewardAvailable, false, 'paused global game offers no reward');
   const pausedStatus = await call({ action: 'status', productId: 7, category: 'Dresses' });
   eq(pausedStatus.json.enabled, false, 'status reports the game paused');
   eq(pausedStatus.json.rewardAvailable, false, 'paused game offers no reward');
@@ -495,6 +514,13 @@ console.log('\n[9] admin global pause and product targeting');
   eq(pausedReward.statusCode, 409, 'paused game refuses reward claims');
 
   setCfg({ enabled: true, scope: 'products', productIds: [7] });
+  const globalStatus = await call({ action: 'status' });
+  eq(globalStatus.json.applicable, true, 'floating game without product context stays playable under product scope');
+  eq(globalStatus.json.rewardAvailable, true, 'global status reports rewards available');
+  eq(globalStatus.json.scope, 'products', 'status still returns the configured redemption scope');
+  const globalStart = await call({ action: 'start' });
+  eq(globalStart.json.applicable, true, 'global start works without product context');
+  ok(typeof globalStart.json.token === 'string' && globalStart.json.token.length > 0, 'global start issues a play token');
   const otherStart = await call({ action: 'start', productId: 8, category: 'Dresses' });
   eq(otherStart.json.applicable, false, 'product outside targeting is not applicable');
   eq(otherStart.json.token, '', 'non-targeted product gets no play token');
@@ -511,8 +537,9 @@ console.log('\n[9] admin global pause and product targeting');
     'targeted category is applicable');
 
   const gameSrc = readFileSync(join(ROOT, 'src/components/shop/MemoryDiscountGame.js'), 'utf8');
-  ok(/action: 'status'/.test(gameSrc) && /gameVisible/.test(gameSrc), 'storefront checks status and hides when paused or out of scope');
-  ok(/productId, category/.test(gameSrc), 'storefront sends its product context to /api/game');
+  ok(/action: 'status'/.test(gameSrc) && /gameVisible/.test(gameSrc), 'storefront checks status and hides when paused');
+  ok(/action: 'start' \}/.test(gameSrc), 'floating game starts without product context');
+  ok(!/productId|category/.test(gameSrc), 'floating game does not send product context to /api/game');
   setCfg({ enabled: true, scope: 'all' });
 }
 

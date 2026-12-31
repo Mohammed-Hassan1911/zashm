@@ -3,8 +3,10 @@
 const {
   isGameConfigRow,
   parseGameConfigRow,
+  parsePoolDescription,
   gameCouponAppliesToProduct,
   GAME_CONFIG_CODE,
+  GAME_CODE_USE_LIMIT,
 } = require('./_game-pool');
 const {
   json,
@@ -531,7 +533,7 @@ async function placeOrder(req, res) {
       const today = cairoDateString();
       const { data: c, error: couponErr } = await sb
         .from('coupons')
-        .select('code, type, value, discountValue, minOrderAmount, maxDiscount, active, startDate, endDate, usageLimit, usageCount, description')
+        .select('id, code, type, value, discountValue, minOrderAmount, maxDiscount, active, startDate, endDate, usageLimit, usageCount, description')
         .eq('code', couponCode)
         .abortSignal(orderDbSignal())
         .maybeSingle();
@@ -546,6 +548,28 @@ async function placeOrder(req, res) {
       if (!couponIsRedeemable(c, today)) {
         const msg = 'This discount code is no longer available. Please remove it and try again.';
         return json(res, 422, { success: false, error: msg, errors: [msg] });
+      }
+      // Legacy shared game codes may still carry a huge usageLimit. Normalize
+      // the row to one use before the atomic order RPC locks it, so two
+      // simultaneous checkouts can never redeem the same game code twice.
+      if (parsePoolDescription(c.description) && Number(c.usageLimit) !== GAME_CODE_USE_LIMIT) {
+        const { data: normalized, error: normErr } = await sb
+          .from('coupons')
+          .update({ usageLimit: GAME_CODE_USE_LIMIT })
+          .eq('id', c.id)
+          .eq('usageCount', 0)
+          .abortSignal(orderDbSignal())
+          .select('code');
+        if (normErr) {
+          console.error('Order game coupon normalize failed:', normErr.code || 'unknown');
+          await acceptPending('coupon_lookup');
+          return;
+        }
+        if (!Array.isArray(normalized) || normalized.length === 0) {
+          const msg = 'This discount code is no longer available. Please remove it and try again.';
+          return json(res, 422, { success: false, error: msg, errors: [msg] });
+        }
+        c.usageLimit = GAME_CODE_USE_LIMIT;
       }
       // Game discount scope is enforced server-side: the owner can pause the
       // whole game or limit it to selected products/categories at any time.

@@ -23,6 +23,7 @@ import ErrorBoundary from './components/ui/ErrorBoundary';
 import { ShopPageSkeleton, ProductPageSkeleton } from './components/ui/PageSkeletons';
 import { OrderNotification, Toaster, toast } from './components/ui/BackToTop';
 import WhatsAppButton from './components/ui/WhatsAppButton';
+import MemoryDiscountGame from './components/shop/MemoryDiscountGame';
 import { setPageMeta, setSiteJsonLd, clearProductJsonLd } from './lib/seo';
 import { getFocusableElements, focusFirstElement, trapTabKey, redirectOutsideFocus } from './lib/focus-trap';
 import { trackPageView } from './lib/ga';
@@ -100,8 +101,9 @@ function AppInner() {
   const markPageReady = useCallback(() => setFirstPageReady(true), []);
 
   // The owner removed the scroll-to-top action: it kept covering content and
-  // was not useful enough to justify the obstruction. WhatsApp stays as the
-  // single floating support action (see src/index.css).
+  // was not useful enough to justify the obstruction. WhatsApp stays on the
+  // left on the home page; the reward game floats on the opposite side so a
+  // discount is always one tap away without sitting in the product layout.
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -307,6 +309,9 @@ function AppInner() {
               storefront routes stay quiet; the contact links in the footer and
               on the product page remain the way to reach the store. */}
           {currentPage === 'home' && !cartOpen && <WhatsAppButton />}
+          {/* Floating reward game on the opposite side of WhatsApp: one small
+              icon, portal to body, hidden while a drawer/modal owns the screen. */}
+          {currentPage !== 'checkout' && !cartOpen && <MemoryDiscountGame />}
 
           <InfoModal type={activeModal} onClose={() => setActiveModal(null)} />
         </>

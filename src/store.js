@@ -342,7 +342,7 @@ export const useStore = create((set, get) => ({
   discountsError: null,
   // Admin-only pool for the Match & Unlock game: unique, single-use codes.
   gameCoupons: [],
-  gameCouponsStats: { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 },
+  gameCouponsStats: { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0, lowStock: false, outOfStock: false, lowStockAt: 0, latestReady: 0 },
   gameCouponsConfig: { enabled: true, scope: 'all', productIds: [], categories: [] },
   gameCouponsLoadStatus: 'idle',
   gameCouponsError: null,
@@ -1316,7 +1316,7 @@ export const useStore = create((set, get) => ({
       const payload = await api.get('/admin/game-coupons');
       set({
         gameCoupons: Array.isArray(payload.coupons) ? payload.coupons : [],
-        gameCouponsStats: payload.stats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 },
+        gameCouponsStats: payload.stats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0, lowStock: false, outOfStock: false, lowStockAt: 0, latestReady: 0 },
         gameCouponsConfig: payload.config || { enabled: true, scope: 'all', productIds: [], categories: [] },
         gameCouponsLoadStatus: 'success',
         gameCouponsError: null,

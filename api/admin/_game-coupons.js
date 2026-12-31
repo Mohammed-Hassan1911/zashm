@@ -5,8 +5,9 @@
  * /api/admin/coupons serverless function via __zshm_route=game.
  *
  *   GET    /api/admin/game-coupons             -> { coupons, stats }
- *   POST   /api/admin/game-coupons             -> generate a batch (max 500)
+ *   POST   /api/admin/game-coupons             -> generate a batch (max 500 single-use codes)
  *   PATCH  /api/admin/game-coupons             -> { id, active } pause/resume
+ *   PATCH  /api/admin/game-coupons             -> { action:'config', config } pause/scope
  *   DELETE /api/admin/game-coupons             -> { id } delete an unused code
  *
  * All mutations require discounts.write; reads require discounts.read.
@@ -164,8 +165,6 @@ function validateBatchInput(body) {
   const startDate = body.startDate || today;
   const endDate = body.endDate || datePlusDays(startDate, 30);
   if (!DATE_RE.test(startDate) || !DATE_RE.test(endDate) || endDate < startDate) return null;
-  // Default to Add so previously generated ready codes stay active and are
-  // handed out alongside the new batch; Replace is an explicit rotation choice.
   let minOrderAmount = 0;
   if (body.minOrderAmount !== undefined && body.minOrderAmount !== null && body.minOrderAmount !== '') {
     const n = Number(body.minOrderAmount);
@@ -178,7 +177,10 @@ function validateBatchInput(body) {
     if (!Number.isFinite(n) || n < 0 || n > 10000000) return null;
     if (n > 0) maxDiscount = n;
   }
-  const mode = body.mode === 'replace' ? 'replace' : 'add';
+  // Generating a new batch starts distribution from it: old ready codes are
+  // paused by default. An explicit `mode: 'add'` keeps the old ready codes as a
+  // backup, but rewards still prefer the newest batch first.
+  const mode = body.mode === 'add' ? 'add' : 'replace';
   return { percentage, count, startDate, endDate, mode, minOrderAmount, maxDiscount };
 }
 
@@ -296,6 +298,9 @@ async function generateBatch(req, res, body) {
       const newBatch = parsePoolDescription(created[0] && created[0].description);
       const oldAvailable = rows.filter((r) => {
         const parsed = parsePoolDescription(r.description);
+        // Pause every old available-tagged row, including legacy shared rows
+        // that were already used. This retires old unlimited codes as soon as
+        // the owner rotates to a fresh single-use batch.
         return parsed && parsed.state === 'available' &&
           (!newBatch || parsed.batch !== newBatch.batch);
       });

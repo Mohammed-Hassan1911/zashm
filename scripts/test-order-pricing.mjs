@@ -126,10 +126,12 @@ function makeDb() {
     from(table) {
       const q = {
         _ids: null,
-        _filter: null,
+        _filters: [],
+        _update: null,
         select() { return q; },
+        update(patch) { q._update = patch; return q; },
         in(col, vals) { q._ids = (vals || []).map(Number); return q; },
-        eq(col, val) { q._filter = { col, val }; return q; },
+        eq(col, val) { q._filters.push({ col, val }); return q; },
         order() { return q; },
         limit() { return q; },
         abortSignal() { return q; },
@@ -142,9 +144,7 @@ function makeDb() {
           if (table === 'products') rows = [...state.products.values()];
           if (table === 'coupons') rows = [...state.coupons.values()];
           if (table === 'orders') rows = [...state.ordersById.values()];
-          const row = rows.find((r) =>
-            q._filter ? String(r[q._filter.col]) === String(q._filter.val) : false
-          );
+          const row = rows.find((r) => q._filters.every((f) => String(r[f.col]) === String(f.val)));
           return { data: row ? JSON.parse(JSON.stringify(row)) : null, error: null };
         },
         then(resolve, reject) {
@@ -163,7 +163,10 @@ function makeDb() {
                 return { data: null, error: { message: 'database unavailable', code: 'XX000' } };
               }
               const rows = [...state.coupons.values()]
-                .filter((r) => !q._filter || String(r[q._filter.col]) === String(q._filter.val));
+                .filter((r) => q._filters.every((f) => String(r[f.col]) === String(f.val)));
+              if (q._update) {
+                for (const row of rows) Object.assign(row, q._update);
+              }
               return { data: JSON.parse(JSON.stringify(rows)), error: null };
             }
             return { data: [], error: null };
@@ -821,7 +824,7 @@ console.log('\n[16] game coupon pause and product scope are enforced at checkout
     active: true,
     startDate: '2020-01-01',
     endDate: '2099-12-31',
-    usageLimit: 1000000,
+    usageLimit: 1,
     usageCount: 0,
     description: 'ZASHM_GAME:assigned:aaaaaaaaaaaa:0123456789ab',
   };
@@ -841,7 +844,9 @@ console.log('\n[16] game coupon pause and product scope are enforced at checkout
     description: 'ZASHM_GAME:config:v1\n' + JSON.stringify(cfg),
   });
   const run = async (cfg, coupon = gameCoupon) => {
-    seed({ coupon });
+    // Each scenario needs a fresh single-use row because checkout increments
+    // usageCount on the stored coupon object.
+    seed({ coupon: { ...coupon, usageCount: 0 } });
     if (cfg) state.coupons.set('ZASHMGAMECONFIG', configRow(cfg));
     return place({ coupon: coupon.code });
   };
@@ -862,9 +867,26 @@ console.log('\n[16] game coupon pause and product scope are enforced at checkout
   eq((await run({ enabled: false, scope: 'all', productIds: [], categories: [] }, normal)).status, 200,
     'pausing the game does not affect normal discount codes');
 
+  // Legacy shared game codes may carry a huge stored usageLimit. Checkout
+  // normalizes a first use to one redemption before the atomic RPC.
+  const legacyUnused = { ...gameCoupon, code: 'PLAYLEGACY23', usageLimit: 1000000, usageCount: 0,
+    description: 'ZASHM_GAME:available:bbbbbbbbbbbb' };
+  seed({ coupon: legacyUnused });
+  let legacyOrder = await place({ coupon: 'PLAYLEGACY23' });
+  eq(legacyOrder.status, 200, 'unused legacy shared game code still works once');
+  eq(state.coupons.get('PLAYLEGACY23').usageLimit, 1, 'legacy game code is normalized to single-use before ordering');
+
+  seed({ coupon: { ...legacyUnused, usageCount: 1 } });
+  const rpcBefore = orderRpcCalls();
+  legacyOrder = await place({ coupon: 'PLAYLEGACY23' });
+  eq(legacyOrder.status, 422, 'already-used legacy unlimited game code is rejected');
+  eq(orderRpcCalls(), rpcBefore, 'rejected legacy game code never reaches the order RPC');
+
   const ordersSrc = readFileSync(new URL('../api/orders.js', import.meta.url), 'utf8');
   ok(/gameCouponAppliesToProduct/.test(ordersSrc) && /GAME_CONFIG_CODE/.test(ordersSrc),
     'orders.js enforces the shared game config helper');
+  ok(/parsePoolDescription\(c\.description\)/.test(ordersSrc) && /GAME_CODE_USE_LIMIT/.test(ordersSrc),
+    'orders.js normalizes legacy game rows to the single-use limit');
   captureNotifications();
   try {
     const r = await run({ enabled: false, scope: 'all', productIds: [], categories: [] });
