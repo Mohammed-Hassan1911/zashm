@@ -335,6 +335,7 @@ console.log('\n[7] admin dispatcher and frontend contracts');
     'product/category targeting controls were removed');
   ok(!/Batch mode/.test(adminSrc) && !/Replace batch/.test(adminSrc), 'batch mode selector was removed');
   ok(!/Game discount start date/.test(adminSrc) && !/Game discount end date/.test(adminSrc), 'date pickers were removed from the game panel');
+  ok(/isFixed && value > 10000000/.test(adminSrc), 'panel caps fixed discounts server-side before submit');
   ok(/single-use/i.test(adminSrc), 'panel explains that each code is single-use');
   ok(/Low stock:/.test(adminSrc) && /No unused game codes are ready/.test(adminSrc) && /role="alert"/.test(adminSrc),
     'panel shows an alert banner when codes are low or exhausted');

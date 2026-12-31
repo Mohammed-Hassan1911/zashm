@@ -3530,7 +3530,7 @@ function GameDiscountsPanel({ canEdit }) {
       toast.error(isFixed ? 'Enter a fixed discount amount in EGP.' : 'Enter a discount percentage between 0.01 and 100.'); return;
     }
     if (!isFixed && value > 100) { toast.error('Enter a discount percentage between 0.01 and 100.'); return; }
-    if (!isFixed && value > 10000000) { toast.error('Enter a valid fixed discount amount.'); return; }
+    if (isFixed && value > 10000000) { toast.error('Enter a valid fixed discount amount.'); return; }
     if (!Number.isInteger(count) || count < 1 || count > 500) { toast.error('Generate between 1 and 500 codes per batch.'); return; }
     const minOrderAmount = form.minOrderAmount === '' ? 0 : Number(form.minOrderAmount);
     if (!Number.isFinite(minOrderAmount) || minOrderAmount < 0 || minOrderAmount > 10000000) {
