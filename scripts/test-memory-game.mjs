@@ -77,6 +77,12 @@ console.log('\n[2] drawer placement and accessibility');
   ok(!/setGameScope|gameScope/.test(game), 'status handling does not reference removed targeting/referral state');
   ok(/action: 'start'/.test(game) && /rewardLocked/.test(game) && /activeReward/.test(game),
     'storefront shows the server-held reward again on return until used or expired');
+  {
+    const lockedIdx = game.indexOf('const locked = Boolean(data && data.rewardLocked');
+    const noRewardsIdx = game.indexOf("if (!rewardReady)");
+    ok(lockedIdx > 0 && noRewardsIdx > lockedIdx,
+      'a held reward is shown before the no-rewards early return (reopening the game keeps the offer)');
+  }
   ok(/Retry reward/.test(game), 'claim failure offers a retry');
   ok(/triggerRef\.current\?\.focus/.test(game), 'focus returns to the trigger on close');
   ok(/body\.style\.position = 'fixed'/.test(game) && /window\.scrollTo\(0, scrollY\)/.test(game), 'background scroll is locked and restored');

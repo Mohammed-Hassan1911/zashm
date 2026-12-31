@@ -313,8 +313,18 @@ console.log('\n[4] single-use reward issuance and one-active-reward-per-visitor 
   const startLocked = await call({ action: 'start' }, { cookie: `${cookie}; ${rewardCookie}` });
   eq(startLocked.statusCode, 200, 'start still responds 200 while reward is locked');
   eq(startLocked.json.rewardLocked, true, 'start reports rewardLocked when an unused won code exists');
+  eq(startLocked.json.rewardAvailable, true, 'locked start still reports the held reward as available');
   eq(startLocked.json.activeReward.code, first.json.code, 'start returns the existing active reward code');
   ok(!startLocked.json.token, 'no play token is issued while reward is locked');
+
+  // A held reward must be shown even when the shared ready pool is empty.
+  const originalRows = db.tables.coupons;
+  db.tables.coupons = originalRows.filter((r) => r.code === first.json.code);
+  const lockedEmptyPool = await call({ action: 'start' }, { cookie: `${cookie}; ${rewardCookie}` });
+  eq(lockedEmptyPool.json.rewardLocked, true, 'held reward stays locked when no ready codes remain');
+  eq(lockedEmptyPool.json.rewardAvailable, true, 'held reward is reported available even with an empty ready pool');
+  eq(lockedEmptyPool.json.activeReward.code, first.json.code, 'held code is returned when the ready pool is empty');
+  db.tables.coupons = originalRows;
 
   // Once checkout consumes the single use, the visitor may play and win again.
   claimedRow.usageCount = 1;

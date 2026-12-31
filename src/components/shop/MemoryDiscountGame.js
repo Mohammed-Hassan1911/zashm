@@ -201,7 +201,7 @@ export default function MemoryDiscountGame() {
       const rewardReady = data && data.rewardAvailable === false ? false : true;
       setGameEnabled(enabled);
       setGameApplicable(applicable);
-      if (!enabled || !applicable || !rewardReady) {
+      if (!enabled || !applicable) {
         stopTimer();
         stopCountdown();
         setCountdown(0);
@@ -209,11 +209,10 @@ export default function MemoryDiscountGame() {
         setPlayToken('');
         setRewardAvailable(false);
         setRewardLocked(false);
-        if (enabled && applicable && !rewardReady) {
-          setStartError('No rewards available right now. Please check back soon.');
-        }
         return;
       }
+      // A visitor with an unused held reward must see that reward again even
+      // when the ready pool is empty: check the lock before "no rewards".
       const locked = Boolean(data && data.rewardLocked && data.activeReward && data.activeReward.code);
       if (locked) {
         // One active reward per visitor: show the existing code instead of
@@ -230,6 +229,17 @@ export default function MemoryDiscountGame() {
         setRewardType(reward.type);
         setRewardValue(reward.value);
         setGiftOpened(true);
+        return;
+      }
+      if (!rewardReady) {
+        stopTimer();
+        stopCountdown();
+        setCountdown(0);
+        setStatus('idle');
+        setPlayToken('');
+        setRewardAvailable(false);
+        setRewardLocked(false);
+        setStartError('No rewards available right now. Please check back soon.');
         return;
       }
       setPlayToken(String(data && data.token ? data.token : ''));

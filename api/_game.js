@@ -354,7 +354,9 @@ async function startGame(req, res) {
   if (activeReward) {
     return json(res, 200, {
       token: '',
-      rewardAvailable: false,
+      // The visitor has a claimable reward (their held code), even if the
+      // shared ready pool is empty; rewardLocked tells the client to show it.
+      rewardAvailable: true,
       rewardLocked: true,
       enabled: true,
       applicable: true,
