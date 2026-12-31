@@ -2586,3 +2586,45 @@ sha256-identical to `build-production`; live `/api/game status` →
 live smoke 116/0/0. Rollback:
 `npx wrangler rollback 8e9984b2-ee9b-4f9c-9151-1a476e8d8893 --config wrangler.production.toml`
 (code/CSS only; coupon rows untouched).
+
+### 13.53 Show held game reward immediately on reopen (2026-12-31)
+
+Bug report: after winning an offer, closing and reopening the game showed the
+held offer, but only after a short network delay (idle board + "Preparing…"
+first).
+
+Cause: `openDrawer()` reset the board and cleared the displayed reward, then
+waited for `/api/game start` before painting the locked reward. Opening the
+drawer also happened before any prefetch on page load.
+
+- `src/components/shop/MemoryDiscountGame.js`: remembers the last server-issued
+  held reward in memory (`heldRewardRef`, never persisted) when claimed, when
+  `start` returns `rewardLocked`/`activeReward`, or when the mount `status`
+  request prefetches it. On reopen, a cached held reward is painted immediately
+  (`showHeldReward`) before `beginSession({ prefetch })` revalidates with the
+  server silently (`setStarting(!hadPrefill)`); the server remains
+  authoritative and any used/expired/reassigned reward clears the cache and
+  falls back to a fresh game state. A failed revalidation keeps the cached
+  offer visible; checkout still validates the code server-side.
+- `api/_game.js`: `status` now prefetches `rewardLocked`/`activeReward` for an
+  existing signed visitor (never creates a visitor, returns neither when
+  paused, and only exposes the requester's own reward). This makes the offer
+  appear instantly even after a page reload/navigation and avoids a pool query
+  when the visitor already has a held reward.
+- Tests: `test-game-api` 166/0 (status prefetch for the owner, no reward for
+  another visitor/anonymous, pause hides it); `test-memory-game` 47/0 (cache is
+  memory-only, paint precedes background refresh, no loading flash). Full
+  `ZSHM_REQUIRE_SQL_TESTS=1 npm test` passed with temporary PostgreSQL 17
+  cluster (0 skipped, 0 failed); `npm run build`, `build-production` +
+  prerender, `gate:production` (0 problems) and `wrangler deploy --dry-run`
+  clean.
+
+Released 2026-12-31: commit `b7d1010` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `9bf2d977-c18d-4f3e-8fe4-0d6502209cc0`. Live assets
+`index-Br0Kkc0d.js`, `index-4aix_gBL.css`, `AdminApp-C1kUs1Gr.js`,
+`AdminApp-SK1cpEQw.css`, `ProductPage-B7qwk9pW.js`, `ProductPage-Ci69MWJF.css`
+sha256-identical to `build-production`; live `/api/game status` →
+`{"enabled":true,"applicable":true,"scope":"all","rewardAvailable":true,"rewardLocked":false}`;
+live smoke 116/0/0. Rollback:
+`npx wrangler rollback 4c3cf079-ba97-4b84-ab89-f90eef7fa06c --config wrangler.production.toml`
+(code only; coupon rows untouched).
