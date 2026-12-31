@@ -36,6 +36,7 @@ const {
   DEFAULT_GAME_CONFIG,
   GAME_COUPON_COLUMNS,
   parsePoolDescription,
+  releaseExpiredRewards,
   parseGameConfigRow,
   serializeGameConfig,
   isGameConfigRow,
@@ -116,6 +117,13 @@ async function saveGameConfig(sb, config) {
 }
 
 async function loadGameCoupons(sb) {
+  // Recycle expired unused holds before loading so the dashboard stats and
+  // list reflect codes that are ready to be won again.
+  try {
+    await releaseExpiredRewards(sb, Date.now());
+  } catch (err) {
+    logError('Game expired reward release failed:', err);
+  }
   const { data, error } = await sb.from('coupons')
     .select(GAME_COUPON_COLUMNS)
     .like('description', POOL_QUERY)

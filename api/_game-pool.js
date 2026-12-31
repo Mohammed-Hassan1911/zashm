@@ -7,21 +7,28 @@
  * so no schema migration is needed:
  *
  *   ZASHM_GAME:available:<batchId>  — generated, not yet handed to a player
- *   ZASHM_GAME:assigned:<batchId>   — atomically claimed by one winning player
+ *   ZASHM_GAME:assigned:<batchId>:<assignedAtMs>:<visitorHash>
+ *                                   — claimed by one winner for a hold window
  *
  * Every coupon uses the owner's chosen percentage or fixed-amount discount and
- * a code of the form PLAYXXXXXXXX. Each code is single-use: a winner atomically claims an
- * available row (description moves from `available` to `assigned:<batch>:<vh>`),
- * and checkout consumes it once. Checkout (`api/orders.js` +
+ * a code of the form PLAYXXXXXXXX. Each code is single-use: a winner atomically
+ * claims an available row (description moves from `available` to the assigned
+ * tag above), and checkout consumes it once. A claimed reward is held for the
+ * winner for GAME_REWARD_HOLD_MS (24 hours); if they do not use it in an order,
+ * releaseExpiredRewards() puts the row back into the available pool so another
+ * winner can claim it. Checkout (`api/orders.js` +
  * `supabase/atomic_place_order.sql`) remains the final authority and increments
  * usageCount atomically.
  *
  * Legacy `ZASHM_GAME:assigned:<batch>[:<visitorHash>]` tags from earlier
- * single-use batches are still parsed for existing rows, and old shared rows
- * are safely converted to single-use when a winner claims them.
+ * single-use batches are still parsed for existing rows, but they carry no
+ * timestamp so they are treated as expired and recycled safely.
  */
 
 const GAME_CODE_USE_LIMIT = 1;
+// A won code stays reserved for its winner for 24 hours. Unused codes then
+// return to the available pool so another player can win them.
+const GAME_REWARD_HOLD_MS = 24 * 60 * 60 * 1000;
 // Warn the admin once only 10% (or less) of a batch's codes remain unclaimed.
 const LOW_STOCK_RATIO = 0.1;
 const POOL_AVAILABLE = 'ZASHM_GAME:available:';
@@ -48,18 +55,38 @@ function parsePoolDescription(description) {
     const rest = description.slice(POOL_ASSIGNED.length);
     const batch = rest.slice(0, 12);
     if (!BATCH_RE.test(batch)) return null;
-    // Optional ":<visitorHash>" suffix binds a claimed code to one visitor so the
-    // same shopper can't farm multiple active codes before using one at checkout.
+    // New format: ":<assignedAtMs>:<visitorHash>" binds the reward to one
+    // visitor and records when the hold started. Legacy rows have only
+    // ":<visitorHash>" (or nothing) and no timestamp.
     const tail = rest.slice(12);
     let visitorHash = null;
+    let assignedAt = null;
     if (tail) {
       if (!tail.startsWith(':')) return null;
-      visitorHash = tail.slice(1);
-      if (!/^[a-f0-9]{12}$/.test(visitorHash)) return null;
+      const parts = tail.slice(1).split(':');
+      if (parts.length === 1) {
+        if (!/^[a-f0-9]{12}$/.test(parts[0])) return null;
+        visitorHash = parts[0];
+      } else if (parts.length === 2) {
+        if (!/^\d{10,16}$/.test(parts[0]) || !/^[a-f0-9]{12}$/.test(parts[1])) return null;
+        assignedAt = Number(parts[0]);
+        if (!Number.isSafeInteger(assignedAt) || assignedAt <= 0) return null;
+        visitorHash = parts[1];
+      } else {
+        return null;
+      }
     }
-    return { state: 'assigned', batch, visitorHash };
+    return { state: 'assigned', batch, visitorHash, assignedAt };
   }
   return null;
+}
+
+// A claimed reward with no timestamp is legacy data with no hold information,
+// so it is treated as expired and recycled rather than locking a code forever.
+function assignedHoldExpired(parsed, now = Date.now()) {
+  if (!parsed || parsed.state !== 'assigned') return false;
+  if (!parsed.assignedAt) return true;
+  return now >= parsed.assignedAt + GAME_REWARD_HOLD_MS;
 }
 
 function parseGameConfigRow(row) {
@@ -163,12 +190,52 @@ function poolStats(rows, today) {
   return stats;
 }
 
-function assignedDescription(batch, visitorHash) {
-  return POOL_ASSIGNED + batch + (visitorHash ? `:${visitorHash}` : '');
+function assignedDescription(batch, visitorHash, assignedAt) {
+  if (!visitorHash) return POOL_ASSIGNED + batch;
+  if (Number.isFinite(assignedAt) && assignedAt > 0) {
+    return `${POOL_ASSIGNED}${batch}:${Math.trunc(assignedAt)}:${visitorHash}`;
+  }
+  return `${POOL_ASSIGNED}${batch}:${visitorHash}`;
+}
+
+// Put expired, unused claimed rewards back into the available pool. Every
+// update is a compare-and-swap on the exact row state (id + description +
+// active + unused), so it can never race with a concurrent claim or checkout
+// consuming the code. Returns the number of rows actually released.
+async function releaseExpiredRewards(sb, now = Date.now()) {
+  const { data, error } = await sb.from('coupons')
+    .select(GAME_COUPON_COLUMNS)
+    .like('description', `${POOL_ASSIGNED}%`)
+    .eq('active', true)
+    .eq('usageCount', 0)
+    .order('id', { ascending: true })
+    .limit(1000);
+  if (error) throw error;
+  const expired = (Array.isArray(data) ? data : []).filter((row) => {
+    const parsed = parsePoolDescription(row && row.description);
+    return parsed && parsed.state === 'assigned' && assignedHoldExpired(parsed, now);
+  });
+  let released = 0;
+  for (const row of expired) {
+    const parsed = parsePoolDescription(row.description);
+    if (!parsed) continue;
+    const { data: updated, error: updErr } = await sb.from('coupons')
+      .update({ description: POOL_AVAILABLE + parsed.batch, usageLimit: GAME_CODE_USE_LIMIT })
+      .eq('id', row.id)
+      .eq('description', row.description)
+      .eq('active', true)
+      .eq('usageCount', 0)
+      .select(GAME_COUPON_COLUMNS)
+      .maybeSingle();
+    if (updErr) throw updErr;
+    if (updated) released += 1;
+  }
+  return released;
 }
 
 module.exports = {
   GAME_CODE_USE_LIMIT,
+  GAME_REWARD_HOLD_MS,
   LOW_STOCK_RATIO,
   POOL_AVAILABLE,
   POOL_ASSIGNED,
@@ -179,6 +246,8 @@ module.exports = {
   DEFAULT_GAME_CONFIG,
   GAME_COUPON_COLUMNS,
   parsePoolDescription,
+  assignedHoldExpired,
+  releaseExpiredRewards,
   parseGameConfigRow,
   serializeGameConfig,
   isGameConfigRow,

@@ -8,7 +8,9 @@
  * generates a pool of unique single-use percentage or fixed-amount coupons in the admin
  * "Game Discounts" section. After a signed play token passes the win checks,
  * this route atomically assigns one available code from the newest batch to
- * that visitor and reveals only that code. Each code is valid for one redemption;
+ * that visitor and reveals only that code. A won code stays reserved for that
+ * visitor (shown on every open) for 24 hours or until used; unused holds return
+ * to the pool so another player can win them. Each code is valid for one redemption;
  * api/orders.js and atomic_place_order() remain the final authority at checkout.
  *
  * Actions:
@@ -44,6 +46,8 @@ const {
   GAME_CONFIG_CODE,
   DEFAULT_GAME_CONFIG,
   parsePoolDescription,
+  assignedHoldExpired,
+  releaseExpiredRewards,
   parseGameConfigRow,
   isGameConfigRow,
   assignedDescription,
@@ -159,12 +163,13 @@ function isAvailablePoolRow(row, today) {
   return Boolean(parsed && parsed.state === 'available' && couponIsRedeemable(row, today));
 }
 
-function isActiveAssignedReward(row, today, vh) {
+function isActiveAssignedReward(row, today, vh, now = Date.now()) {
   const parsed = parsePoolDescription(row && row.description);
   if (!parsed || parsed.state !== 'assigned') return false;
-  // Only lock the visitor who owns this code. Legacy assigned codes (no hash)
-  // cannot be attributed safely, so they don't block unrelated visitors.
+  // Only lock the visitor who owns this code, and only while the hold is
+  // unexpired. Legacy assigned codes (no hash/timestamp) never hold a reward.
   if (!parsed.visitorHash || parsed.visitorHash !== vh) return false;
+  if (assignedHoldExpired(parsed, now)) return false;
   if (Number(row.usageCount || 0) !== 0) return false;
   if (row.active !== true) return false;
   const start = typeof row.startDate === 'string' ? row.startDate : String(row.startDate || '');
@@ -208,7 +213,7 @@ async function findActiveAssignedReward(visitorId) {
 // tracked via a signed HttpOnly cookie bound to the visitor; legacy assigned
 // rows are still honoured as a fallback.
 async function findActiveReward(visitorId, cookies) {
-  // Cheap cookie check first: shared-code visitors avoid the legacy lookup.
+  // Cheap cookie check first: shared-code visitors avoid the assigned-row query.
   const claimed = decodeRewardCode(cookies[REWARD_COOKIE], visitorId);
   if (claimed) {
     try {
@@ -218,7 +223,14 @@ async function findActiveReward(visitorId, cookies) {
         .eq('code', claimed.code)
         .maybeSingle();
       if (error) throw error;
-      if (row && parsePoolDescription(row.description) && couponIsRedeemable(row, cairoDateString())) {
+      const today = cairoDateString();
+      const vh = visitorHash(visitorId);
+      // The cookie only points at the code string. The row must still be
+      // actively assigned to THIS visitor within the hold window: after a
+      // recycled code is claimed by someone else (or used), the old visitor is
+      // released to play again instead of seeing a stale/foreign reward.
+      if (row && parsePoolDescription(row.description) &&
+          isActiveAssignedReward(row, today, vh) && couponIsRedeemable(row, today)) {
         return { code: row.code, ...rewardDetails(row) };
       }
     } catch (err) {
@@ -226,6 +238,17 @@ async function findActiveReward(visitorId, cookies) {
     }
   }
   return findActiveAssignedReward(visitorId);
+}
+
+// Release expired holds lazily before any pool read/claim. Errors are logged
+// and swallowed: a transient failure must never crash the game or mint codes.
+async function releaseExpiredRewardsSafe() {
+  try {
+    return await releaseExpiredRewards(supabaseAdmin(), Date.now());
+  } catch (err) {
+    console.error('Game expired reward release failed:', (err && err.code) || 'unknown');
+    return 0;
+  }
 }
 
 function readyPoolQuery() {
@@ -247,6 +270,7 @@ function readyPoolQuery() {
 // temporarily unreachable, the game still starts and simply promises no reward.
 async function poolHasReward() {
   try {
+    await releaseExpiredRewardsSafe();
     const { data, error } = await readyPoolQuery();
     if (error) throw error;
     const today = cairoDateString();
@@ -263,6 +287,7 @@ async function poolHasReward() {
 // usageLimit=1; checkout's atomic_place_order() consumes that one use.
 async function pickFromPool(visitorId) {
   const vh = visitorHash(visitorId);
+  await releaseExpiredRewardsSafe();
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const today = cairoDateString();
     const { data, error } = await readyPoolQuery();
@@ -282,7 +307,10 @@ async function pickFromPool(visitorId) {
     if (!parsed || parsed.state !== 'available') continue;
     const { data: updated, error: updErr } = await supabaseAdmin()
       .from('coupons')
-      .update({ description: assignedDescription(parsed.batch, vh), usageLimit: GAME_CODE_USE_LIMIT })
+      .update({
+        description: assignedDescription(parsed.batch, vh, Date.now()),
+        usageLimit: GAME_CODE_USE_LIMIT,
+      })
       .eq('id', chosen.id)
       .eq('description', chosen.description)
       .eq('active', true)

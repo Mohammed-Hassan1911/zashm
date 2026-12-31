@@ -3619,8 +3619,9 @@ function GameDiscountsPanel({ canEdit }) {
         </div>
         <p style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.7, margin: '0 0 16px' }}>
           Generate single-use codes that winners receive randomly. Each code works once at checkout on any product.
-          Generating a new batch starts distribution from the new codes and pauses older ready codes. The dashboard warns
-          when only 10% or fewer codes remain in the latest batch.
+          A winner keeps their reward for 24 hours; unused codes return to the pool for another player. Generating a
+          new batch starts distribution from the new codes and pauses older ready codes. The dashboard warns when only
+          10% or fewer codes remain in the latest batch.
         </p>
 
         {!loading && !failed && (stats.outOfStock || stats.lowStock) && (

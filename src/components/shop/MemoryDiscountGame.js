@@ -36,7 +36,7 @@ function makeDeck() {
  *
  * The reward code is never in the browser bundle: opening the drawer asks
  * /api/game for a signed play token, and a win reveals a gift box that opens to
- * the single-use server-assigned coupon and its discount percentage.
+ * the single-use server-assigned coupon and its discount details.
  */
 function rewardFromResponse(data) {
   const type = data && data.type === 'fixed' ? 'fixed' : 'percentage';
@@ -280,7 +280,6 @@ export default function MemoryDiscountGame() {
         if (cancelled) return;
         setGameEnabled(data && data.enabled === false ? false : true);
         setGameApplicable(data && data.applicable === false ? false : true);
-        if (typeof (data && data.scope) === 'string') setGameScope(data.scope);
       } catch {
         if (!cancelled) { setGameEnabled(true); setGameApplicable(true); }
       }

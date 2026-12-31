@@ -100,10 +100,29 @@ console.log('\n[1] code generator and pool contract');
   }
   eq(codes.size, 200, '200 generated codes are unique');
   eq(pool.parsePoolDescription('ZASHM_GAME:available:aaaaaaaaaaaa'), { state: 'available', batch: 'aaaaaaaaaaaa' }, 'parses available tag');
-  eq(pool.parsePoolDescription('ZASHM_GAME:assigned:bbbbbbbbbbbb'), { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: null }, 'parses legacy assigned tag');
+  eq(pool.parsePoolDescription('ZASHM_GAME:assigned:bbbbbbbbbbbb'),
+    { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: null, assignedAt: null }, 'parses legacy assigned tag');
   eq(pool.parsePoolDescription('ZASHM_GAME:assigned:bbbbbbbbbbbb:0123456789ab'),
-    { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: '0123456789ab' }, 'parses visitor-bound assigned tag');
-  eq(pool.assignedDescription('bbbbbbbbbbbb', '0123456789ab'), 'ZASHM_GAME:assigned:bbbbbbbbbbbb:0123456789ab', 'builds visitor-bound assigned tag');
+    { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: '0123456789ab', assignedAt: null },
+    'parses legacy visitor-bound assigned tag without a hold timestamp');
+  const stamp = 1798738000000;
+  const tagged = pool.assignedDescription('bbbbbbbbbbbb', '0123456789ab', stamp);
+  eq(tagged, 'ZASHM_GAME:assigned:bbbbbbbbbbbb:1798738000000:0123456789ab',
+    'builds timestamped visitor-bound assigned tag');
+  eq(pool.parsePoolDescription(tagged),
+    { state: 'assigned', batch: 'bbbbbbbbbbbb', visitorHash: '0123456789ab', assignedAt: stamp },
+    'parses timestamped visitor-bound assigned tag');
+  eq(pool.assignedDescription('bbbbbbbbbbbb', '0123456789ab'), 'ZASHM_GAME:assigned:bbbbbbbbbbbb:0123456789ab',
+    'legacy tag builder stays compatible when no timestamp is passed');
+  eq(pool.parsePoolDescription('ZASHM_GAME:assigned:bbbbbbbbbbbb:1798738000000:bad'),
+    null, 'rejects malformed assigned timestamps/hashes');
+  ok(pool.GAME_REWARD_HOLD_MS === 24 * 60 * 60 * 1000, 'reward hold window is 24 hours');
+  ok(!pool.assignedHoldExpired({ state: 'assigned', assignedAt: stamp }, stamp + 60 * 1000),
+    'fresh reward hold is active');
+  ok(pool.assignedHoldExpired({ state: 'assigned', assignedAt: stamp }, stamp + pool.GAME_REWARD_HOLD_MS),
+    'reward hold expires exactly at the hold window');
+  ok(pool.assignedHoldExpired({ state: 'assigned', assignedAt: null }, stamp),
+    'legacy assigned rows without a timestamp are treated as expired');
   eq(pool.parsePoolDescription('SAVE10'), null, 'ignores normal discount codes');
   eq(handler._test.validateBatchInput({ value: 10 }).type, 'percentage', 'discount type defaults to percentage');
   eq(handler._test.validateBatchInput({ value: 10 }).mode, 'replace', 'batch mode defaults to Replace so new codes are distributed first');
@@ -211,7 +230,8 @@ console.log('\n[5] pause, resume, single-use stats and safe deletion');
   eq((await call({ id: target.id, active: true }, { method: 'PATCH' })).statusCode, 200, 'resume succeeds');
 
   const mutate = (id, patch) => Object.assign(db.tables.coupons.find((r) => r.id === id), patch);
-  mutate(ready[1].id, { description: ready[1].description.replace('ZASHM_GAME:available:', 'ZASHM_GAME:assigned:') });
+  const assignedBatch = ready[1].description.slice('ZASHM_GAME:available:'.length);
+  mutate(ready[1].id, { description: pool.assignedDescription(assignedBatch, '0123456789ab', Date.now()) });
   eq((await call({ id: ready[1].id }, { method: 'DELETE' })).statusCode, 409, 'assigned code cannot be deleted');
 
   mutate(ready[2].id, { usageCount: 1 });
@@ -278,6 +298,30 @@ console.log('\n[6] low-stock warning at 10% remaining and newer batch priority')
   eq(next.json.stats.outOfStock, false, 'out-of-stock clears after generating a new batch');
 }
 
+console.log('\n[6a] expired unused holds return to the available pool');
+{
+  const now = 1800000000000;
+  db.tables.coupons.length = 0;
+  db.tables.coupons.push(
+    { id: 1, code: 'PLAYEXPIRED1', active: true, description: pool.assignedDescription('aaaaaaaaaaaa', '0123456789ab', now - pool.GAME_REWARD_HOLD_MS - 1), usageCount: 0, usageLimit: 1 },
+    { id: 2, code: 'PLAYFRESH234', active: true, description: pool.assignedDescription('aaaaaaaaaaaa', '0123456789ac', now - 1000), usageCount: 0, usageLimit: 1 },
+    { id: 3, code: 'PLAYUSED2345', active: true, description: pool.assignedDescription('aaaaaaaaaaaa', '0123456789ad', now - pool.GAME_REWARD_HOLD_MS - 1), usageCount: 1, usageLimit: 1 },
+    { id: 4, code: 'PLAYLEGACY23', active: true, description: 'ZASHM_GAME:assigned:aaaaaaaaaaaa:0123456789ae', usageCount: 0, usageLimit: 1 },
+  );
+  const released = await pool.releaseExpiredRewards(db, now);
+  eq(released, 2, 'only expired unused assigned rows are released');
+  eq(db.tables.coupons.find((r) => r.code === 'PLAYEXPIRED1').description, 'ZASHM_GAME:available:aaaaaaaaaaaa',
+    'expired reward returns to its batch as available');
+  eq(db.tables.coupons.find((r) => r.code === 'PLAYLEGACY23').description, 'ZASHM_GAME:available:aaaaaaaaaaaa',
+    'legacy untimestamped assigned reward is recycled');
+  eq(db.tables.coupons.find((r) => r.code === 'PLAYFRESH234').description.startsWith('ZASHM_GAME:assigned:'),
+    true, 'fresh hold stays assigned to its winner');
+  eq(db.tables.coupons.find((r) => r.code === 'PLAYUSED2345').description.startsWith('ZASHM_GAME:assigned:'),
+    true, 'used reward is never recycled');
+  const again = await pool.releaseExpiredRewards(db, now);
+  eq(again, 0, 'releasing again is a no-op');
+}
+
 console.log('\n[6b] fixed-amount batch and clearing all old codes');
 {
   db.tables.coupons.length = 0;
@@ -336,6 +380,7 @@ console.log('\n[7] admin dispatcher and frontend contracts');
   ok(!/Batch mode/.test(adminSrc) && !/Replace batch/.test(adminSrc), 'batch mode selector was removed');
   ok(!/Game discount start date/.test(adminSrc) && !/Game discount end date/.test(adminSrc), 'date pickers were removed from the game panel');
   ok(/isFixed && value > 10000000/.test(adminSrc), 'panel caps fixed discounts server-side before submit');
+  ok(/24 hours/.test(adminSrc) && /return to the pool/.test(adminSrc), 'panel explains that unused rewards return to the pool after 24 hours');
   ok(/single-use/i.test(adminSrc), 'panel explains that each code is single-use');
   ok(/Low stock:/.test(adminSrc) && /No unused game codes are ready/.test(adminSrc) && /role="alert"/.test(adminSrc),
     'panel shows an alert banner when codes are low or exhausted');

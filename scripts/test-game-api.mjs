@@ -283,7 +283,13 @@ console.log('\n[4] single-use reward issuance and one-active-reward-per-visitor 
   ok(/^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(first.json.code), 'code matches the game coupon format');
   const claimedRow = db.tables.coupons.find((r) => r.code === first.json.code);
   const vh = require('node:crypto').createHash('sha256').update(`game-visitor:${visitorId}`).digest('hex').slice(0, 12);
-  eq(claimedRow.description, `ZASHM_GAME:assigned:aaaaaaaaaaaa:${vh}`, 'winning code is atomically assigned to this visitor');
+  const pool = require('../api/_game-pool.js');
+  const claimedTag = pool.parsePoolDescription(claimedRow.description);
+  eq(claimedTag && claimedTag.state, 'assigned', 'winning code is atomically assigned to this visitor');
+  eq(claimedTag && claimedTag.batch, 'aaaaaaaaaaaa', 'assigned tag keeps the source batch');
+  eq(claimedTag && claimedTag.visitorHash, vh, 'assigned tag binds the reward to this visitor');
+  ok(claimedTag && Number.isSafeInteger(claimedTag.assignedAt) &&
+    Math.abs(Date.now() - claimedTag.assignedAt) < 5000, 'assigned tag records the hold start time');
   eq(claimedRow.usageLimit, 1, 'assigned code is single-use');
   eq(claimedRow.usageCount, 0, 'issuing a reward does not consume the checkout use');
 
@@ -339,6 +345,73 @@ console.log('\n[4b] fixed-amount reward metadata');
   const locked = await call({ action: 'start' }, { cookie });
   eq(locked.json.activeReward.type, 'fixed', 'active fixed reward lock carries type');
   eq(locked.json.activeReward.value, 100, 'active fixed reward lock carries value');
+}
+
+console.log('\n[4c] expired unused reward returns to the pool and releases stale visitors');
+{
+  const pool = require('../api/_game-pool.js');
+  counters.clear();
+  seedPool(1);
+  const code = db.tables.coupons[0].code;
+  const visitorA = 'a1'.repeat(16);
+  const visitorB = 'b2'.repeat(16);
+  const cookieA = `zashm_game_vid=${T.encodeVisitor(visitorA)}`;
+  const cookieB = `zashm_game_vid=${T.encodeVisitor(visitorB)}`;
+  const tokenA = agedPlayToken(visitorA, 6000);
+  const tokenB = agedPlayToken(visitorB, 6000);
+
+  const claimA = await call({ action: 'reward', token: tokenA }, { cookie: cookieA });
+  eq(claimA.statusCode, 200, 'visitor A wins the only ready code');
+  eq(claimA.json.code, code, 'visitor A receives the pool code');
+  const rewardCookieA = extractCookie(claimA, T.REWARD_COOKIE);
+  ok(Boolean(rewardCookieA), 'visitor A gets a signed reward cookie');
+
+  const stillLocked = await call({ action: 'start' }, { cookie: `${cookieA}; ${rewardCookieA}` });
+  eq(stillLocked.json.rewardLocked, true, 'code stays shown to A during the hold window');
+  eq(stillLocked.json.activeReward.code, code, 'A still sees their code while it is held');
+
+  // Age the stored hold past the 24-hour window.
+  const row = db.tables.coupons.find((r) => r.code === code);
+  const tag = pool.parsePoolDescription(row.description);
+  row.description = pool.assignedDescription(tag.batch, tag.visitorHash,
+    Date.now() - pool.GAME_REWARD_HOLD_MS - 1000);
+
+  const aAfterExpiry = await call({ action: 'start' }, { cookie: `${cookieA}; ${rewardCookieA}` });
+  eq(aAfterExpiry.json.rewardLocked, false, 'expired hold no longer locks visitor A');
+  ok(/^ZASHM_GAME:available:/.test(row.description), 'expired unused code returns to the available pool');
+  ok(typeof aAfterExpiry.json.token === 'string' && aAfterExpiry.json.token.startsWith('p1.'),
+    'visitor A can play again after expiry');
+  eq(aAfterExpiry.json.rewardAvailable, true, 'recycled reward is available again');
+
+  const claimB = await call({ action: 'reward', token: tokenB }, { cookie: cookieB, headers: { 'x-fake-ip': '198.51.100.42' } });
+  eq(claimB.statusCode, 200, 'visitor B can win the recycled code');
+  eq(claimB.json.code, code, 'visitor B receives the recycled code');
+  const vhB = require('node:crypto').createHash('sha256').update(`game-visitor:${visitorB}`).digest('hex').slice(0, 12);
+  eq(pool.parsePoolDescription(row.description).visitorHash, vhB, 'recycled code is reassigned to visitor B');
+  const rewardCookieB = extractCookie(claimB, T.REWARD_COOKIE);
+
+  // A still has a signed cookie pointing at this code string. It must not let A
+  // see or keep B's newly assigned reward.
+  const aStale = await call({ action: 'start' }, { cookie: `${cookieA}; ${rewardCookieA}` });
+  eq(aStale.json.rewardLocked, false, 'stale visitor A is not locked to B\'s code');
+  ok(!aStale.json.activeReward, 'stale reward cookie never exposes the reassigned reward');
+  ok(typeof aStale.json.token === 'string' && aStale.json.token.startsWith('p1.'),
+    'visitor A can play while B holds the recycled code');
+  const bLocked = await call({ action: 'start' }, { cookie: `${cookieB}; ${rewardCookieB}` });
+  eq(bLocked.json.rewardLocked, true, 'visitor B sees their active reward');
+  eq(bLocked.json.activeReward.code, code, 'visitor B keeps seeing their code');
+
+  // Now B uses the code in an order. A's old cookie still points at it, and A
+  // must be allowed to play and win a fresh code.
+  row.usageCount = 1;
+  db.tables.coupons.push(gameRow('PLAYNEWAAAA', { id: 9000, description: 'ZASHM_GAME:available:eeeeeeeeeeee' }));
+  const aWinAgain = await call({ action: 'reward', token: agedPlayToken(visitorA, 6000) },
+    { cookie: `${cookieA}; ${rewardCookieA}`, headers: { 'x-fake-ip': '198.51.100.43' } });
+  eq(aWinAgain.statusCode, 200, 'visitor A can win again after their old code was used by another');
+  eq(aWinAgain.json.code, 'PLAYNEWAAAA', 'visitor A receives a fresh code instead of the used one');
+  const bAfterUse = await call({ action: 'start' }, { cookie: `${cookieB}; ${rewardCookieB}` });
+  eq(bAfterUse.json.rewardLocked, false, 'visitor B is unlocked after using their code');
+  ok(!bAfterUse.json.activeReward, 'used reward is no longer shown as active');
 }
 
 console.log('\n[5] concurrent winners receive distinct codes from the newest batch');
@@ -439,6 +512,11 @@ console.log('\n[7] client, routing and bundle contracts');
     'claim assigns a random single-use code from the newest batch atomically');
   ok(/\.eq\('usageCount', 0\)/.test(apiSrc) && /\.eq\('description', chosen\.description\)/.test(apiSrc),
     'compare-and-swap update prevents double assignment under concurrency');
+  ok(/releaseExpiredRewards/.test(apiSrc) && /isActiveAssignedReward/.test(apiSrc),
+    'game recycles expired holds and revalidates the assigned visitor before locking');
+  ok(/GAME_REWARD_HOLD_MS/.test(readFileSync(join(ROOT, 'api/_game-pool.js'), 'utf8')),
+    'reward hold window is shared in the pool contract');
+  ok(!/setGameScope/.test(gameSrc), 'storefront does not call a removed targeting setter during status');
   ok(/encodeRewardCode/.test(apiSrc) && /decodeRewardCode/.test(apiSrc), 'active reward is tracked with a signed visitor-bound cookie');
   const poolSrc = readFileSync(join(ROOT, 'api/_game-pool.js'), 'utf8');
   ok(/ZASHM_GAME:available:/.test(poolSrc) && /ZASHM_GAME:assigned:/.test(poolSrc), 'pool contract is shared between game and admin');
@@ -476,10 +554,12 @@ console.log('\n[8] assigned rows ahead of available rows in the coupon table');
     }
     return `PLAY${suffix}`;
   };
-  // Reproduce the production layout: 25 already-assigned, unused, active
-  // coupons precede the available batch in id order.
+  // Reproduce a layout with 25 already-assigned, unused, active coupons ahead
+  // of the available batch in id order. Their holds are fresh so they stay
+  // assigned instead of being recycled.
+  const heldTag = `ZASHM_GAME:assigned:bbbbbbbbbbbb:${Date.now()}:abababababab`;
   db.tables.coupons = Array.from({ length: 25 }, (_, i) =>
-    gameRow(makeCode(100 + i), { description: 'ZASHM_GAME:assigned:bbbbbbbbbbbb' }));
+    gameRow(makeCode(100 + i), { description: heldTag }));
   const readyCodes = ['READYAAAA', 'READYBBBB', 'READYCCCC'].map((c) => c.replace(/[^A-Z2-9]/g, 'A'));
   for (let i = 0; i < readyCodes.length; i += 1) {
     db.tables.coupons.push(gameRow(readyCodes[i], { description: 'ZASHM_GAME:available:cccccccccccc' }));
@@ -498,7 +578,7 @@ console.log('\n[8] assigned rows ahead of available rows in the coupon table');
   // One-active-reward lookup must not be crowded out by other visitors'
   // assigned codes either.
   const vh = require('node:crypto').createHash('sha256').update(`game-visitor:${visitorId}`).digest('hex').slice(0, 12);
-  db.tables.coupons[22].description = `ZASHM_GAME:assigned:bbbbbbbbbbbb:${vh}`;
+  db.tables.coupons[22].description = `ZASHM_GAME:assigned:bbbbbbbbbbbb:${Date.now()}:${vh}`;
   const locked = await call({ action: 'start' }, { cookie });
   eq(locked.json.rewardLocked, true, 'active reward lock finds this visitor past 20 other assigned rows');
   eq(locked.json.activeReward.code, db.tables.coupons[22].code, 'active reward lock returns the visitor\'s own code');

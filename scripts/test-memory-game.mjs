@@ -74,6 +74,9 @@ console.log('\n[2] drawer placement and accessibility');
     'card artwork is scaled down inside a refined frame');
   ok(/gift-gold/.test(artSrc) && /gift-halo/.test(artSrc) && /translateY\(-9px\)/.test(artSrc),
     'gift box has gold gradients, sparkles and a lifting lid');
+  ok(!/setGameScope|gameScope/.test(game), 'status handling does not reference removed targeting/referral state');
+  ok(/action: 'start'/.test(game) && /rewardLocked/.test(game) && /activeReward/.test(game),
+    'storefront shows the server-held reward again on return until used or expired');
   ok(/Retry reward/.test(game), 'claim failure offers a retry');
   ok(/triggerRef\.current\?\.focus/.test(game), 'focus returns to the trigger on close');
   ok(/body\.style\.position = 'fixed'/.test(game) && /window\.scrollTo\(0, scrollY\)/.test(game), 'background scroll is locked and restored');
