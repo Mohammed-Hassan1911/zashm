@@ -2556,3 +2556,33 @@ Worker version `8e9984b2-ee9b-4f9c-9151-1a476e8d8893`. Live `/api/game status`
 live smoke 116/0/0; live `index-Bj9V3VDz.js`, `AdminApp-CVVAXqEg.js`,
 `ProductPage-C_7ynZPA.js`, CSS assets sha256-identical to `build-production`.
 Rollback: `npx wrangler rollback 678ce481-1756-4fe1-8468-45975c1901c7 --config wrangler.production.toml`.
+
+### 13.52 Game FAB on home only + translucent floating actions (2026-12-31)
+
+Owner request: keep the game button on the home page only like WhatsApp, and
+make both floating action buttons slightly transparent.
+
+- `src/App.js`: `MemoryDiscountGame` now mounts only when
+  `currentPage === 'home' && !cartOpen` (same gate as `WhatsAppButton`).
+- `scripts/lib/css-original.css` (regenerated `src/index.css` via
+  `npm run css:split`): both `.whatsapp-fab` and `.game-fab` sit at
+  `opacity: 0.8` at rest and transition to `opacity: 1` on hover/focus-visible,
+  keeping labels/controls accessible while letting underlying content show
+  through slightly.
+- Tests: updated mount assertions in `test-memory-game` and `test-game-api`;
+  added translucency/hover-opacity assertions in `test-memory-game` and
+  `test-final-hardening`. `test-memory-game` 42/0, `test-game-api` 158/0,
+  `test-final-hardening` 341/0; full `ZSHM_REQUIRE_SQL_TESTS=1 npm test` passed
+  with temporary PostgreSQL 17 cluster (0 skipped, 0 failed). `npm run build`,
+  `build-production` + prerender, `gate:production` (0 problems) and
+  `wrangler deploy --dry-run` clean.
+
+Released 2026-12-31: commit `1b5a5b9` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `4c3cf079-ba97-4b84-ab89-f90eef7fa06c`. Live assets
+`index-BgSC4mD5.js`, `index-4aix_gBL.css`, `AdminApp-C_iicV41.js`,
+`AdminApp-SK1cpEQw.css`, `ProductPage-BZxjWPLS.js`, `ProductPage-Ci69MWJF.css`
+sha256-identical to `build-production`; live `/api/game status` →
+`{"enabled":true,"applicable":true,"scope":"all","rewardAvailable":true}`;
+live smoke 116/0/0. Rollback:
+`npx wrangler rollback 8e9984b2-ee9b-4f9c-9151-1a476e8d8893 --config wrangler.production.toml`
+(code/CSS only; coupon rows untouched).
