@@ -32,11 +32,13 @@ function makeDeck() {
 
 /**
  * "Play a game and get a discount" — a 12-card / 6-pair, 35-second memory game
- * opened from a floating icon opposite WhatsApp on every storefront page.
+ * opened from a floating icon opposite WhatsApp on the home page.
  *
  * The reward code is never in the browser bundle: opening the drawer asks
  * /api/game for a signed play token, and a win reveals a gift box that opens to
- * the single-use server-assigned coupon and its discount details.
+ * the single-use server-assigned coupon and its discount details. A held reward
+ * is prefetched and shown immediately on reopen while the server revalidates it
+ * in the background.
  */
 function rewardFromResponse(data) {
   const type = data && data.type === 'fixed' ? 'fixed' : 'percentage';
@@ -81,6 +83,10 @@ export default function MemoryDiscountGame() {
   const lockRef = useRef(false);
   const sessionRef = useRef(0);
   const claimRef = useRef(0);
+  // Last server-issued reward still shown to this visitor. Kept in memory only
+  // (never persisted) so closing and reopening the drawer paints the offer
+  // immediately while /api/game revalidates it in the background.
+  const heldRewardRef = useRef(null);
 
   const matchedSet = useMemo(() => new Set(matched), [matched]);
 
@@ -184,11 +190,42 @@ export default function MemoryDiscountGame() {
     }, 600);
   };
 
-  const beginSession = async ({ keepStatus = false, withCountdown = false } = {}) => {
-    const sessionId = ++sessionRef.current;
-    setStarting(true);
+  const rememberReward = (data) => {
+    const code = String((data && data.code) || '').trim().toUpperCase();
+    if (!code) return null;
+    const reward = rewardFromResponse(data);
+    const held = { code, type: reward.type, value: reward.value };
+    heldRewardRef.current = held;
+    return held;
+  };
+
+  const showHeldReward = (held) => {
+    if (!held || !held.code) return false;
+    stopTimer();
+    stopCountdown();
+    setCountdown(0);
+    setStatus('won');
+    setPlayToken('');
+    setRewardAvailable(false);
+    setRewardLocked(true);
+    setRewardCode(held.code);
+    setRewardType(held.type === 'fixed' ? 'fixed' : 'percentage');
+    setRewardValue(held.value);
+    setGiftOpened(true);
     setStartError('');
-    if (!keepStatus) {
+    setClaimError('');
+    setClaiming(false);
+    return true;
+  };
+
+  const beginSession = async ({ keepStatus = false, withCountdown = false, prefill = null } = {}) => {
+    const sessionId = ++sessionRef.current;
+    const hadPrefill = Boolean(prefill && prefill.code);
+    // A cached held reward is already on screen; refresh silently so the offer
+    // never flashes away behind a loading state.
+    setStarting(!hadPrefill);
+    setStartError('');
+    if (!keepStatus && !hadPrefill) {
       setPlayToken('');
       setRewardAvailable(false);
       setRewardLocked(false);
@@ -202,6 +239,7 @@ export default function MemoryDiscountGame() {
       setGameEnabled(enabled);
       setGameApplicable(applicable);
       if (!enabled || !applicable) {
+        heldRewardRef.current = null;
         stopTimer();
         stopCountdown();
         setCountdown(0);
@@ -217,20 +255,13 @@ export default function MemoryDiscountGame() {
       if (locked) {
         // One active reward per visitor: show the existing code instead of
         // letting them farm more codes before spending it.
-        stopTimer();
-        stopCountdown();
-        setCountdown(0);
-        setStatus('won');
-        setPlayToken('');
-        setRewardAvailable(false);
-        setRewardLocked(true);
-        setRewardCode(String(data.activeReward.code || '').trim().toUpperCase());
-        const reward = rewardFromResponse(data.activeReward);
-        setRewardType(reward.type);
-        setRewardValue(reward.value);
-        setGiftOpened(true);
+        showHeldReward(rememberReward(data.activeReward));
         return;
       }
+      // The server no longer holds a reward for this visitor (used, expired or
+      // reassigned): drop any optimistic cached display before starting fresh.
+      heldRewardRef.current = null;
+      if (hadPrefill) resetBoard(false);
       if (!rewardReady) {
         stopTimer();
         stopCountdown();
@@ -248,6 +279,9 @@ export default function MemoryDiscountGame() {
       if (withCountdown) launchCountdown(sessionId);
     } catch (err) {
       if (sessionRef.current !== sessionId) return;
+      // Keep a cached reward visible if the revalidation request fails; the
+      // checkout still validates the code server-side.
+      if (hadPrefill) return;
       stopTimer();
       stopCountdown();
       setCountdown(0);
@@ -267,6 +301,7 @@ export default function MemoryDiscountGame() {
       if (claimRef.current !== claimId) return;
       const code = String((data && data.code) || '').trim().toUpperCase();
       if (code) {
+        rememberReward(data);
         const reward = rewardFromResponse(data);
         setRewardCode(code);
         setRewardType(reward.type);
@@ -288,8 +323,14 @@ export default function MemoryDiscountGame() {
       try {
         const data = await apiFetch('/game', { method: 'POST', body: { action: 'status' } });
         if (cancelled) return;
-        setGameEnabled(data && data.enabled === false ? false : true);
-        setGameApplicable(data && data.applicable === false ? false : true);
+        const enabled = data && data.enabled === false ? false : true;
+        const applicable = data && data.applicable === false ? false : true;
+        setGameEnabled(enabled);
+        setGameApplicable(applicable);
+        if (enabled && applicable && data && data.rewardLocked && data.activeReward &&
+            data.activeReward.code && !heldRewardRef.current && sessionRef.current === 0) {
+          rememberReward(data.activeReward);
+        }
       } catch {
         if (!cancelled) { setGameEnabled(true); setGameApplicable(true); }
       }
@@ -308,9 +349,17 @@ export default function MemoryDiscountGame() {
 
   const openDrawer = () => {
     if (!gameVisible) return;
+    const cached = heldRewardRef.current;
     resetBoard(false);
     setOpen(true);
-    beginSession();
+    if (cached) {
+      // Paint the visitor's held offer immediately, then revalidate with the
+      // server in the background so expiry/use/reassignment still win.
+      showHeldReward(cached);
+      beginSession({ prefill: cached });
+    } else {
+      beginSession();
+    }
   };
 
   const playAgain = () => {

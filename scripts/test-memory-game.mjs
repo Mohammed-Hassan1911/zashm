@@ -77,6 +77,19 @@ console.log('\n[2] drawer placement and accessibility');
   ok(!/setGameScope|gameScope/.test(game), 'status handling does not reference removed targeting/referral state');
   ok(/action: 'start'/.test(game) && /rewardLocked/.test(game) && /activeReward/.test(game),
     'storefront shows the server-held reward again on return until used or expired');
+  ok(/const heldRewardRef = useRef\(null\)/.test(game), 'held reward is cached in memory only, not persisted');
+  ok(/data\.rewardLocked[\s\S]{0,160}?rememberReward\(data\.activeReward\)/.test(game),
+    'status prefetch stores the visitor held reward for instant reopening');
+  ok(/heldRewardRef\.current = null/.test(game), 'server revalidation clears a stale cached reward');
+  {
+    const openFn = game.slice(game.indexOf('const openDrawer ='), game.indexOf('const playAgain ='));
+    const paintIdx = openFn.indexOf('showHeldReward(cached)');
+    const refreshIdx = openFn.indexOf('beginSession({ prefill: cached })');
+    ok(/heldRewardRef\.current/.test(openFn) && paintIdx > 0 && refreshIdx > paintIdx,
+      'cached held reward is painted before the background server refresh');
+    ok(/setStarting\(!hadPrefill\)/.test(game) && /prefill/.test(game),
+      'background refresh does not replace the held offer with a loading state');
+  }
   {
     const lockedIdx = game.indexOf('const locked = Boolean(data && data.rewardLocked');
     const noRewardsIdx = game.indexOf("if (!rewardReady)");

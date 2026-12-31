@@ -317,6 +317,20 @@ console.log('\n[4] single-use reward issuance and one-active-reward-per-visitor 
   eq(startLocked.json.activeReward.code, first.json.code, 'start returns the existing active reward code');
   ok(!startLocked.json.token, 'no play token is issued while reward is locked');
 
+  const statusLocked = await call({ action: 'status' }, { cookie: `${cookie}; ${rewardCookie}` });
+  eq(statusLocked.statusCode, 200, 'status still responds 200 for a visitor with a held reward');
+  eq(statusLocked.json.rewardLocked, true, 'status prefetches rewardLocked for the signed visitor');
+  eq(statusLocked.json.rewardAvailable, true, 'status reports the held reward as available');
+  eq(statusLocked.json.activeReward && statusLocked.json.activeReward.code, first.json.code,
+    'status prefetches the visitor\'s own held reward for instant reopen');
+  const otherVisitor = 'c'.repeat(32);
+  const statusOther = await call({ action: 'status' }, { cookie: `zashm_game_vid=${T.encodeVisitor(otherVisitor)}` });
+  eq(statusOther.json.rewardLocked, false, 'status does not lock another visitor');
+  ok(!statusOther.json.activeReward, 'status never exposes one visitor\'s reward to another');
+  const statusAnon = await call({ action: 'status' });
+  eq(statusAnon.json.rewardLocked, false, 'status without cookies reports no held reward');
+  ok(!statusAnon.json.activeReward, 'status without cookies exposes no reward code');
+
   // A held reward must be shown even when the shared ready pool is empty.
   const originalRows = db.tables.coupons;
   db.tables.coupons = originalRows.filter((r) => r.code === first.json.code);

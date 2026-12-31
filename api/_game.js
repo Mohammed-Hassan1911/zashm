@@ -14,7 +14,8 @@
  * api/orders.js and atomic_place_order() remain the final authority at checkout.
  *
  * Actions:
- *   { action: 'status' }        -> { enabled, applicable, scope, rewardAvailable }
+ *   { action: 'status' }        -> { enabled, applicable, scope, rewardAvailable,
+ *                                    rewardLocked, activeReward? }
  *   { action: 'start' }         -> { token, rewardAvailable, ... }
  *   { action: 'reward', token } -> { code, type, value, percentage }
  */
@@ -478,11 +479,37 @@ async function handler(req, res) {
   if (body.action === 'status') {
     const config = await loadGameConfig();
     const enabled = config.enabled !== false;
+    if (!enabled) {
+      return json(res, 200, {
+        enabled: false,
+        applicable: true,
+        scope: 'all',
+        rewardAvailable: false,
+        rewardLocked: false,
+      });
+    }
+    // Prefetch a held reward for an existing signed visitor so reopening the
+    // drawer on a later page load can show the offer without waiting.
+    const cookies = parseCookies(req);
+    const visitorId = decodeVisitor(cookies[VISITOR_COOKIE]);
+    const activeReward = visitorId ? await findActiveReward(visitorId, cookies) : null;
+    if (activeReward) {
+      return json(res, 200, {
+        enabled: true,
+        applicable: true,
+        scope: 'all',
+        rewardAvailable: true,
+        rewardLocked: true,
+        activeReward,
+        message: 'You already unlocked a discount. Use it in your order before playing again.',
+      });
+    }
     return json(res, 200, {
-      enabled,
+      enabled: true,
       applicable: true,
       scope: 'all',
-      rewardAvailable: enabled ? await poolHasReward() : false,
+      rewardAvailable: await poolHasReward(),
+      rewardLocked: false,
     });
   }
   if (body.action === 'start') return startGame(req, res);
