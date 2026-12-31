@@ -2526,3 +2526,33 @@ degraded; earlier release passed 116/0 and all security/header/metadata checks
 passed here). Rollback:
 `npx wrangler rollback dc398189-c738-4366-b4cf-435c971a54e7 --config wrangler.production.toml`
 (code only; existing coupon rows untouched).
+
+### 13.51 Fix held reward hidden by empty-pool message on reopen (2026-12-31)
+
+Bug report: after winning an offer, closing and reopening the game showed
+“No rewards available right now. Please check back soon.” instead of the
+player's held code.
+
+Cause: `/api/game start` correctly returned `rewardLocked:true` +
+`activeReward` for a visitor with an unused held reward, but the drawer checked
+`rewardAvailable === false` before checking the lock and exited into the
+no-rewards message. The backend also reported `rewardAvailable:false` on a
+locked start, which was misleading and broke cached older clients.
+
+- `src/components/shop/MemoryDiscountGame.js`: checks `enabled/applicable`,
+  then renders the locked active reward before evaluating the no-ready-pool
+  message.
+- `api/_game.js`: locked `start` responses now report `rewardAvailable:true`
+  (with `rewardLocked:true`, `token:''`, `activeReward`) so already-loaded old
+  bundles also show the held code.
+- Tests: `test-game-api` 158/0 (includes empty ready pool + held reward),
+  `test-memory-game` 40/0 (asserts lock branch precedes no-rewards return);
+  full `ZSHM_REQUIRE_SQL_TESTS=1 npm test` passed (PostgreSQL 17 cluster ran,
+  0 skipped/0 failed); build, production artifact, gate, dry-run clean.
+
+Released 2026-12-31: commit `01e4787` on `origin/fix/mobile-ux-a11y-audit`;
+Worker version `8e9984b2-ee9b-4f9c-9151-1a476e8d8893`. Live `/api/game status`
+→ `{"enabled":true,"applicable":true,"scope":"all","rewardAvailable":true}`;
+live smoke 116/0/0; live `index-Bj9V3VDz.js`, `AdminApp-CVVAXqEg.js`,
+`ProductPage-C_7ynZPA.js`, CSS assets sha256-identical to `build-production`.
+Rollback: `npx wrangler rollback 678ce481-1756-4fe1-8468-45975c1901c7 --config wrangler.production.toml`.
