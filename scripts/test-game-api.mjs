@@ -46,7 +46,7 @@ function gameRow(code, overrides = {}) {
     description: 'ZASHM_GAME:available:aaaaaaaaaaaa',
     startDate: '2020-01-01',
     endDate: '2099-12-31',
-    usageLimit: 100,
+    usageLimit: 1000000,
     usageCount: 0,
     minOrderAmount: 0,
     maxDiscount: null,
@@ -274,7 +274,7 @@ console.log('\n[4] shared reward issuance and one-active-reward-per-visitor lock
   ok(/^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(first.json.code), 'code matches the game coupon format');
   const claimedRow = db.tables.coupons.find((r) => r.code === first.json.code);
   ok(/^ZASHM_GAME:available:[a-f0-9]{12}$/.test(claimedRow.description), 'shared code stays in the available pool');
-  eq(claimedRow.usageLimit, 100, 'shared code allows up to 100 redemptions');
+  eq(claimedRow.usageLimit, 1000000, 'shared code allows effectively unlimited redemptions');
   eq(claimedRow.usageCount, 0, 'issuing a reward does not consume a use');
 
   const rewardCookie = extractCookie(first, T.REWARD_COOKIE);
@@ -300,7 +300,7 @@ console.log('\n[4] shared reward issuance and one-active-reward-per-visitor lock
   eq(startLocked.json.activeReward.code, first.json.code, 'start returns the existing active reward code');
   ok(!startLocked.json.token, 'no play token is issued while reward is locked');
 
-  // Once the code reaches its 100-use limit, the visitor may play and win again.
+  // Once the code reaches its usage limit, the visitor may play and win again.
   claimedRow.usageCount = claimedRow.usageLimit;
   const startAfterUse = await call({ action: 'start' }, { cookie });
   eq(startAfterUse.json.rewardLocked, false, 'after the code is used up, visitor is no longer locked');
@@ -337,7 +337,7 @@ console.log('\n[5] concurrent winners share the pool and spread across least-use
 
   // Distribution prefers the least-used codes and skips exhausted ones.
   seedPool(5);
-  db.tables.coupons[0].usageCount = 100;
+  db.tables.coupons[0].usageCount = 1000000;
   for (let i = 1; i < 4; i += 1) db.tables.coupons[i].usageCount = 12;
   const leastUsed = db.tables.coupons[4].code;
   const picks = new Set();
@@ -348,7 +348,7 @@ console.log('\n[5] concurrent winners share the pool and spread across least-use
     picks.add(res.json.code);
   }
   eq([...picks], [leastUsed], 'winners are routed to the least-used code first');
-  db.tables.coupons[4].usageCount = 100;
+  db.tables.coupons[4].usageCount = 1000000;
   const afterExhaust = new Set();
   for (let i = 0; i < 12; i += 1) {
     const vid = (i + 60).toString(16).padStart(2, '0').repeat(16);
@@ -390,8 +390,8 @@ console.log('\n[7] client, routing and bundle contracts');
     'uses the shared modal focus trap');
   ok(/Retry reward/.test(gameSrc), 'claim error offers a retry');
   const productSrc = readFileSync(join(ROOT, 'src/pages/ProductPage.js'), 'utf8');
-  ok(/<MemoryDiscountGame \/>/.test(productSrc) && productSrc.indexOf('<SizeFinder') < productSrc.indexOf('<MemoryDiscountGame />'),
-    'drawer is mounted right under SizeFinder');
+  ok(/<MemoryDiscountGame productId=\{p\.id\} category=\{p\.category\} \/>/.test(productSrc) && productSrc.indexOf('<SizeFinder') < productSrc.indexOf('<MemoryDiscountGame'),
+    'drawer is mounted right under SizeFinder with product targeting');
   const homeSrc = readFileSync(join(ROOT, 'src/pages/HomePage.js'), 'utf8');
   ok(!/MemoryDiscountGame/.test(homeSrc), 'game removed from the home page');
   const runtimeSrc = readFileSync(join(ROOT, 'src/lib/worker-runtime.mjs'), 'utf8');
@@ -463,6 +463,57 @@ console.log('\n[8] assigned rows ahead of available rows in the coupon table');
   const locked = await call({ action: 'start' }, { cookie });
   eq(locked.json.rewardLocked, true, 'active reward lock finds this visitor past 20 other assigned rows');
   eq(locked.json.activeReward.code, db.tables.coupons[22].code, 'active reward lock returns the visitor\'s own code');
+}
+
+console.log('\n[9] admin global pause and product targeting');
+{
+  const pool = require('../api/_game-pool.js');
+  counters.clear();
+  seedPool(3);
+  const setCfg = (cfg) => {
+    const desc = pool.serializeGameConfig(cfg);
+    const row = db.tables.coupons.find((r) => r.code === 'ZASHMGAMECONFIG');
+    if (row) row.description = desc;
+    else db.tables.coupons.push({ id: 999999, code: 'ZASHMGAMECONFIG', description: desc, active: false });
+  };
+  const vis = 'a'.repeat(32);
+  const cookie = `zashm_game_vid=${T.encodeVisitor(vis)}`;
+
+  const statusLive = await call({ action: 'status', productId: 7, category: 'Dresses' });
+  eq(statusLive.json.enabled, true, 'default config keeps the game live');
+  eq(statusLive.json.applicable, true, 'default config applies to every product');
+  eq(statusLive.json.rewardAvailable, true, 'default config reports a reward');
+
+  setCfg({ enabled: false, scope: 'all' });
+  const pausedStatus = await call({ action: 'status', productId: 7, category: 'Dresses' });
+  eq(pausedStatus.json.enabled, false, 'status reports the game paused');
+  eq(pausedStatus.json.rewardAvailable, false, 'paused game offers no reward');
+  const pausedStart = await call({ action: 'start', productId: 7, category: 'Dresses' });
+  eq(pausedStart.json.enabled, false, 'start reports the game disabled');
+  eq(pausedStart.json.token, '', 'paused game issues no play token');
+  const pausedReward = await call({ action: 'reward', token: agedPlayToken(vis, 6000) }, { cookie });
+  eq(pausedReward.statusCode, 409, 'paused game refuses reward claims');
+
+  setCfg({ enabled: true, scope: 'products', productIds: [7] });
+  const otherStart = await call({ action: 'start', productId: 8, category: 'Dresses' });
+  eq(otherStart.json.applicable, false, 'product outside targeting is not applicable');
+  eq(otherStart.json.token, '', 'non-targeted product gets no play token');
+  eq((await call({ action: 'status', productId: 8, category: 'Dresses' })).json.rewardAvailable, false,
+    'non-targeted product reports no reward');
+  const targetStart = await call({ action: 'start', productId: 7, category: 'Anything' });
+  eq(targetStart.json.applicable, true, 'targeted product is applicable');
+  ok(typeof targetStart.json.token === 'string' && targetStart.json.token.length > 0, 'targeted product gets a token');
+
+  setCfg({ enabled: true, scope: 'categories', categories: ['Dresses'] });
+  eq((await call({ action: 'status', productId: 8, category: 'Shoes' })).json.applicable, false,
+    'category outside targeting is not applicable');
+  eq((await call({ action: 'status', productId: 8, category: 'Dresses' })).json.applicable, true,
+    'targeted category is applicable');
+
+  const gameSrc = readFileSync(join(ROOT, 'src/components/shop/MemoryDiscountGame.js'), 'utf8');
+  ok(/action: 'status'/.test(gameSrc) && /gameVisible/.test(gameSrc), 'storefront checks status and hides when paused or out of scope');
+  ok(/productId, category/.test(gameSrc), 'storefront sends its product context to /api/game');
+  setCfg({ enabled: true, scope: 'all' });
 }
 
 console.log(`\ngame-api: ${pass} passed, ${fail} failed`);

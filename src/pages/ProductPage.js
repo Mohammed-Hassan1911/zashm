@@ -672,7 +672,7 @@ export default function ProductPage() {
               onOpenSizeGuide={() => setSizeGuideOpen(true)}
             />
 
-            <MemoryDiscountGame />
+            <MemoryDiscountGame productId={p.id} category={p.category} />
 
             {/* The reassurance reads before the action, so the buy row is the
                 last thing the eye lands on. */}

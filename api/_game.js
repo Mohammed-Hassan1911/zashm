@@ -40,7 +40,12 @@ const {
   POOL_AVAILABLE,
   POOL_ASSIGNED,
   GAME_COUPON_COLUMNS,
+  GAME_CONFIG_CODE,
+  DEFAULT_GAME_CONFIG,
   parsePoolDescription,
+  parseGameConfigRow,
+  isGameConfigRow,
+  gameCouponAppliesToProduct,
 } = require('./_game-pool');
 
 const VISITOR_COOKIE = 'zashm_game_vid';
@@ -263,12 +268,47 @@ async function pickFromPool() {
   return { code: chosen.code, percentage: rewardPercentage(chosen) };
 }
 
-async function startGame(req, res) {
+async function loadGameConfig() {
+  try {
+    const { data, error } = await supabaseAdmin()
+      .from('coupons')
+      .select('id,code,description,active')
+      .eq('code', GAME_CONFIG_CODE)
+      .limit(1);
+    if (error) throw error;
+    const row = Array.isArray(data) ? data.find(isGameConfigRow) || data[0] || null : data || null;
+    return parseGameConfigRow(row);
+  } catch (err) {
+    console.error('Game config lookup failed:', (err && err.code) || 'unknown');
+    return { ...DEFAULT_GAME_CONFIG };
+  }
+}
+
+function productFromBody(body) {
+  const src = body && typeof body === 'object' ? body : {};
+  const productId = Number(src.productId);
+  const category = typeof src.category === 'string' ? src.category.trim().slice(0, 60) : '';
+  return {
+    productId: Number.isInteger(productId) && productId > 0 ? productId : null,
+    category,
+  };
+}
+
+async function startGame(req, res, body) {
   const cookies = parseCookies(req);
   let visitorId = decodeVisitor(cookies[VISITOR_COOKIE]);
   if (!visitorId) {
     visitorId = crypto.randomBytes(16).toString('hex');
     setVisitorCookie(res, encodeVisitor(visitorId));
+  }
+  const config = await loadGameConfig();
+  const product = productFromBody(body);
+  const applicable = gameCouponAppliesToProduct(config, { id: product.productId, category: product.category });
+  if (config.enabled === false) {
+    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: false, applicable });
+  }
+  if (!applicable) {
+    return json(res, 200, { token: '', rewardAvailable: false, rewardLocked: false, enabled: true, applicable: false });
   }
   const activeReward = await findActiveReward(visitorId, cookies);
   if (activeReward) {
@@ -276,6 +316,8 @@ async function startGame(req, res) {
       token: '',
       rewardAvailable: false,
       rewardLocked: true,
+      enabled: true,
+      applicable: true,
       activeReward: { code: activeReward.code, percentage: activeReward.percentage },
       message: 'You already unlocked a discount. Use it in your order before playing again.',
     });
@@ -284,6 +326,8 @@ async function startGame(req, res) {
     token: makePlayToken(visitorId),
     rewardAvailable: await poolHasReward(),
     rewardLocked: false,
+    enabled: true,
+    applicable: true,
   });
 }
 
@@ -388,8 +432,18 @@ async function handler(req, res) {
   if (!body || typeof body !== 'object') {
     return json(res, 400, { error: 'Invalid request body' });
   }
-  if (body.action === 'start') return startGame(req, res);
-  if (body.action === 'reward') return claimReward(req, res, body);
+  if (body.action === 'status') {
+    const config = await loadGameConfig();
+    const product = productFromBody(body);
+    const applicable = gameCouponAppliesToProduct(config, { id: product.productId, category: product.category });
+    return json(res, 200, { enabled: config.enabled !== false, applicable, rewardAvailable: config.enabled !== false && applicable ? await poolHasReward() : false });
+  }
+  if (body.action === 'start') return startGame(req, res, body);
+  if (body.action === 'reward') {
+    const config = await loadGameConfig();
+    if (config.enabled === false) return json(res, 409, { error: 'This game is currently unavailable.' });
+    return claimReward(req, res, body);
+  }
   return json(res, 400, { error: 'Unknown game action.' });
 }
 

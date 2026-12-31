@@ -2300,3 +2300,45 @@ sha256-identical to `build-production`; live smoke 116/0; `X-Robots-Tag:
 noindex, nofollow, noarchive` preserved. Rollback (code only; the 48 upgraded
 coupon rows remain shared unless separately reverted):
 `npx wrangler rollback 63cb6c40-7886-41db-b246-518c13633dec --config wrangler.production.toml`.
+
+### 13.46 Effectively unlimited shared game codes (2026-12-29, owner-approved)
+
+Owner asked whether one game code should be usable by an unlimited number of
+ordinary shoppers and how to distribute any pool size (50/100/150…). Decision:
+keep `api/orders.js` + `supabase/atomic_place_order.sql` untouched. SQL checkout
+treats `usageLimit = 0` as "no uses remaining" and `api/_lib.js` caps the admin
+validator at `1,000,000`, so effectively unlimited is `usageLimit = 1000000`
+rather than a NULL/0 semantics change across order lifecycle functions.
+Winners still get the least-used redeemable code, so any pool size spreads
+evenly, and the owner can rotate/pause codes via Add/Replace at any time.
+Trade-off: broader sharing lowers per-code abuse visibility and increases total
+discount liability; Add/Replace rotation and date windows remain the controls.
+
+- `api/_game-pool.js`: `GAME_CODE_USE_LIMIT = 1000000`.
+- `api/admin/_game-coupons.js`: `MAX_PER_BATCH = 500`, `MAX_AVAILABLE_POOL =
+  1000`, `MAX_LIST = 1000`, validation/error copy updated.
+- `api/_game.js`: ready pool query `.limit(1000)`.
+- `src/pages/AdminApp.js`: batch input max 500, effectively-unlimited copy,
+  `N uses · unlimited` display for `usageLimit >= 1000000`.
+- `scripts/test-game-api.mjs` (86/0) and `scripts/test-game-coupons.mjs`
+  (271/0): updated and expanded for 1,000,000-use codes, 500-code batches,
+  1000-code pool cap, and exhausted-code classification.
+
+Gates on prepared code: `npm test` → 16 SQL suites actually ran on temporary
+PostgreSQL 17 cluster, 0 skipped, 0 failed; `npm run build` and deployable
+`build-production` passed with no CI marker/placeholder; `npm run gate:production`
+→ 0 problems; `wrangler deploy --dry-run` clean.
+
+Production data update (read + PATCH only on the 48 unused `ZASHM_GAME:%`
+rows): `usageLimit` 100 → 1000000; the 1 already-used historical row was left
+untouched. No orders or other coupons modified.
+
+Released 2026-12-29: Worker version
+`c15153a7-e61b-4e3d-a878-e314592dbe85`. Live smoke 116/0, `X-Robots-Tag:
+noindex, nofollow, noarchive` preserved; live `index-DaUO-Yrc.js`,
+`AdminApp-BkArcBZR.js`, `ProductPage-BmNeKQt9.js` and `index-D_fEggDj.css`
+sha256-identical to `build-production`; live `/api/game` start → reward (10%
+`PLAY…`) → locked start passed. Rollback:
+`npx wrangler rollback 797e06ff-95e8-4dbf-8c24-5c93bdce53af --config wrangler.production.toml`
+(code only; the 48 upgraded coupon rows stay effectively unlimited unless
+separately reverted).

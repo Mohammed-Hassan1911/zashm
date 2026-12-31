@@ -3488,8 +3488,9 @@ function gameCouponState(c, today) {
 
 function GameDiscountsPanel({ canEdit }) {
   const {
-    gameCoupons, gameCouponsStats, gameCouponsLoadStatus, gameCouponsError,
-    refreshGameCoupons, generateGameCoupons, updateGameCoupon, deleteGameCoupon,
+    gameCoupons, gameCouponsStats, gameCouponsConfig, gameCouponsLoadStatus, gameCouponsError,
+    adminProducts, adminProductsLoadStatus, refreshAdminProducts,
+    refreshGameCoupons, generateGameCoupons, updateGameCoupon, deleteGameCoupon, saveGameCouponConfig,
   } = useStore();
   const today = cairoTodayKey();
   const defaultEnd = useMemo(() => {
@@ -3497,17 +3498,39 @@ function GameDiscountsPanel({ canEdit }) {
     d.setUTCDate(d.getUTCDate() + 30);
     return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
   }, [today]);
-  const [form, setForm] = useState({ percentage: '10', count: '100', startDate: today, endDate: defaultEnd, mode: 'add' });
+  const [form, setForm] = useState({ percentage: '10', count: '100', startDate: today, endDate: defaultEnd, mode: 'add', minOrderAmount: '', maxDiscount: '' });
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [filter, setFilter] = useState('all');
   const [lastBatch, setLastBatch] = useState([]);
   const [copied, setCopied] = useState('');
+  const [cfgDraft, setCfgDraft] = useState(null);
+  const [cfgSaving, setCfgSaving] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
   const update = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  const liveConfig = gameCouponsConfig || { enabled: true, scope: 'all', productIds: [], categories: [] };
 
   useEffect(() => {
     if (gameCouponsLoadStatus === 'idle') refreshGameCoupons();
-  }, [gameCouponsLoadStatus, refreshGameCoupons]);
+    if (adminProductsLoadStatus === 'idle') refreshAdminProducts();
+  }, [gameCouponsLoadStatus, refreshGameCoupons, adminProductsLoadStatus, refreshAdminProducts]);
+
+  useEffect(() => {
+    if (!cfgSaving) setCfgDraft({
+      enabled: liveConfig.enabled !== false,
+      scope: liveConfig.scope || 'all',
+      productIds: Array.isArray(liveConfig.productIds) ? liveConfig.productIds.map(Number) : [],
+      categories: Array.isArray(liveConfig.categories) ? liveConfig.categories.map(String) : [],
+    });
+  }, [liveConfig.enabled, liveConfig.scope, liveConfig.productIds, liveConfig.categories, cfgSaving]);
+
+  const catalog = Array.isArray(adminProducts) ? adminProducts : [];
+  const categories = [...new Set(catalog.map(p => String(p.category || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const filteredProducts = catalog.filter(p => {
+    const q = productSearch.trim().toLowerCase();
+    return !q || String(p.name || '').toLowerCase().includes(q) || String(p.category || '').toLowerCase().includes(q) || String(p.id) === q;
+  });
 
   const rows = Array.isArray(gameCoupons) ? gameCoupons : [];
   const stats = gameCouponsStats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 };
@@ -3526,14 +3549,23 @@ function GameDiscountsPanel({ canEdit }) {
     if (form.percentage === '' || !Number.isFinite(percentage) || percentage <= 0 || percentage > 100 || Math.round(percentage * 100) !== percentage * 100) {
       toast.error('Enter a discount percentage between 0.01 and 100.'); return;
     }
-    if (!Number.isInteger(count) || count < 1 || count > 100) { toast.error('Generate between 1 and 100 codes per batch.'); return; }
+    if (!Number.isInteger(count) || count < 1 || count > 500) { toast.error('Generate between 1 and 500 codes per batch.'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(form.endDate) || form.endDate < form.startDate) {
       toast.error('Choose valid start and end dates.'); return;
+    }
+    const minOrderAmount = form.minOrderAmount === '' ? 0 : Number(form.minOrderAmount);
+    if (!Number.isFinite(minOrderAmount) || minOrderAmount < 0 || minOrderAmount > 10000000) {
+      toast.error('Enter a valid minimum order amount.'); return;
+    }
+    const maxDiscount = form.maxDiscount === '' ? null : Number(form.maxDiscount);
+    if (maxDiscount !== null && (!Number.isFinite(maxDiscount) || maxDiscount < 0 || maxDiscount > 10000000)) {
+      toast.error('Enter a valid maximum discount cap.'); return;
     }
     setSaving(true);
     try {
       const res = await generateGameCoupons({
         percentage, count, startDate: form.startDate, endDate: form.endDate, mode: form.mode,
+        minOrderAmount, maxDiscount: maxDiscount && maxDiscount > 0 ? maxDiscount : null,
       });
       setLastBatch(Array.isArray(res.codes) ? res.codes : []);
       toast.success(`Generated ${res.createdCount} unique ${percentage}% codes${res.deactivated ? ` and paused ${res.deactivated} old ones` : ''}.`);
@@ -3566,6 +3598,38 @@ function GameDiscountsPanel({ canEdit }) {
     } finally { setBusyId(null); }
   };
 
+  const patchConfig = (patch) => setCfgDraft(d => ({ ...(d || liveConfig), ...patch }));
+  const toggleId = (id) => setCfgDraft(d => {
+    const list = Array.isArray(d.productIds) ? d.productIds.map(Number) : [];
+    const next = list.includes(Number(id)) ? list.filter(n => n !== Number(id)) : [...list, Number(id)];
+    return { ...d, productIds: next };
+  });
+  const toggleCategory = (name) => setCfgDraft(d => {
+    const list = Array.isArray(d.categories) ? d.categories.map(String) : [];
+    const next = list.includes(name) ? list.filter(n => n !== name) : [...list, name];
+    return { ...d, categories: next };
+  });
+
+  const handleSaveConfig = async (overrides) => {
+    if (cfgSaving) return;
+    const draft = { ...(cfgDraft || liveConfig), ...(overrides || {}) };
+    if (draft.scope === 'products' && (!draft.productIds || draft.productIds.length === 0)) {
+      toast.error('Select at least one product for game discounts.'); return;
+    }
+    if (draft.scope === 'categories' && (!draft.categories || draft.categories.length === 0)) {
+      toast.error('Select at least one category for game discounts.'); return;
+    }
+    setCfgSaving(true);
+    try {
+      await saveGameCouponConfig(draft);
+      toast.success(draft.enabled === false
+        ? 'Game discounts paused — no new game rewards or checkouts.'
+        : 'Game discount settings saved.');
+    } catch (err) {
+      toast.error((err && err.message) || 'Could not save game settings.');
+    } finally { setCfgSaving(false); }
+  };
+
   const loading = gameCouponsLoadStatus === 'loading' || gameCouponsLoadStatus === 'idle';
   const failed = gameCouponsLoadStatus === 'error';
   const tileStyle = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' };
@@ -3578,10 +3642,93 @@ function GameDiscountsPanel({ canEdit }) {
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, margin: 0 }}>Game Discounts</h2>
         </div>
         <p style={{ fontSize: 12, color: 'var(--text3)', lineHeight: 1.7, margin: '0 0 16px' }}>
-          Match &amp; Unlock winners receive one code from this shared pool, spread across the least-used codes first.
-          Each code can be redeemed by up to 100 customers at checkout. Set the percentage once — every code in the batch has the same value.
-          New batches add to the active pool by default; use Replace to pause older ready codes.
+          Match &amp; Unlock winners receive one code from this shared pool, spread evenly across all ready codes (least-used first).
+          Each code stays valid for up to 1,000,000 redemptions — effectively unlimited — and can be paused or rotated at any time.
+          Set the percentage once — every code in the batch has the same value. New batches add to the pool by default; use Replace to pause older ready codes.
         </p>
+
+        {/* Master switch + product/category targeting: pause the game instantly
+            or restrict rewards to selected products without touching coupons. */}
+        <div style={{ border: `1px solid ${(cfgDraft && cfgDraft.enabled === false) ? 'rgba(192,57,43,0.4)' : 'rgba(201,168,76,0.28)'}`, background: (cfgDraft && cfgDraft.enabled === false) ? 'rgba(192,57,43,0.06)' : 'rgba(201,168,76,0.05)', borderRadius: 8, padding: 14, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>Game status &amp; targeting</div>
+              <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>
+                Pause stops new rewards and game coupon checkouts immediately. Targeting controls where the game appears and where its codes can be used.
+              </div>
+            </div>
+            {canEdit && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" disabled={cfgSaving} onClick={() => handleSaveConfig({ enabled: false })}
+                  style={{ padding: '7px 12px', borderRadius: 5, fontSize: 11, cursor: cfgSaving ? 'wait' : 'pointer',
+                    border: '1px solid rgba(192,57,43,0.45)', background: 'rgba(192,57,43,0.12)', color: '#e88b82' }}>
+                  Pause game now
+                </button>
+                <button type="button" disabled={cfgSaving} onClick={() => handleSaveConfig({ enabled: true })}
+                  style={{ padding: '7px 12px', borderRadius: 5, fontSize: 11, cursor: cfgSaving ? 'wait' : 'pointer',
+                    border: '1px solid var(--border-gold)', background: 'rgba(201,168,76,0.12)', color: 'var(--gold-light)' }}>
+                  Resume game
+                </button>
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11, color: 'var(--text2)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: (cfgDraft && cfgDraft.enabled === false) ? '#c0392b' : '#27ae60' }} />
+              {(cfgDraft && cfgDraft.enabled === false) ? 'Paused' : 'Live'}
+            </span>
+            <span style={{ color: 'var(--text3)' }}>·</span>
+            <label htmlFor="game-scope" style={{ color: 'var(--text3)' }}>Where it works:</label>
+            <select id="game-scope" disabled={!canEdit || cfgSaving} value={(cfgDraft && cfgDraft.scope) || 'all'}
+              onChange={e => patchConfig({ scope: e.target.value })}
+              style={{ width: 'auto', minWidth: 190, padding: '6px 8px', fontSize: 11 }}>
+              <option value="all">All products</option>
+              <option value="categories">Selected categories only</option>
+              <option value="products">Selected products only</option>
+            </select>
+            {canEdit && (
+              <button type="button" className="gold-btn" disabled={cfgSaving} onClick={() => handleSaveConfig()}
+                style={{ padding: '6px 12px', fontSize: 11 }}>{cfgSaving ? 'Saving...' : 'Save targeting'}</button>
+            )}
+          </div>
+          {cfgDraft && cfgDraft.scope === 'categories' && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+              {categories.length === 0 && <span style={{ fontSize: 11, color: 'var(--text3)' }}>No categories found in the catalogue.</span>}
+              {categories.map(name => {
+                const on = (cfgDraft.categories || []).includes(name);
+                return (
+                  <button key={name} type="button" disabled={!canEdit || cfgSaving} onClick={() => toggleCategory(name)}
+                    aria-pressed={on} style={{ padding: '5px 10px', borderRadius: 4, fontSize: 11, cursor: (!canEdit || cfgSaving) ? 'default' : 'pointer',
+                      border: `1px solid ${on ? 'var(--gold)' : 'var(--border)'}`,
+                      background: on ? 'rgba(201,168,76,0.14)' : 'transparent', color: on ? 'var(--gold-light)' : 'var(--text2)' }}>
+                    {on ? '✓ ' : ''}{name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {cfgDraft && cfgDraft.scope === 'products' && (
+            <div style={{ marginTop: 10 }}>
+              <input type="search" value={productSearch} onChange={e => setProductSearch(e.target.value)}
+                placeholder="Search products by name, category or id..." aria-label="Search products for game discount targeting"
+                style={{ width: '100%', maxWidth: 360, marginBottom: 8, fontSize: 11, padding: '7px 10px' }} />
+              <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
+                {filteredProducts.length === 0 && <p style={{ fontSize: 11, color: 'var(--text3)', padding: 10, margin: 0 }}>No matching products.</p>}
+                {filteredProducts.map(p => {
+                  const on = (cfgDraft.productIds || []).map(Number).includes(Number(p.id));
+                  return (
+                    <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', fontSize: 11,
+                      borderBottom: '1px solid var(--border)', cursor: (!canEdit || cfgSaving) ? 'default' : 'pointer', color: 'var(--text2)' }}>
+                      <input type="checkbox" disabled={!canEdit || cfgSaving} checked={on} onChange={() => toggleId(p.id)} />
+                      <span style={{ flex: 1 }}>{p.name}</span>
+                      <span style={{ color: 'var(--text3)', fontSize: 10 }}>{p.category} · #{p.id}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 14 }}>
           <div>
@@ -3591,7 +3738,7 @@ function GameDiscountsPanel({ canEdit }) {
           </div>
           <div>
             <label htmlFor="game-count" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Codes to generate *</label>
-            <input id="game-count" type="number" min="1" max="100" step="1" disabled={!canEdit || saving}
+            <input id="game-count" type="number" min="1" max="500" step="1" disabled={!canEdit || saving}
               value={form.count} onChange={e => update('count', e.target.value)} placeholder="100" style={{ width: '100%' }} />
           </div>
           <div>
@@ -3611,6 +3758,16 @@ function GameDiscountsPanel({ canEdit }) {
               <option value="replace">Pause old ready codes (Replace)</option>
             </select>
           </div>
+          <div>
+            <label htmlFor="game-min" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Min order (EGP, optional)</label>
+            <input id="game-min" type="number" min="0" step="1" disabled={!canEdit || saving}
+              value={form.minOrderAmount} onChange={e => update('minOrderAmount', e.target.value)} placeholder="No minimum" style={{ width: '100%' }} />
+          </div>
+          <div>
+            <label htmlFor="game-cap" style={{ fontSize: 10, color: 'var(--text3)', display: 'block', marginBottom: 5, textTransform: 'uppercase' }}>Max discount (EGP, optional)</label>
+            <input id="game-cap" type="number" min="0" step="1" disabled={!canEdit || saving}
+              value={form.maxDiscount} onChange={e => update('maxDiscount', e.target.value)} placeholder="No cap" style={{ width: '100%' }} />
+          </div>
         </div>
 
         {canEdit && (
@@ -3619,6 +3776,17 @@ function GameDiscountsPanel({ canEdit }) {
             <Plus size={14} /> {saving ? 'Generating...' : `Generate ${form.count || 50} codes`}
           </button>
         )}
+
+        <div style={{ marginTop: 14, border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px', background: 'var(--bg3)' }}>
+          <div style={{ fontSize: 11, color: 'var(--gold-light)', fontWeight: 600, marginBottom: 6 }}>Marketing playbook</div>
+          <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, lineHeight: 1.8, color: 'var(--text3)' }}>
+            <li>Use <strong>Selected products</strong> or <strong>Selected categories</strong> to push slow-moving stock or high-margin pieces without discounting the whole catalogue.</li>
+            <li>Set a short date window (24–72 hours) for urgency, then use <strong>Replace</strong> to rotate to a fresh percentage or new target group.</li>
+            <li>Add a <strong>Min order</strong> (e.g. 1,500 EGP) to lift basket size, or a <strong>Max discount</strong> cap to protect margin on high-ticket items.</li>
+            <li>Promote the game on product pages and WhatsApp as “Play &amp; Unlock” — the reward code is only revealed to winners, so it never leaks into public posts.</li>
+            <li>Watch <strong>Given to players</strong> and <strong>Used up</strong>: if many winners hold unused codes, pause or rotate to control discount liability.</li>
+          </ul>
+        </div>
 
         {lastBatch.length > 0 && (
           <div style={{ marginTop: 14, border: '1px solid rgba(201,168,76,0.3)', background: 'rgba(201,168,76,0.06)', borderRadius: 8, padding: 12 }}>
@@ -3713,7 +3881,9 @@ function GameDiscountsPanel({ canEdit }) {
                       </td>
                       <td style={{ padding: '9px 6px', color: 'var(--gold-light)' }}>
                         {c.value}%
-                        <div style={{ fontSize: 10, color: 'var(--text3)' }}>{c.usageCount || 0}/{c.usageLimit || 1} uses</div>
+                        <div style={{ fontSize: 10, color: 'var(--text3)' }}>
+                          {c.usageCount || 0} uses{Number(c.usageLimit) >= 1000000 ? ' · unlimited' : ` / ${c.usageLimit || 1}`}
+                        </div>
                       </td>
                       <td style={{ padding: '9px 6px', color: st.color, whiteSpace: 'nowrap' }}>{st.label}</td>
                       <td style={{ padding: '9px 6px', color: 'var(--text3)', whiteSpace: 'nowrap', fontSize: 11 }}>{c.startDate} → {c.endDate}</td>

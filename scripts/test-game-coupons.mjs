@@ -107,9 +107,11 @@ console.log('\n[1] code generator and pool contract');
   eq(pool.parsePoolDescription('SAVE10'), null, 'ignores normal discount codes');
   eq(handler._test.validateBatchInput({ percentage: 10 }).mode, 'add', 'batch mode defaults to Add');
   eq(handler._test.validateBatchInput({ percentage: 10, mode: 'replace' }).mode, 'replace', 'Replace can be chosen explicitly');
-  eq(pool.GAME_CODE_USE_LIMIT, 100, 'each shared game code allows 100 redemptions');
-  eq(handler._test.MAX_PER_BATCH, 100, 'a batch can generate up to 100 codes');
-  eq(handler._test.MAX_AVAILABLE_POOL, 200, 'up to 200 ready codes can be available at once');
+  eq(pool.GAME_CODE_USE_LIMIT, 1000000, 'each shared game code allows effectively unlimited redemptions');
+  eq(handler._test.MAX_PER_BATCH, 500, 'a batch can generate up to 500 codes');
+  eq(handler._test.MAX_AVAILABLE_POOL, 1000, 'up to 1000 ready codes can be available at once');
+  ok(handler._test.validateBatchInput({ percentage: 10, count: 500 }), '500-code batch is accepted');
+  eq(handler._test.validateBatchInput({ percentage: 10, count: 501 }), null, 'more than 500 codes per batch is rejected');
 }
 
 console.log('\n[2] authorization');
@@ -128,7 +130,7 @@ console.log('\n[3] batch generation and validation');
     { percentage: 101, count: 100 },
     { percentage: 10.123, count: 100 },
     { percentage: 10, count: 0 },
-    { percentage: 10, count: 101 },
+    { percentage: 10, count: 501 },
     { percentage: 10, count: 100, startDate: '2026-12-30', endDate: '2026-12-01' },
     { percentage: 10, count: 100, endDate: 'bad-date' },
   ];
@@ -143,35 +145,40 @@ console.log('\n[3] batch generation and validation');
   const rows = db.tables.coupons;
   eq(rows.length, 100, '100 coupon rows were inserted');
   ok(rows.every((r) => r.type === 'percentage' && r.value === 12.5 && r.discountValue === 12.5), 'all codes share the owner percentage');
-  ok(rows.every((r) => r.usageLimit === 100 && r.usageCount === 0 && r.active === true), 'all codes are shared (100 uses) and active');
+  ok(rows.every((r) => r.usageLimit === 1000000 && r.usageCount === 0 && r.active === true),
+    'all codes are shared (effectively unlimited uses) and active');
   ok(rows.every((r) => /^ZASHM_GAME:available:[a-f0-9]{12}$/.test(r.description)), 'all codes carry the available pool tag');
 }
 
-console.log('\n[4] adding by default, explicit replacing and the 200-code cap');
+console.log('\n[4] adding by default, explicit replacing and the 1000-code cap');
 {
   // Default Add keeps every old ready code active alongside the new batch.
-  const added = await call({ percentage: 15, count: 100 });
+  const added = await call({ percentage: 15, count: 500 });
   eq(added.statusCode, 200, 'default Add succeeds');
   eq(added.json.deactivated, 0, 'default Add pauses no old codes');
-  eq(added.json.stats.available, 200, 'old 100 + new 100 are all ready');
+  eq(added.json.stats.available, 600, 'old 100 + new 500 are all ready');
   eq(db.tables.coupons.filter((r) => r.active === false).length, 0, 'no old rows were deactivated or deleted');
 
-  const tooMany = await call({ percentage: 15, count: 1 });
-  eq(tooMany.statusCode, 409, 'default Add cannot exceed the 200-code available cap');
+  const fill = await call({ percentage: 12, count: 400 });
+  eq(fill.statusCode, 200, 'pool can grow to 1000 ready codes');
+  eq(fill.json.stats.available, 1000, '1000 ready codes are available');
 
-  const replace = await call({ percentage: 10, count: 100, mode: 'replace' });
+  const tooMany = await call({ percentage: 15, count: 1 });
+  eq(tooMany.statusCode, 409, 'default Add cannot exceed the 1000-code available cap');
+
+  const replace = await call({ percentage: 10, count: 500, mode: 'replace' });
   eq(replace.statusCode, 200, 'explicit Replace succeeds');
-  eq(replace.json.deactivated, 200, 'old ready batches were paused');
-  eq(replace.json.stats.available, 100, 'new batch is the only ready pool');
-  eq(db.tables.coupons.filter((r) => r.active === false).length, 200, 'old rows kept inactive for history (no destructive delete)');
+  eq(replace.json.deactivated, 1000, 'old ready batches were paused');
+  eq(replace.json.stats.available, 500, 'new batch is the only ready pool');
+  eq(db.tables.coupons.filter((r) => r.active === false).length, 1000, 'old rows kept inactive for history (no destructive delete)');
 }
 
 console.log('\n[5] pause, resume and safe deletion');
 {
   const list = await call({}, { method: 'GET' });
   const ready = list.json.coupons.filter((r) => /^ZASHM_GAME:available:/.test(r.description) && r.active);
-  eq(ready.length, 100, 'GET returns 100 ready codes after the last rotation');
-  eq(ready.length, 100, 'GET returns 100 active codes');
+  eq(ready.length, 500, 'GET returns 500 ready codes after the last rotation');
+  eq(ready.length, 500, 'GET returns 500 active codes');
 
   const nonGame = { id: 999, code: 'SAVE10', description: 'Summer promo', active: true, usageCount: 0, usageLimit: 1 };
   db.tables.coupons.unshift(nonGame);
@@ -180,7 +187,7 @@ console.log('\n[5] pause, resume and safe deletion');
 
   const target = ready[0];
   eq((await call({ id: target.id, active: false }, { method: 'PATCH' })).statusCode, 200, 'pause succeeds');
-  eq((await call({}, { method: 'GET' })).json.stats.available, 99, 'paused code leaves the ready pool');
+  eq((await call({}, { method: 'GET' })).json.stats.available, 499, 'paused code leaves the ready pool');
   eq((await call({ id: target.id, active: true }, { method: 'PATCH' })).statusCode, 200, 'resume succeeds');
 
   const mutate = (id, patch) => Object.assign(db.tables.coupons.find((r) => r.id === id), patch);
@@ -196,13 +203,13 @@ console.log('\n[5] pause, resume and safe deletion');
 
   eq((await call({ id: target.id }, { method: 'DELETE' })).statusCode, 200, 'unused ready code can be deleted');
   const statsAfter = (await call({}, { method: 'GET' })).json.stats;
-  eq(statsAfter.available, 98, 'ready pool reflects the deleted code');
+  eq(statsAfter.available, 498, 'ready pool reflects the deleted code');
   eq(statsAfter.assigned, 1, 'legacy assigned code stays counted');
 
-  mutate(ready[2].id, { usageCount: 100 });
+  mutate(ready[2].id, { usageCount: 1000000 });
   const statsExhausted = (await call({}, { method: 'GET' })).json.stats;
-  eq(statsExhausted.redeemed, 1, 'shared code leaves the ready pool only when all 100 uses are spent');
-  eq(statsExhausted.available, 97, 'other shared codes remain ready');
+  eq(statsExhausted.redeemed, 1, 'shared code leaves the ready pool only when its full usage limit is spent');
+  eq(statsExhausted.available, 497, 'other shared codes remain ready');
 }
 
 console.log('\n[6] admin dispatcher and frontend contracts');
@@ -221,8 +228,8 @@ console.log('\n[6] admin dispatcher and frontend contracts');
   ok(/function GameDiscountsPanel/.test(adminSrc) && /adminPage === 'game'/.test(adminSrc), 'GameDiscountsPanel is rendered for the game page');
   ok(/generateGameCoupons|refreshGameCoupons/.test(adminSrc), 'panel calls the game coupon pool actions');
   ok(/mode: 'add'/.test(adminSrc) && /Keep old codes active \(Add\)/.test(adminSrc), 'panel defaults to Add so old codes stay active');
-  ok(/count > 100/.test(adminSrc) && /max="100"/.test(adminSrc) && /count: '100'/.test(adminSrc), 'panel allows 100-code batches');
-  ok(/100 customers/.test(adminSrc), 'panel explains that each shared code can be redeemed by up to 100 customers');
+  ok(/count > 500/.test(adminSrc) && /max="500"/.test(adminSrc) && /count: '100'/.test(adminSrc), 'panel allows up to 500-code batches');
+  ok(/1,000,000 redemptions/.test(adminSrc), 'panel explains that each shared code is effectively unlimited');
   const authSrc = read('src/lib/auth.js');
   ok(/game: 'discounts\.read'/.test(authSrc), 'game page uses the existing discounts.read permission');
   const storeSrc = read('src/store.js');
@@ -232,6 +239,68 @@ console.log('\n[6] admin dispatcher and frontend contracts');
   ok(/api\/admin\/_game-coupons\.js/.test(workerSrc), 'Worker bundles the admin game coupon handler');
   const vercel = JSON.parse(read('vercel.json'));
   ok((vercel.rewrites || []).some((r) => r.source === '/api/admin/game-coupons'), 'Vercel rewrites /api/admin/game-coupons');
+}
+
+console.log('\n[7] game status and product targeting config');
+{
+  eq(handler._test.validateConfigInput({}),
+    { config: { enabled: true, scope: 'all', productIds: [], categories: [] } },
+    'config defaults to live across all products');
+  eq(handler._test.validateConfigInput({ enabled: false }).config.enabled, false, 'pause flag is preserved');
+  eq(handler._test.validateConfigInput({ scope: 'products', productIds: [5, 5, '6', 0, -1, 'x'] }).config,
+    { enabled: true, scope: 'products', productIds: [5, 6], categories: [] },
+    'product scope normalizes and dedupes ids');
+  ok(/Choose at least one product/.test(handler._test.validateConfigInput({ scope: 'products' }).error || ''),
+    'empty product scope is rejected');
+  ok(/Choose at least one category/.test(handler._test.validateConfigInput({ scope: 'categories', categories: [] }).error || ''),
+    'empty category scope is rejected');
+  eq(handler._test.validateConfigInput({ scope: 'categories', categories: [' Dresses ', '<b>'] }).config.categories,
+    ['Dresses', 'b'], 'category scope trims and strips angle brackets');
+
+  eq((await call({ action: 'config', config: { enabled: false } }, { perms: 'discounts.read' })).statusCode, 403,
+    'saving game config requires discounts.write');
+  eq((await call({ action: 'config', config: { scope: 'products', productIds: [] } })).statusCode, 422,
+    'saving an empty product scope is rejected by the API');
+
+  const paused = await call({ action: 'config', config: { enabled: false, scope: 'all' } });
+  eq(paused.statusCode, 200, 'pause config saves');
+  eq(paused.json.config.enabled, false, 'pause response reflects the saved state');
+  const configRows = () => db.tables.coupons.filter((r) => r.code === 'ZASHMGAMECONFIG');
+  eq(configRows().length, 1, 'config is stored as one internal coupon row');
+  eq(configRows()[0].active, false, 'internal config row is never an active coupon');
+  ok(configRows()[0].description.startsWith('ZASHM_GAME:config:v1'), 'config is tagged in the description');
+
+  const listed = await call({}, { method: 'GET' });
+  eq(listed.json.config.enabled, false, 'GET returns the stored config');
+
+  const targeted = await call({ action: 'config', config: { enabled: true, scope: 'products', productIds: [11, 22, 22] } });
+  eq(targeted.statusCode, 200, 'product targeting saves');
+  eq(targeted.json.config.productIds, [11, 22], 'targeted product ids are normalized');
+  eq(configRows().length, 1, 'updating config reuses the same row');
+
+  const reset = await call({ action: 'config', config: { enabled: true, scope: 'all', productIds: [], categories: [] } });
+  eq(reset.statusCode, 200, 'resume/all-products config saves');
+  eq(reset.json.config, { enabled: true, scope: 'all', productIds: [], categories: [] }, 'config returns to all products');
+
+  const adminReq = new EventEmitter();
+  adminReq.method = 'GET';
+  adminReq.query = {};
+  adminReq.headers = { 'x-test-perms': 'discounts.read' };
+  const adminRes = new Res();
+  await adminCoupons(adminReq, adminRes);
+  eq(adminRes.statusCode, 200, '/api/admin/coupons lists normal coupons');
+  ok(adminRes.json.discounts.some((d) => d.code === 'SAVE10'), 'normal SAVE10 coupon stays visible');
+  ok(!adminRes.json.discounts.some((d) => d.code === 'ZASHMGAMECONFIG'), 'internal config row is hidden from the discounts list');
+  ok(!adminRes.json.discounts.some((d) => String(d.description || '').startsWith('ZASHM_GAME:')), 'game pool codes are hidden from the discounts list');
+
+  const adminSrc = readFileSync(join(ROOT, 'src/pages/AdminApp.js'), 'utf8');
+  ok(/Pause game now/.test(adminSrc) && /Resume game/.test(adminSrc), 'admin panel has pause and resume controls');
+  ok(/Selected products only/.test(adminSrc) && /Selected categories only/.test(adminSrc), 'admin panel offers product and category targeting');
+  ok(/saveGameCouponConfig/.test(adminSrc), 'admin panel calls the config save action');
+  ok(/Marketing playbook/.test(adminSrc), 'admin panel shows the marketing playbook');
+  const storeSrc = readFileSync(join(ROOT, 'src/store.js'), 'utf8');
+  ok(/saveGameCouponConfig/.test(storeSrc) && /action: 'config'/.test(storeSrc), 'store exposes saveGameCouponConfig');
+  ok(/gameCouponsConfig/.test(storeSrc), 'store holds the game config state');
 }
 
 console.log(`\ngame-coupons: ${pass} passed, ${fail} failed`);

@@ -343,6 +343,7 @@ export const useStore = create((set, get) => ({
   // Admin-only pool for the Match & Unlock game: unique, single-use codes.
   gameCoupons: [],
   gameCouponsStats: { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 },
+  gameCouponsConfig: { enabled: true, scope: 'all', productIds: [], categories: [] },
   gameCouponsLoadStatus: 'idle',
   gameCouponsError: null,
   // Public offers are read-only for shoppers; the admin copy is loaded from
@@ -1316,6 +1317,7 @@ export const useStore = create((set, get) => ({
       set({
         gameCoupons: Array.isArray(payload.coupons) ? payload.coupons : [],
         gameCouponsStats: payload.stats || { total: 0, available: 0, assigned: 0, redeemed: 0, inactive: 0 },
+        gameCouponsConfig: payload.config || { enabled: true, scope: 'all', productIds: [], categories: [] },
         gameCouponsLoadStatus: 'success',
         gameCouponsError: null,
       });
@@ -1340,6 +1342,12 @@ export const useStore = create((set, get) => ({
 
   updateGameCoupon: async (id, active) => {
     const payload = await api.patch('/admin/game-coupons', { id, active });
+    await get().refreshGameCoupons();
+    return payload;
+  },
+
+  saveGameCouponConfig: async (config) => {
+    const payload = await api.post('/admin/game-coupons', { action: 'config', config });
     await get().refreshGameCoupons();
     return payload;
   },
@@ -1372,9 +1380,15 @@ export const useStore = create((set, get) => ({
     if (!normalized) return { success: false, error: 'Please enter a discount code.' };
 
     try {
+      const cartItems = (get().cart || []).map((item) => ({
+        productId: item && item.product ? item.product.id : item && item.productId,
+        category: item && item.product ? item.product.category : item && item.category,
+        qty: item && item.qty,
+      }));
       const payload = await api.post('/coupons/validate', {
         code: normalized,
         subtotal: get().cartSubtotal(),
+        items: cartItems,
       }, { timeoutMs: 15000 });
       const discount = payload && payload.valid ? normalizeClientDiscount(payload.discount) : null;
       if (!discount) {

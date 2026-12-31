@@ -12,7 +12,8 @@
  * Every coupon is percentage-based with the owner's chosen value and a code of
  * the form PLAYXXXXXXXX. Codes are shared: each winner receives one from the
  * ready pool (preferring the least-used codes so the batch spreads evenly), and
- * each code can be redeemed by up to GAME_CODE_USE_LIMIT customers. Checkout
+ * each code stays valid for up to GAME_CODE_USE_LIMIT redemptions — effectively
+ * unlimited without changing the SQL checkout functions. Checkout
  * (`api/orders.js` + `supabase/atomic_place_order.sql`) remains the final
  * authority and increments usageCount atomically.
  *
@@ -20,13 +21,19 @@
  * single-use batches are still parsed for existing rows.
  */
 
-const GAME_CODE_USE_LIMIT = 100;
+// The SQL checkout functions treat usageLimit=0 as "no uses remaining", so an
+// effectively unlimited shared code uses the largest value accepted by the
+// admin coupon validator (1,000,000) instead of a NULL/0 semantics change.
+const GAME_CODE_USE_LIMIT = 1000000;
 const POOL_AVAILABLE = 'ZASHM_GAME:available:';
 const POOL_ASSIGNED = 'ZASHM_GAME:assigned:';
 const POOL_QUERY = 'ZASHM_GAME:%';
 const BATCH_RE = /^[a-f0-9]{12}$/;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const GAME_CODE_RE = /^PLAY[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/;
+const GAME_CONFIG_CODE = 'ZASHMGAMECONFIG';
+const GAME_CONFIG_DESCRIPTION = 'ZASHM_GAME:config:v1';
+const DEFAULT_GAME_CONFIG = { enabled: true, scope: 'all', productIds: [], categories: [] };
 const GAME_COUPON_COLUMNS = [
   'id', 'code', 'type', 'value', 'discountValue', 'active', 'description',
   'startDate', 'endDate', 'usageLimit', 'usageCount', 'minOrderAmount', 'maxDiscount',
@@ -54,6 +61,66 @@ function parsePoolDescription(description) {
     return { state: 'assigned', batch, visitorHash };
   }
   return null;
+}
+
+function parseGameConfigRow(row) {
+  if (!row || typeof row !== 'object') return { ...DEFAULT_GAME_CONFIG };
+  const desc = typeof row.description === 'string' ? row.description : '';
+  if (!desc.startsWith(GAME_CONFIG_DESCRIPTION)) return { ...DEFAULT_GAME_CONFIG };
+  const raw = desc.slice(GAME_CONFIG_DESCRIPTION.length).replace(/^\n/, '');
+  if (!raw) return { ...DEFAULT_GAME_CONFIG };
+  try {
+    const parsed = JSON.parse(raw);
+    const scope = parsed && ['all', 'categories', 'products'].includes(parsed.scope) ? parsed.scope : 'all';
+    const productIds = Array.isArray(parsed && parsed.productIds)
+      ? [...new Set(parsed.productIds.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200)
+      : [];
+    const categories = Array.isArray(parsed && parsed.categories)
+      ? [...new Set(parsed.categories.map((v) => String(v || '').trim()).filter(Boolean))].slice(0, 50)
+      : [];
+    return {
+      enabled: parsed && parsed.enabled === false ? false : true,
+      scope,
+      productIds,
+      categories,
+    };
+  } catch {
+    return { ...DEFAULT_GAME_CONFIG };
+  }
+}
+
+function serializeGameConfig(config) {
+  const safe = config && typeof config === 'object' ? config : {};
+  const normalized = {
+    enabled: safe.enabled !== false,
+    scope: ['all', 'categories', 'products'].includes(safe.scope) ? safe.scope : 'all',
+    productIds: Array.isArray(safe.productIds)
+      ? [...new Set(safe.productIds.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200)
+      : [],
+    categories: Array.isArray(safe.categories)
+      ? [...new Set(safe.categories.map((v) => String(v || '').trim()).filter(Boolean))].slice(0, 50)
+      : [],
+  };
+  return GAME_CONFIG_DESCRIPTION + '\n' + JSON.stringify(normalized);
+}
+
+function isGameConfigRow(row) {
+  return Boolean(row && typeof row.description === 'string' && row.description.startsWith(GAME_CONFIG_DESCRIPTION));
+}
+
+function gameCouponAppliesToProduct(config, product, category) {
+  const cfg = config && typeof config === 'object' ? config : DEFAULT_GAME_CONFIG;
+  if (cfg.scope === 'categories') {
+    const cat = String(category || (product && product.category) || '').trim().toLowerCase();
+    const allowed = Array.isArray(cfg.categories) ? cfg.categories.map((v) => String(v).trim().toLowerCase()).filter(Boolean) : [];
+    return allowed.length > 0 ? allowed.includes(cat) : false;
+  }
+  if (cfg.scope === 'products') {
+    const id = Number(product && (product.id ?? product.productId));
+    const allowed = Array.isArray(cfg.productIds) ? cfg.productIds.map((n) => Number(n)) : [];
+    return Number.isInteger(id) && id > 0 ? allowed.includes(id) : false;
+  }
+  return true;
 }
 
 function makeBatchId(crypto) {
@@ -101,8 +168,15 @@ module.exports = {
   POOL_ASSIGNED,
   POOL_QUERY,
   GAME_CODE_RE,
+  GAME_CONFIG_CODE,
+  GAME_CONFIG_DESCRIPTION,
+  DEFAULT_GAME_CONFIG,
   GAME_COUPON_COLUMNS,
   parsePoolDescription,
+  parseGameConfigRow,
+  serializeGameConfig,
+  isGameConfigRow,
+  gameCouponAppliesToProduct,
   assignedDescription,
   makeBatchId,
   randomGameCode,

@@ -37,7 +37,7 @@ function makeDeck() {
  * /api/game for a signed play token, and a win reveals a gift box that opens to
  * the server-issued coupon and its discount percentage.
  */
-export default function MemoryDiscountGame() {
+export default function MemoryDiscountGame({ productId = null, category = '' }) {
   const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [deck, setDeck] = useState(() => makeDeck());
@@ -54,6 +54,8 @@ export default function MemoryDiscountGame() {
   const [playToken, setPlayToken] = useState('');
   const [rewardAvailable, setRewardAvailable] = useState(false);
   const [rewardLocked, setRewardLocked] = useState(false);
+  const [gameEnabled, setGameEnabled] = useState(true);
+  const [gameApplicable, setGameApplicable] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState('');
   const [rewardCode, setRewardCode] = useState('');
@@ -183,8 +185,22 @@ export default function MemoryDiscountGame() {
       setRewardLocked(false);
     }
     try {
-      const data = await apiFetch('/game', { method: 'POST', body: { action: 'start' } });
+      const data = await apiFetch('/game', { method: 'POST', body: { action: 'start', productId, category } });
       if (sessionRef.current !== sessionId) return;
+      const enabled = data && data.enabled === false ? false : true;
+      const applicable = data && data.applicable === false ? false : true;
+      setGameEnabled(enabled);
+      setGameApplicable(applicable);
+      if (!enabled || !applicable) {
+        stopTimer();
+        stopCountdown();
+        setCountdown(0);
+        setStatus('idle');
+        setPlayToken('');
+        setRewardAvailable(false);
+        setRewardLocked(false);
+        return;
+      }
       const locked = Boolean(data && data.rewardLocked && data.activeReward && data.activeReward.code);
       if (locked) {
         // One active reward per visitor: show the existing code instead of
@@ -241,7 +257,25 @@ export default function MemoryDiscountGame() {
     }
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await apiFetch('/game', { method: 'POST', body: { action: 'status', productId, category } });
+        if (cancelled) return;
+        setGameEnabled(data && data.enabled === false ? false : true);
+        setGameApplicable(data && data.applicable === false ? false : true);
+      } catch {
+        if (!cancelled) { setGameEnabled(true); setGameApplicable(true); }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [productId, category]);
+
+  const gameVisible = gameEnabled && gameApplicable;
+
   const openDrawer = () => {
+    if (!gameVisible) return;
     resetBoard(false);
     setOpen(true);
     beginSession();
@@ -391,6 +425,8 @@ export default function MemoryDiscountGame() {
     borderStyle: 'solid',
     ...position,
   });
+
+  if (!gameVisible) return null;
 
   return (
     <div className="size-finder" style={{ marginTop: -16, marginBottom: 28 }}>

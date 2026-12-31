@@ -1,6 +1,12 @@
 'use strict';
 
 const {
+  isGameConfigRow,
+  parseGameConfigRow,
+  gameCouponAppliesToProduct,
+  GAME_CONFIG_CODE,
+} = require('./_game-pool');
+const {
   json,
   safeLogError,
   applyCors,
@@ -525,7 +531,7 @@ async function placeOrder(req, res) {
       const today = cairoDateString();
       const { data: c, error: couponErr } = await sb
         .from('coupons')
-        .select('code, type, value, discountValue, minOrderAmount, maxDiscount, active, startDate, endDate, usageLimit, usageCount')
+        .select('code, type, value, discountValue, minOrderAmount, maxDiscount, active, startDate, endDate, usageLimit, usageCount, description')
         .eq('code', couponCode)
         .abortSignal(orderDbSignal())
         .maybeSingle();
@@ -540,6 +546,32 @@ async function placeOrder(req, res) {
       if (!couponIsRedeemable(c, today)) {
         const msg = 'This discount code is no longer available. Please remove it and try again.';
         return json(res, 422, { success: false, error: msg, errors: [msg] });
+      }
+      // Game discount scope is enforced server-side: the owner can pause the
+      // whole game or limit it to selected products/categories at any time.
+      if (typeof c.description === 'string' && c.description.startsWith('ZASHM_GAME:')) {
+        const { data: cfgRows, error: cfgErr } = await sb
+          .from('coupons')
+          .select('code,description,active')
+          .eq('code', GAME_CONFIG_CODE)
+          .abortSignal(orderDbSignal())
+          .limit(1);
+        if (cfgErr) {
+          console.error('Order game config lookup failed:', cfgErr.code || 'unknown');
+          await acceptPending('game_config_lookup');
+          return;
+        }
+        const cfgRow = Array.isArray(cfgRows) ? cfgRows.find(isGameConfigRow) || cfgRows[0] || null : cfgRows || null;
+        const config = parseGameConfigRow(cfgRow);
+        const applies = config.enabled !== false && orderItems.some((it) => {
+          const prod = productMap.get(it.productId);
+          const category = prod && prod.category ? prod.category : it.category;
+          return gameCouponAppliesToProduct(config, { id: it.productId, category }, category);
+        });
+        if (!applies) {
+          const msg = 'This discount code is no longer available for these items. Please remove it and try again.';
+          return json(res, 422, { success: false, error: msg, errors: [msg] });
+        }
       }
       const priced = computeCouponDiscount(c, subtotal);
       if (!priced.ok) {

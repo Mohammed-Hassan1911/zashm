@@ -35,6 +35,7 @@ const {
   couponMaxDiscount,
   couponIsRedeemable,
 } = require('../_lib');
+const { isGameConfigRow, gameCouponAppliesToProduct, parseGameConfigRow, GAME_CONFIG_CODE } = require('../_game-pool');
 
 // A shopper normally validates once when applying a code and once more when
 // the cart/checkout page re-opens. 10 per minute still leaves room for retries
@@ -167,7 +168,7 @@ async function handler(req, res) {
       const sb = supabaseAdmin();
       return await sb
         .from('coupons')
-        .select('code, type, value, discountValue, minOrderAmount, maxDiscount, active, startDate, endDate, usageLimit, usageCount')
+        .select('code, type, value, discountValue, minOrderAmount, maxDiscount, active, startDate, endDate, usageLimit, usageCount, description')
         .eq('code', input.code)
         .maybeSingle();
     } catch (err) {
@@ -197,7 +198,43 @@ async function handler(req, res) {
       });
     }
 
-    const result = evaluateCoupon(data, cairoDateString(), input.code, subtotalInput.subtotal);
+    let result = evaluateCoupon(data, cairoDateString(), input.code, subtotalInput.subtotal);
+    if (result.valid && data && typeof data.description === 'string' && data.description.startsWith('ZASHM_GAME:')) {
+      const items = Array.isArray(body && body.items) ? body.items : [];
+      try {
+        const sb = supabaseAdmin();
+        const { data: cfgRows, error: cfgErr } = await sb.from('coupons').select('code,description,active').eq('code', GAME_CONFIG_CODE).limit(1);
+        if (cfgErr) throw cfgErr;
+        const cfgRow = Array.isArray(cfgRows) ? cfgRows.find(isGameConfigRow) || cfgRows[0] || null : cfgRows || null;
+        const config = parseGameConfigRow(cfgRow);
+        if (config.enabled === false) {
+          result = { valid: false, error: INVALID_MESSAGE };
+        } else if (items.length > 0) {
+          const ids = [...new Set(items.map((it) => Number(it && (it.productId ?? it.id))).filter((n) => Number.isInteger(n) && n > 0))];
+          let products = [];
+          if (ids.length > 0) {
+            const { data: prods, error: prodErr } = await sb.from('products_public').select('id,category').in('id', ids);
+            if (prodErr) throw prodErr;
+            products = Array.isArray(prods) ? prods : [];
+          }
+          const byId = new Map(products.map((p) => [Number(p.id), p]));
+          const applicable = config.scope === 'all' ? true : items.some((it) => {
+            const id = Number(it && (it.productId ?? it.id));
+            const p = byId.get(id);
+            // Scoped codes require the product to exist in the public catalogue;
+            // never trust a client-supplied category when the lookup misses.
+            if (!p) return false;
+            const category = p.category || '';
+            return gameCouponAppliesToProduct(config, { id, category }, category);
+          });
+          if (!applicable) result = { valid: false, error: 'This discount code is not valid for the selected products.' };
+        }
+      } catch (e) {
+        console.error('Coupon product-scope check failed:', (e && e.code) || 'unknown');
+        // Fail open for scope check errors would weaken control; fail closed.
+        result = { valid: false, error: 'Could not validate the discount code. Please try again.' };
+      }
+    }
     if (!result.valid) {
       await rateLimitSharedStrict(lockKey, CODE_LOCK_ATTEMPTS, CODE_LOCK_WINDOW_MS);
     } else if (lock.count > 0) {

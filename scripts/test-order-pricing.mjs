@@ -117,6 +117,7 @@ function makeDb() {
       endDate: '2099-12-31',
       usageLimit: 100,
       usageCount: 0,
+      description: '',
       ...over,
     };
   }
@@ -130,6 +131,7 @@ function makeDb() {
         in(col, vals) { q._ids = (vals || []).map(Number); return q; },
         eq(col, val) { q._filter = { col, val }; return q; },
         order() { return q; },
+        limit() { return q; },
         abortSignal() { return q; },
         async maybeSingle() {
           await sleep(1);
@@ -154,6 +156,14 @@ function makeDb() {
               }
               const rows = [...state.products.values()]
                 .filter((p) => !q._ids || q._ids.includes(Number(p.id)));
+              return { data: JSON.parse(JSON.stringify(rows)), error: null };
+            }
+            if (table === 'coupons') {
+              if (state.failCoupons) {
+                return { data: null, error: { message: 'database unavailable', code: 'XX000' } };
+              }
+              const rows = [...state.coupons.values()]
+                .filter((r) => !q._filter || String(r[q._filter.col]) === String(q._filter.val));
               return { data: JSON.parse(JSON.stringify(rows)), error: null };
             }
             return { data: [], error: null };
@@ -795,6 +805,73 @@ console.log('\n[15] normal refusals stay silent, successful orders notify normal
     ok(!body.text.includes('/admin'), 'no admin URL leaks into the copyable message body');
   } finally {
     releaseNotifications();
+  }
+}
+
+// ─── [16] game discount pause + product/category scope at checkout ──────────
+console.log('\n[16] game coupon pause and product scope are enforced at checkout');
+{
+  const gameCoupon = {
+    code: 'PLAYABCD2345',
+    type: 'percentage',
+    value: 10,
+    discountValue: 10,
+    minOrderAmount: null,
+    maxDiscount: null,
+    active: true,
+    startDate: '2020-01-01',
+    endDate: '2099-12-31',
+    usageLimit: 1000000,
+    usageCount: 0,
+    description: 'ZASHM_GAME:assigned:aaaaaaaaaaaa:0123456789ab',
+  };
+  const configRow = (cfg) => ({
+    id: 5000,
+    code: 'ZASHMGAMECONFIG',
+    type: 'percentage',
+    value: 1,
+    discountValue: 1,
+    active: false,
+    startDate: '2020-01-01',
+    endDate: '2099-12-31',
+    usageLimit: 1,
+    usageCount: 0,
+    minOrderAmount: 0,
+    maxDiscount: null,
+    description: 'ZASHM_GAME:config:v1\n' + JSON.stringify(cfg),
+  });
+  const run = async (cfg, coupon = gameCoupon) => {
+    seed({ coupon });
+    if (cfg) state.coupons.set('ZASHMGAMECONFIG', configRow(cfg));
+    return place({ coupon: coupon.code });
+  };
+
+  eq((await run(null)).status, 200, 'game coupon works on all products by default');
+  eq((await run({ enabled: false, scope: 'all', productIds: [], categories: [] })).status, 422,
+    'pausing the game rejects game coupons at checkout');
+  eq((await run({ enabled: true, scope: 'products', productIds: [999], categories: [] })).status, 422,
+    'game coupon rejected when the cart product is not targeted');
+  eq((await run({ enabled: true, scope: 'products', productIds: [1], categories: [] })).status, 200,
+    'game coupon accepted when the cart product is targeted');
+  eq((await run({ enabled: true, scope: 'categories', categories: ['Shoes'], productIds: [] })).status, 422,
+    'game coupon rejected when the cart category is not targeted');
+  eq((await run({ enabled: true, scope: 'categories', categories: ['Dresses'], productIds: [] })).status, 200,
+    'game coupon accepted when the cart category is targeted');
+
+  const normal = { ...gameCoupon, code: 'SAVE10', description: 'Summer promo' };
+  eq((await run({ enabled: false, scope: 'all', productIds: [], categories: [] }, normal)).status, 200,
+    'pausing the game does not affect normal discount codes');
+
+  const ordersSrc = readFileSync(new URL('../api/orders.js', import.meta.url), 'utf8');
+  ok(/gameCouponAppliesToProduct/.test(ordersSrc) && /GAME_CONFIG_CODE/.test(ordersSrc),
+    'orders.js enforces the shared game config helper');
+  captureNotifications();
+  try {
+    const r = await run({ enabled: false, scope: 'all', productIds: [], categories: [] });
+    eq(r.status, 422, 'paused game refusal is a 422');
+    eq(notifyCalls.length, 0, 'business refusal stays silent (no Telegram failure alert)');
+  } finally {
+    global.fetch = realFetch;
   }
 }
 

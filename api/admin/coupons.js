@@ -23,6 +23,12 @@ function getId(req, body) {
   return String(q).trim();
 }
 
+function isGameSystemCoupon(row) {
+  const code = String((row && row.code) || '').trim().toUpperCase();
+  const desc = String((row && row.description) || '');
+  return code === 'ZASHMGAMECONFIG' || desc.startsWith('ZASHM_GAME:');
+}
+
 // Log the error code only. Driver messages can embed coupon data, for example:
 // duplicate key value violates unique constraint ... Key (code)=(SAVE10).
 function logCouponError(action, err) {
@@ -54,7 +60,8 @@ async function listCoupons(req, res) {
     const sb = supabaseAdmin();
     const { data, error } = await sb.from('coupons').select(COUPON_COLUMNS);
     if (error) throw error;
-    return json(res, 200, { discounts: Array.isArray(data) ? data : [] });
+    const discounts = (Array.isArray(data) ? data : []).filter((row) => !isGameSystemCoupon(row));
+    return json(res, 200, { discounts });
   } catch (err) {
     logCouponError('Coupon list failed:', err);
     return json(res, 500, { error: 'Could not load discounts' });

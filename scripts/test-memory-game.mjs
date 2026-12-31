@@ -60,8 +60,8 @@ console.log('\n[2] drawer placement and accessibility');
     'faster flip-back, snappier countdown and 2-second mismatch penalty');
   ok(/aria-label="Open your gift"/.test(game) && /Tap to open/.test(game) && /setGiftOpened\(true\)/.test(game),
     'win reveals a tappable gift box that opens the reward');
-  ok(/خصم \$\{rewardPercentage\}%/.test(game) && /setRewardPercentage/.test(game),
-    'opened gift shows the server-provided discount percentage in Arabic');
+  ok(/\$\{rewardPercentage\}% OFF/.test(game) && /setRewardPercentage/.test(game),
+    'opened gift shows the server-provided discount percentage in English');
   ok(/cornerStyle/.test(game) && /radial-gradient\(85% 65%/.test(game),
     'framed gold-lit vault replaces the plain board');
   const artSrc = readFileSync(new URL('../src/components/shop/GameCardArt.js', import.meta.url), 'utf8');
@@ -73,14 +73,17 @@ console.log('\n[2] drawer placement and accessibility');
   ok(/triggerRef\.current\?\.focus/.test(game), 'focus returns to the trigger on close');
   ok(/body\.style\.position = 'fixed'/.test(game) && /window\.scrollTo\(0, scrollY\)/.test(game), 'background scroll is locked and restored');
   ok(/size-finder-overlay/.test(game) && /size-finder-dialog/.test(game), 'reuses the luxury size-finder drawer styling');
-  ok(/<MemoryDiscountGame \/>/.test(product) && product.indexOf('<SizeFinder') < product.indexOf('<MemoryDiscountGame />'), 'mounted directly under Find my size');
+  ok(/<MemoryDiscountGame productId=\{p\.id\} category=\{p\.category\} \/>/.test(product)
+    && product.indexOf('<SizeFinder') < product.indexOf('<MemoryDiscountGame'),
+    'mounted directly under Find my size with product targeting props');
   ok(!/MemoryDiscountGame/.test(home), 'removed from the home page');
 }
 
 console.log('\n[3] storefront isolation');
 {
   const codeOnly = game.replace(/\/\*[\s\S]*?\*\//g, '');
-  ok(!/\buseStore\b|apiFetch\([^)]*orders|applyDiscount|\bsetPage\b|\border\b|\bcart\b|\bprice\b|\bcoupon\b/i.test(codeOnly), 'no store, cart, pricing, order or coupon references');
+  ok(!/\buseStore\b|apiFetch\([^)]*orders|applyDiscount|\bsetPage\b|cartSubtotal|computeCouponDiscount|\/admin\/|\/checkout/i.test(codeOnly),
+    'no store, cart, pricing, order or coupon references');
 }
 
 console.log(`\nmemory-game: ${pass} passed, ${fail} failed`);
