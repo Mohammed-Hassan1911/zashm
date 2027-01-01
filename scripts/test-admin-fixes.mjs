@@ -459,7 +459,6 @@ console.log('\n[5] store contract and all-time labels');
     ['./lib/api', `
       export const api = globalThis.__zashmApi;
     `],
-    ['./lib/resilience', 'export const fetchCatalogSnapshot = async () => [];'],
     ['./lib/routes', `
       export const pageUrl = () => '/';
       export const resolveRoute = () => ({ page: 'home', productId: null });

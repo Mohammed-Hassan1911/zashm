@@ -3,7 +3,6 @@ import { db, trackEvent } from './lib/security';
 import { fetchPublicProducts, SUPABASE_URL } from './lib/supabase'; // قراءة الكتالوج العام فقط
 import { api } from './lib/api';
 import { bundleSavingsForCart } from './lib/bundles';
-import { fetchCatalogSnapshot } from './lib/resilience';
 import { pageUrl, resolveRoute, syncLocationToStore } from './lib/routes';
 import { clearOrderConfirmation } from './lib/orderConfirmation.mjs';
 import { effectivePrice, hasInvalidVariantConfig, hasVariantStock, isSellableVariant, sellableStockFor } from './lib/pricing';
@@ -309,25 +308,13 @@ function normalizeProductRow(p) {
   };
 }
 
-// Backup catalogue: the same-origin snapshot written by
-// scripts/resilience-sync.mjs. Used only when the live view is unreachable.
-async function readSnapshotProducts() {
-  try {
-    const rows = await fetchCatalogSnapshot();
-    return rows.map(normalizeProductRow);
-  } catch (err) {
-    console.error('Catalogue snapshot unavailable:', (err && err.message) || err);
-    return null;
-  }
-}
-
 // ─── ZUSTAND STORE ──────────────────────────────────────────────────────────
 export const useStore = create((set, get) => ({
   products: db.getAll('products') || [],
   productsLoading: false,
   productsLoadStatus: 'idle',
   productsError: null,
-  // 'live' = Supabase view, 'snapshot' = backup JSON, 'cache' = persisted copy.
+  // 'live' = Supabase view, 'cache' = persisted copy.
   productsSource: 'cache',
   productsDegraded: false,
   // Admin-only copy read from /api/admin/products. It is intentionally kept
@@ -387,28 +374,16 @@ export const useStore = create((set, get) => ({
         failure = (err && err.message) || 'Could not load products';
       }
 
-      // The live view is unreachable. Serve the catalogue snapshot so a new
-      // visitor still sees the collection, and flag the page as degraded so the
-      // WhatsApp fallback appears. Never hide cached rows behind a hard error.
+      // The live view is unreachable. Keep any persisted catalogue already in
+      // localStorage, flag the page as degraded/error so the storefront can
+      // offer the WhatsApp fallback, and never invent a stale catalogue copy.
       console.error('Failed to fetch online products:', failure);
-      const snapshot = await readSnapshotProducts();
-      if (snapshot && snapshot.length > 0) {
-        db.setAll('products', snapshot);
-        set({
-          products: snapshot,
-          productsLoadStatus: 'success',
-          productsSource: 'snapshot',
-          productsDegraded: true,
-          productsError: failure,
-        });
-      } else {
-        set({
-          productsLoadStatus: 'error',
-          productsSource: 'cache',
-          productsDegraded: true,
-          productsError: failure,
-        });
-      }
+      set({
+        productsLoadStatus: 'error',
+        productsSource: 'cache',
+        productsDegraded: true,
+        productsError: failure,
+      });
     } finally {
       set({ productsLoading: false });
     }
@@ -732,8 +707,8 @@ export const useStore = create((set, get) => ({
   // invalid variant configuration. blocking: true means the order cannot succeed,
   // so the line is marked and offers Remove — the bag is never edited silently.
   // Only a LIVE catalogue is complete enough to declare a line unavailable.
-  // On a snapshot/cache fallback (or before load) the server stays the only
-  // authority, so a legitimately orderable product is never falsely blocked.
+  // On a cache fallback (or before load) the server stays the only authority,
+  // so a legitimately orderable product is never falsely blocked.
   cartLineIssues: () => {
     const cart = get().cart || [];
     const products = get().products || [];

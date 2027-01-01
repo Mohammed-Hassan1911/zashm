@@ -1,24 +1,17 @@
 #!/usr/bin/env node
 // ─── ZASHM resilience sync ───────────────────────────────────────────────────
-// Builds the same-origin catalogue snapshot and mirrors product images into
-// `public/media/`, where Vercel serves them from the same CDN as the app.
+// Mirrors product images into `public/media/`, where Vercel/Cloudflare serve
+// them from the same origin as the app. There is no catalogue snapshot: the
+// storefront always reads live `products_public` and keeps only its own
+// persisted browser cache while offline.
 //
-//   node scripts/resilience-sync.mjs                 # snapshot + mirror images
+//   node scripts/resilience-sync.mjs                 # mirror images
 //   node scripts/resilience-sync.mjs --dry-run       # plan only, no writes
-//   node scripts/resilience-sync.mjs --skip-images   # snapshot only
-//   node scripts/resilience-sync.mjs --skip-catalog  # images only
 //   node scripts/resilience-sync.mjs --prune         # also delete unreferenced images
 //   node scripts/resilience-sync.mjs --force-prune   # allow a prune when the live view is empty
 //   node scripts/resilience-sync.mjs --best-effort   # never fail (build-safe)
-//   node scripts/resilience-sync.mjs --stamp         # always rewrite generatedAt (deploy build)
 //
-// Products that must stay out of the backup (temporary/test rows, or a product
-// kept live but not wanted offline) are listed in scripts/resilience-exclude.json
-// by id. They are never modified in Supabase; only the snapshot and mirror skip
-// them. Removing a product from Supabase is enough on its own — `--prune` then
-// deletes its now-unreferenced images from public/media.
-//
-// Required for the snapshot:
+// Required live read:
 //   VITE_SUPABASE_URL (or REACT_APP_SUPABASE_URL)
 //   VITE_SUPABASE_ANON_KEY (or REACT_APP_SUPABASE_ANON_KEY)
 //
@@ -27,10 +20,10 @@
 // Vite. Keep the mirror small: `MIRROR_MAX_MB` (default 200) aborts the run
 // before the repository grows past a reasonable size.
 //
-// The snapshot contains only the public `products_public` columns; no secret
-// and no order/customer data is ever written. If Supabase cannot be reached,
-// the existing snapshot is kept and the command only fails when --best-effort
-// is absent (CI/release runs should surface the problem).
+// Only the public `products_public` image fields are read; no secret and no
+// order/customer data is ever written. If Supabase cannot be reached, the
+// existing mirror is kept and the command only fails when --best-effort is
+// absent (CI/release runs should surface the problem).
 
 import {
   existsSync,
@@ -47,9 +40,7 @@ import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SNAPSHOT_FILE = resolve(ROOT, 'public/catalog-snapshot.json');
 const MIRROR_DIR = resolve(ROOT, 'public/media');
-const EXCLUSIONS_FILE = resolve(ROOT, 'scripts/resilience-exclude.json');
 const SUPABASE_MARKER = '/storage/v1/object/public/';
 
 const MAX_MIRROR_BYTES = Math.max(1, Number(process.env.MIRROR_MAX_MB) || 200) * 1024 * 1024;
@@ -74,10 +65,7 @@ function formatMB(bytes) {
 
 const args = new Set(process.argv.slice(2));
 const dryRun = args.has('--dry-run');
-const skipImages = args.has('--skip-images');
-const skipCatalog = args.has('--skip-catalog');
 const bestEffort = args.has('--best-effort');
-const stamp = args.has('--stamp');
 const prune = args.has('--prune');
 const forcePrune = args.has('--force-prune');
 
@@ -134,42 +122,6 @@ export function localMirrorPath(key, mirrorDir = MIRROR_DIR) {
   const target = resolve(mirrorDir, safeKey);
   if (!target.startsWith(`${resolve(mirrorDir)}${sep}`)) return '';
   return target;
-}
-
-/**
- * Read the repo-only exclusion list. Shape:
- *   { "excludedIds": ["1793846979234526"] }
- * Excluded products stay untouched in Supabase; they are only skipped when the
- * snapshot and the image mirror are built.
- */
-export function loadExclusions(file = EXCLUSIONS_FILE) {
-  if (!existsSync(file)) return new Set();
-  let payload;
-  try {
-    payload = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    throw new Error(`invalid exclusion file ${file}: ${(err && err.message) || err}`);
-  }
-  const ids = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload && payload.excludedIds)
-      ? payload.excludedIds
-      : null;
-  if (!ids) {
-    throw new Error(`invalid exclusion file ${file}: expected { "excludedIds": [] }`);
-  }
-  return new Set(ids.map((id) => String(id).trim()).filter(Boolean));
-}
-
-/** Drop excluded product ids from the rows used for the snapshot + mirror. */
-export function filterExcluded(products, excluded) {
-  const list = Array.isArray(products) ? products : [];
-  if (!excluded) return list;
-  const ids = excluded instanceof Set
-    ? excluded
-    : new Set(Array.from(excluded, (id) => String(id).trim()));
-  if (ids.size === 0) return list;
-  return list.filter((product) => !ids.has(String(product && product.id)));
 }
 
 /** Every file already inside the mirror, as a relative key (`products/x.jpg`). */
@@ -269,45 +221,6 @@ async function fetchProducts() {
   const rows = await res.json();
   if (!Array.isArray(rows)) throw new Error('Supabase products_public returned a non-array payload');
   return rows;
-}
-
-async function writeSnapshot(products, excludedIds = []) {
-  // Keep the previous generatedAt when the payload did not change, so a routine
-  // sync does not create a no-op diff.
-  let existing = null;
-  if (existsSync(SNAPSHOT_FILE)) {
-    try {
-      existing = JSON.parse(readFileSync(SNAPSHOT_FILE, 'utf8'));
-    } catch {
-      existing = null;
-    }
-  }
-  const sameProducts = existing
-    && Array.isArray(existing.products)
-    && JSON.stringify(existing.products) === JSON.stringify(products);
-  const sameExclusions = existing
-    && JSON.stringify(existing.excludedIds || []) === JSON.stringify(excludedIds);
-  // `--stamp` is used by the deploy build: it always rewrites generatedAt so the
-  // deployed snapshot proves when the backup was actually refreshed.
-  if (sameProducts && sameExclusions && !stamp) {
-    console.log(`snapshot unchanged: ${SNAPSHOT_FILE}`);
-    return;
-  }
-
-  const payload = {
-    generatedAt: new Date().toISOString(),
-    count: products.length,
-    excludedIds,
-    products,
-  };
-  mkdirSync(dirname(SNAPSHOT_FILE), { recursive: true });
-  const body = `${JSON.stringify(payload, null, 2)}\n`;
-  if (dryRun) {
-    console.log(`[dry-run] would write snapshot (${products.length} products) to ${SNAPSHOT_FILE}`);
-    return;
-  }
-  writeFileSync(SNAPSHOT_FILE, body, 'utf8');
-  console.log(`snapshot written: ${SNAPSHOT_FILE} (${products.length} products)`);
 }
 
 async function syncImages(products) {
@@ -421,107 +334,56 @@ async function main() {
 
   console.log(`ZASHM resilience sync${dryRun ? ' (dry run)' : ''}`);
 
-  let excluded;
+  let products;
   try {
-    excluded = loadExclusions();
+    products = await fetchProducts();
   } catch (err) {
-    console.error((err && err.message) || err);
-    process.exitCode = 1;
+    console.error(`image sync skipped: ${(err && err.message) || err}`);
+    if (!bestEffort) process.exitCode = 1;
     return;
   }
-  if (excluded.size > 0) {
+
+  const result = await syncImages(products);
+  if ((result.failed > 0 || result.oversized > 0) && !bestEffort) process.exitCode = 1;
+
+  // A product removed from Supabase leaves its images behind. Report them
+  // every run, and delete them only when asked.
+  const keepKeys = new Set(collectImageUrls(products).keys());
+  const orphans = selectOrphanKeys(keepKeys, listMirrorKeys());
+  if (orphans.length === 0) {
+    if (prune) console.log('mirror prune: nothing to remove');
+    return;
+  }
+
+  const orphanBytes = orphans.reduce((sum, key) => {
+    const target = localMirrorPath(key);
+    return sum + (target && existsSync(target) ? statSync(target).size : 0);
+  }, 0);
+  if (!prune) {
     console.log(
-      `excluding ${excluded.size} product id(s) via scripts/resilience-exclude.json ` +
-      `(${Array.from(excluded).sort().join(', ')})`
+      `mirror: ${orphans.length} unused file(s) (${formatMB(orphanBytes)}) — ` +
+      'run "npm run resilience:sync -- --prune" to reclaim the space'
     );
+    return;
   }
-  if (prune && skipImages) {
-    console.log('--prune ignored: it only touches the image mirror, which --skip-images disables');
+  if (products.length === 0 && !forcePrune) {
+    // Never wipe the mirror just because the public view suddenly returns
+    // nothing (revoked grant, RLS regression, wrong project).
+    console.error(
+      'mirror prune refused: products_public returned zero rows. ' +
+      'Pass --force-prune only after confirming the empty catalogue is intended.'
+    );
+    if (!bestEffort) process.exitCode = 1;
+    return;
   }
-
-  let fetched = null;
-  let products = null;
-  let snapshotOk = skipCatalog;
-
-  const loadProducts = async () => {
-    const rows = await fetchProducts();
-    fetched = rows;
-    // A stale entry would silently keep filtering nothing; surface it so the
-    // exclusion file can be cleaned up after the product is deleted for good.
-    const knownIds = new Set(rows.map((row) => String(row && row.id)));
-    const stale = Array.from(excluded).filter((id) => !knownIds.has(id));
-    if (stale.length > 0) {
-      console.log(
-        `note: excluded id(s) not present in products_public: ${stale.join(', ')} — ` +
-        'safe to remove them from scripts/resilience-exclude.json'
-      );
-    }
-    return filterExcluded(rows, excluded);
-  };
-
-  if (!skipCatalog) {
-    try {
-      products = await loadProducts();
-      await writeSnapshot(products, Array.from(excluded).sort());
-      snapshotOk = true;
-    } catch (err) {
-      console.error(`snapshot failed: ${(err && err.message) || err}`);
-      if (!bestEffort) process.exitCode = 1;
-    }
-  }
-
-  if (!skipImages) {
-    if (!products) {
-      try {
-        products = await loadProducts();
-      } catch (err) {
-        console.error(`image sync skipped: ${(err && err.message) || err}`);
-        if (!bestEffort) process.exitCode = 1;
-      }
-    }
-    if (products) {
-      const result = await syncImages(products);
-      if ((result.failed > 0 || result.oversized > 0) && !bestEffort) process.exitCode = 1;
-
-      // A product removed from Supabase (or excluded above) leaves its images
-      // behind. Report them every run, and delete them only when asked.
-      const keepKeys = new Set(collectImageUrls(products).keys());
-      const orphans = selectOrphanKeys(keepKeys, listMirrorKeys());
-      if (orphans.length === 0) {
-        if (prune) console.log('mirror prune: nothing to remove');
-      } else {
-        const orphanBytes = orphans.reduce((sum, key) => {
-          const target = localMirrorPath(key);
-          return sum + (target && existsSync(target) ? statSync(target).size : 0);
-        }, 0);
-        if (!prune) {
-          console.log(
-            `mirror: ${orphans.length} unused file(s) (${formatMB(orphanBytes)}) — ` +
-            'run "npm run resilience:sync -- --prune" to reclaim the space'
-          );
-        } else if (products.length === 0 && (fetched || []).length === 0 && !forcePrune) {
-          // Never wipe the mirror just because the public view suddenly returns
-          // nothing (revoked grant, RLS regression, wrong project).
-          console.error(
-            'mirror prune refused: products_public returned zero rows. ' +
-            'Pass --force-prune only after confirming the empty catalogue is intended.'
-          );
-          if (!bestEffort) process.exitCode = 1;
-        } else {
-          const pruned = pruneMirror(keepKeys, {
-            dryRun,
-            log: (message) => console.log(dryRun ? `[dry-run] ${message}` : message),
-          });
-          console.log(
-            `mirror prune: ${pruned.removed} file(s), ${formatMB(pruned.bytes)} ` +
-            `${dryRun ? 'would be reclaimed' : 'reclaimed'}`
-          );
-        }
-      }
-    }
-  }
-
-  if (!snapshotOk && !bestEffort) process.exitCode = 1;
+  const pruned = pruneMirror(keepKeys, {
+    dryRun,
+    log: (message) => console.log(dryRun ? `[dry-run] ${message}` : message),
+  });
+  console.log(
+    `mirror prune: ${pruned.removed} file(s), ${formatMB(pruned.bytes)} ` +
+    `${dryRun ? 'would be reclaimed' : 'reclaimed'}`
+  );
 }
 
 const isDirectRun = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;

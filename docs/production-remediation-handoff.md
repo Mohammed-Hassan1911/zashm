@@ -546,6 +546,12 @@ Browser check at 816px: `innerText` is `Cairo · القاهرة`, `lang="ar"`,
 
 ### 13.8 Outage resilience: catalogue snapshot, same-origin image mirror, WhatsApp fallback (2026-11-07, local only)
 
+> **SUPERSEDED in part (2027-01-02):** the catalogue snapshot, the
+> `public/catalog-snapshot.json` storefront fallback, `scripts/resilience-exclude.json`,
+> and the `--stamp` / `--skip-catalog` / `--skip-images` sync flags were removed
+> because they could keep deleted products visible. The same-origin image mirror,
+> `SafeImage` fallback, and WhatsApp hand-off remain current. See §13.54.
+
 **Status (2026-11-07): implemented, committed (ae6deea), pushed, and deployed to
 production (https://za-shm.vercel.app serves /assets/index-HD5wpGoL.css and
 the empty backup at /catalog-snapshot.json).** No external account, credential,
@@ -1775,12 +1781,10 @@ production SQL, no real order, no destructive test.
   (or a malformed id, or `/product/` itself) answers **404** with the shipped
   `public/404.html`, `X-Robots-Tag: noindex` and the normal security headers.
   The 404 decision is made before the SPA shell is served.
-- Fast path, then the database: `npm run build` writes
-  `/prerendered-products.json`; the Worker reads it from `env.ASSETS` (a
-  same-colo read) and confirms a product that shipped with the deploy without
-  a Supabase round trip. A miss — a product created after the build — asks
-  `products_public` instead of being 404'd. A missing/unreadable manifest only
-  disables the fast path.
+- Fast path, then the database (removed 2027-01-02, see §13.54): the build
+  manifest `/prerendered-products.json` is now used only by the sitemap to
+  know which ids have a static shell; every product request verifies
+  `products_public` live before any shell is served.
 - Caching and fail-open: `createProductExistenceCache` keeps a positive answer
   for 5 minutes, a confirmed miss for 1 minute, and an unknown answer for 10
   seconds; it shares one in-flight promise per id so a cold burst cannot fan
@@ -1789,10 +1793,10 @@ production SQL, no real order, no destructive test.
   default in the helper) or database error returns `null`, which callers treat
   as “let the request continue” — a Supabase outage can never 404 a real
   product. `resetProductExistenceCache()` clears both maps for tests.
-- Known stale-exists window, unchanged in kind from before this release: the
-  manifest is static per deploy, so a product deactivated after a build keeps
-  serving its shell (200) until the next build drops the id. Newly added
-  products are always resolved through Supabase and are never 404'd.
+- Known stale-exists window (fixed 2027-01-02, see §13.54): the manifest
+  fast path was removed so a product deleted or deactivated after the build no
+  longer keeps serving its shell; the product route always asks
+  `products_public` (still fail-open on an outage).
 - Mobile dock (`scripts/lib/css-original.css` → `npm run css:split`): the
   capsule is 292px max with a hairline gold crown, a faint gloss and no item
   dividers, so it reads as one small piece of jewellery rather than a toolbar.
@@ -2628,3 +2632,52 @@ sha256-identical to `build-production`; live `/api/game status` →
 live smoke 116/0/0. Rollback:
 `npx wrangler rollback 4c3cf079-ba97-4b84-ab89-f90eef7fa06c --config wrangler.production.toml`
 (code only; coupon rows untouched).
+
+### 13.54 Remove the catalogue snapshot and stale product shells (2027-01-02, local only)
+
+Deleted-product URLs could still answer a stale `200` with old metadata/JSON-LD
+because two snapshot artefacts and two build caches outlived the live product:
+`config/catalogue-snapshot.json` (offline prerender fixture) and
+`public/catalog-snapshot.json` (storefront fallback) still listed
+`ZIP JACKET 1796085669542921` and `Luxury Suit 1796578839908853` after both
+were removed from `products_public`, and the Worker trusted
+`/prerendered-products.json` as proof of existence without a live lookup.
+
+- **Removed:** `config/catalogue-snapshot.json`,
+  `public/catalog-snapshot.json`, `scripts/catalogue-snapshot.mjs`,
+  `scripts/resilience-exclude.json`, the `catalogue:snapshot` npm script, the
+  `ZASHM_CATALOGUE_SNAPSHOT` / `ZASHM_SKIP_CATALOGUE_FETCH` build inputs, and
+  the three unreferenced mirror images
+  (`404b179c106528dbbdee5121.jpg`, `40744b4759a1ee77c58bd1ed.jpg`,
+  `4d5079c674a642f3a494f56a.jpg`).
+- **Storefront (`src/store.js`, `src/lib/resilience.js`):** only live
+  `products_public` or the browser's own persisted cache exist; a failed live
+  read records `productsSource: 'cache'` + `productsDegraded: true` and never
+  loads a shipped catalogue snapshot. The `cache` source still keeps the server
+  authoritative for missing-product blocking. `src/lib/security.js` bumps a
+  local cache version and purges the old `zashm_db_products` key once on the
+  next load so rows copied from the removed snapshot cannot linger in a
+  visitor's browser (cart/wishlist are untouched).
+- **Build/prerender (`scripts/prerender-products.mjs`):** reads only the live
+  public view. `writeProductPages()` removes `build/product/<id>/` directories
+  for ids no longer in the live catalogue (and the manifest lists only written
+  live ids). `build:production:prep` and `build:production:ci` no longer
+  prerender or switch off live reads; Vercel's build command is
+  `node scripts/resilience-sync.mjs --best-effort && npm run build`.
+- **Image mirror (`scripts/resilience-sync.mjs`):** now mirrors images only
+  (no snapshot, exclusions, `--skip-catalog`, `--stamp` or `--skip-images`);
+  `--dry-run`, `--prune`, `--force-prune`, `--best-effort` remain.
+- **Worker (`src/lib/worker-runtime.mjs`):** every `/product/<id>` request
+  checks live `products_public` before serving a prerendered shell, so a deleted
+  product gets a real `404` and its old shell is never served; Supabase outages
+  still fail open. The build manifest cache/fast path was removed.
+- **Sitemap:** still advertises only available live rows that also have a
+  built shell; a stale manifest id cannot keep a deleted product listed.
+- **Tests:** `test-prerender`, `test-resilience`, `test-sitemap`,
+  `test-stale-cart-isolation`, `test-cloudflare-worker`,
+  `test-admin-fixes`, `test-ci-artifact-gate` updated (stale shell cleanup,
+  legacy flags ignored, manifest id requiring live lookup, snapshot artefacts
+  absent). Focused suites green; full results recorded in the final report.
+- **Not deployed:** working tree only; committing, pushing, deploying and any
+  production catalogue cleanup require explicit owner approval. Live active
+  test/junk rows still need owner data cleanup.

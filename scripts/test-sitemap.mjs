@@ -539,5 +539,38 @@ console.log('\n[13] SSO-safe bundled manifest on Vercel');
     'a Preview sitemap does not emit the Production canonical domain');
 }
 
+console.log('\n[14] a stale manifest id cannot keep a deleted product listed');
+{
+  const products = [{ id: 'live', stock: 2 }];
+  const xml = buildSitemapXml(products, origin, new Set(['live', 'deleted']));
+  ok(xml.includes(`${origin}/product/live`), 'the live product with a shell is listed');
+  ok(!xml.includes(`${origin}/product/deleted`),
+    'an id still present in a stale manifest is omitted once the live view drops it');
+
+  const oldUrl = process.env.SUPABASE_URL;
+  const oldKey = process.env.SUPABASE_ANON_KEY;
+  const oldSite = process.env.PUBLIC_BASE_URL;
+  const oldFetch = globalThis.fetch;
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_ANON_KEY = 'public-anon-test-key';
+  process.env.PUBLIC_BASE_URL = origin;
+  globalThis.fetch = withManifest(['live', 'deleted'], async () =>
+    new Response(JSON.stringify([{ id: 'live', stock: 2 }]), { status: 200 })
+  );
+  const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+  try {
+    await sitemapHandler({ method: 'GET' }, response);
+  } finally {
+    globalThis.fetch = oldFetch;
+    for (const [name, value] of [['SUPABASE_URL', oldUrl], ['SUPABASE_ANON_KEY', oldKey], ['PUBLIC_BASE_URL', oldSite]]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  ok(response.body.includes(`${origin}/product/live`), 'the handler lists the live product');
+  ok(!response.body.includes(`${origin}/product/deleted`),
+    'the handler never lists a product missing from products_public');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

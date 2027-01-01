@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node scripts/resilience-sync.mjs --best-effort --stamp && npm run build",
+  "buildCommand": "node scripts/resilience-sync.mjs --best-effort && npm run build",
   "outputDirectory": "build",
   "redirects": [
     {

@@ -473,9 +473,10 @@ created, Workers Paid was not subscribed, and Vercel/Supabase Production and
 - `build:production:prep` writes a separate, ignored `build-production/` using
   the Production project ref only for CSP/preconnect, a **non-credential
   placeholder** anon key, and the non-public `production-prep.invalid`
-  canonical origin. `ZASHM_SKIP_CATALOGUE_FETCH=1` prevents even a read request
-  to Supabase; no product fixture is copied. `robots.txt`, JSON-LD and Speed
-  Insights use the prepared origin instead of the legacy Vercel domain.
+  canonical origin. It runs `vite build` only and never prerenders, so no read
+  request reaches Supabase and no product fixture is copied. `robots.txt`,
+  JSON-LD and Speed Insights use the prepared origin instead of the legacy
+  Vercel domain.
 - `src/lib/production-env.mjs` is the shared fail-closed contract. When
   `ZASHM_ENVIRONMENT = "production"`, `src/lib/worker-runtime.mjs` returns a
   cached `noindex` 503 **before copying any binding or reaching an API handler** unless every
@@ -878,9 +879,8 @@ write was made. The original photos remain in Supabase Storage.
   to `products/`, applies `cf.image`, negotiates one concrete format (AVIF, WebP
   or JPEG), caches it in the Cloudflare Cache API under a format-specific key,
   and returns `Cache-Control: public, max-age=31536000, immutable`. The browser
-  falls back to the original Supabase URL and then the `/media` mirror path
-  (currently empty until the snapshot sync is enabled); OG/Twitter/JSON-LD still
-  advertise the original Supabase asset.
+  falls back to the original Supabase URL and then the `/media` mirror path;
+  OG/Twitter/JSON-LD still advertise the original Supabase asset.
 - Artifact: production rebuild used the same real origin/public anon key as the
   deployed bundle, produced `index-B1fOZKAP.js` + `index-C5S0Kll9.css`, and the
   final dry run read 46 files (1170.66 KiB / 214.68 KiB gzip). A 39-file scan found one

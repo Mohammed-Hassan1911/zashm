@@ -155,7 +155,7 @@ export function isImageResponse(response) {
 
 /**
  * Browser-side candidate list: optimized edge URL first, live Supabase second,
- * then the mirror path (currently empty until the snapshot sync is enabled).
+ * then the same-origin /media mirror path.
  * A failed proxy request must not hide the later fallbacks.
  */
 export function imageCandidates(source, options = {}) {

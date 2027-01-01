@@ -72,6 +72,12 @@ console.log('\n[3] wiring and checkout guard');
   ok(/if \(!live\) \{[\s\S]*?blocking:\s*true[\s\S]{0,200}reason:\s*'missing_product'/.test(src), 'missing catalog product is a blocking issue');
   ok(/reason: 'missing_product'[\s\S]{0,300}Please remove it from your bag/.test(src), 'shopper is told to remove the stale line');
   ok(!src.includes('ptegprcbtfylqhbnbkih'), 'store source contains no Production ref');
+  const securitySrc = readFileSync(path.join(ROOT, 'src/lib/security.js'), 'utf8');
+  ok(/LOCAL_CACHE_VERSION = '\d+'/.test(securitySrc) &&
+     /if \(localStorage\.getItem\(LOCAL_CACHE_VERSION_KEY\) === LOCAL_CACHE_VERSION\) return;[\s\S]{0,160}localStorage\.removeItem\('zashm_db_products'\)/.test(securitySrc),
+    'a persisted catalogue from the removed snapshot fallback is purged once on the next load');
+  ok(!/removeItem\('zashm_cart'\)|removeItem\('zashm_wishlist'\)/.test(securitySrc),
+    'the stale-cache purge never clears the shopper cart or wishlist');
   const cartPage = readFileSync(path.join(ROOT, 'src/pages/CartPage.js'), 'utf8');
   const handleStart = cartPage.indexOf('const handleOrder = async () => {');
   const placeCall = cartPage.indexOf('await placeOrder(', handleStart);
@@ -102,7 +108,8 @@ console.log('\n[4] missing-product block only on a live catalogue');
   eq(live[0].reason, 'missing_product', 'the issue reason is missing_product');
   eq(live[0].blocking, true, 'the stale line blocks checkout');
   eq(live[0].key, 'stale', 'the correct line is flagged');
-  for (const source of ['cache', 'snapshot', 'idle', undefined]) {
+  ok(!src.includes("productsSource: 'snapshot'"), 'the store never exposes a snapshot catalogue source');
+  for (const source of ['cache', 'idle', undefined]) {
     const degraded = issuesFor({ cart: [staleLine, liveLine], products, productsSource: source });
     eq(degraded.length, 0, `degraded catalogue '${source}' leaves the server authoritative`);
   }

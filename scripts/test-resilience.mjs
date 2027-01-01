@@ -1,6 +1,6 @@
 /**
- * Resilience regression tests: same-origin image mirror, catalogue snapshot
- * fallback, and the WhatsApp outage hand-off.
+ * Resilience regression tests: same-origin image mirror, removal of the
+ * catalogue snapshot fallback, and the WhatsApp outage hand-off.
  *
  *   node scripts/test-resilience.mjs
  */
@@ -11,7 +11,6 @@ import {
   MEDIA_MIRROR_PREFIX,
   WHATSAPP_NUMBER,
   cartWhatsAppMessage,
-  fetchCatalogSnapshot,
   isOutageError,
   mirrorCandidates,
   mirrorUrl,
@@ -19,10 +18,8 @@ import {
 } from '../src/lib/resilience.js';
 import {
   bucketKeyForUrl,
-  filterExcluded,
   isOversizedImage,
   listMirrorKeys,
-  loadExclusions,
   localMirrorPath,
   MIRROR_MAX_FILE_BYTES,
   pruneMirror,
@@ -96,29 +93,26 @@ console.log('\n[4] WhatsApp hand-off');
   eq(cartWhatsAppMessage(null, null).includes('مرحبًا ZASHM'), true, 'empty bag still builds a valid intro');
 }
 
-console.log('\n[5] fetchCatalogSnapshot');
+console.log('\n[5] catalogue snapshot fallback is removed');
 {
-  const rows = [{ id: 1, name: 'A' }];
-  const good = await fetchCatalogSnapshot(async () => ({
-    ok: true,
-    json: async () => ({ generatedAt: 'x', products: rows }),
-  }));
-  eq(good, rows, 'reads products[] from the snapshot');
+  const helper = readFileSync(new URL('../src/lib/resilience.js', import.meta.url), 'utf8');
+  ok(!helper.includes('SNAPSHOT_PATH'), 'the snapshot path constant is gone');
+  ok(!helper.includes('fetchCatalogSnapshot'), 'the snapshot reader is gone');
+  ok(!existsSync(new URL('../public/catalog-snapshot.json', import.meta.url)),
+    'no storefront fallback snapshot is shipped');
+  ok(!existsSync(new URL('../config/catalogue-snapshot.json', import.meta.url)),
+    'no build/prerender snapshot is committed');
+  ok(!existsSync(new URL('./resilience-exclude.json', import.meta.url)),
+    'no snapshot exclusion list is committed');
+  ok(!existsSync(new URL('./catalogue-snapshot.mjs', import.meta.url)),
+    'the snapshot generator script is gone');
 
-  const legacy = await fetchCatalogSnapshot(async () => ({ ok: true, json: async () => rows }));
-  eq(legacy, rows, 'accepts a bare array payload');
-
-  let threw = false;
-  try {
-    await fetchCatalogSnapshot(async () => ({ ok: true, json: async () => ({ products: [] }) }));
-  } catch { threw = true; }
-  eq(threw, true, 'empty snapshot throws');
-
-  threw = false;
-  try {
-    await fetchCatalogSnapshot(async () => ({ ok: false, status: 404, json: async () => ({}) }));
-  } catch { threw = true; }
-  eq(threw, true, 'missing snapshot throws');
+  const sync = readFileSync(new URL('./resilience-sync.mjs', import.meta.url), 'utf8');
+  ok(!sync.includes('writeSnapshot'), 'the sync no longer writes a snapshot');
+  ok(!sync.includes('catalog-snapshot'), 'the sync no longer references a snapshot file');
+  ok(!sync.includes('resilience-exclude'), 'the sync no longer reads an exclusion file');
+  ok(!sync.includes('--skip-catalog'), 'the sync has no snapshot-only flag');
+  ok(!sync.includes('--stamp'), 'the sync has no snapshot stamp flag');
 }
 
 console.log('\n[6] mirror sync helpers');
@@ -152,42 +146,12 @@ console.log('\n[6b] per-image size guard');
   ok(sync.includes('oversized > 0') || sync.includes('result.oversized'), 'oversized files fail the run');
 }
 
-console.log('\n[6c] product exclusions (temporary/test products stay out of the backup)');
+console.log('\n[6c] prune flags stay documented');
 {
-  eq(filterExcluded([{ id: 1 }, { id: '2' }, { id: 3 }], new Set(['2'])), [{ id: 1 }, { id: 3 }],
-    'drops excluded ids regardless of number/string type');
-  eq(filterExcluded([{ id: 1 }], new Set()), [{ id: 1 }], 'no exclusions keeps every product');
-  eq(filterExcluded([{ id: 1 }], null), [{ id: 1 }], 'a missing exclusion set keeps every product');
-  eq(filterExcluded(null, new Set(['1'])), [], 'a missing product list is safe');
-  eq(filterExcluded([{ id: 7 }], ['7']), [], 'accepts an array of ids');
-
-  const file = new URL('./resilience-exclude.json', import.meta.url);
-  ok(existsSync(file), 'scripts/resilience-exclude.json is committed');
-  const payload = JSON.parse(readFileSync(file, 'utf8'));
-  ok(Array.isArray(payload.excludedIds), 'exclusion file has an excludedIds array');
-  ok(payload.excludedIds.every((id) => /^\d+$/.test(String(id))), 'excluded ids are numeric');
-  eq(loadExclusions(file).size, payload.excludedIds.length, 'loadExclusions reads the committed ids');
-
-  const badDir = mkdtempSync(join(tmpdir(), 'zashm-exclude-'));
-  try {
-    const badFile = join(badDir, 'bad.json');
-    writeFileSync(badFile, '{not json');
-    let threw = false;
-    try { loadExclusions(badFile); } catch { threw = true; }
-    ok(threw, 'a malformed exclusion file is rejected');
-
-    writeFileSync(badFile, JSON.stringify({ ids: ['1'] }));
-    threw = false;
-    try { loadExclusions(badFile); } catch { threw = true; }
-    ok(threw, 'a missing excludedIds array is rejected');
-  } finally {
-    rmSync(badDir, { recursive: true, force: true });
-  }
-
   const sync = readFileSync(new URL('./resilience-sync.mjs', import.meta.url), 'utf8');
-  ok(sync.includes('filterExcluded'), 'sync applies the exclusion list');
   ok(sync.includes('--prune'), 'sync documents the prune flag');
   ok(sync.includes('--force-prune'), 'sync refuses an accidental full wipe without --force-prune');
+  ok(!sync.includes('filterExcluded'), 'sync no longer filters through an exclusion list');
 }
 
 console.log('\n[6d] prune: removed products release their mirror space');
@@ -226,13 +190,14 @@ console.log('\n[6d] prune: removed products release their mirror space');
   }
 }
 
-console.log('\n[7] wiring: fallback is used by the storefront');
+console.log('\n[7] wiring: the storefront only reads live or its own cache');
 {
   const store = readFileSync(new URL('../src/store.js', import.meta.url), 'utf8');
-  ok(store.includes('fetchCatalogSnapshot'), 'store imports the snapshot reader');
-  ok(store.includes("productsSource: 'snapshot'"), 'store records the snapshot source');
+  ok(!store.includes('fetchCatalogSnapshot'), 'store no longer imports a snapshot reader');
+  ok(!store.includes("productsSource: 'snapshot'"), 'store never records a snapshot source');
   ok(store.includes('productsDegraded: true'), 'store flags the degraded state');
   ok(store.includes("productsSource: 'live'"), 'store records the live source');
+  ok(store.includes("productsSource: 'cache'"), 'store keeps the persisted-cache fallback identifier');
 
   const app = readFileSync(new URL('../src/App.js', import.meta.url), 'utf8');
   ok(!app.includes('OutageNotice'), 'no outage banner is shown while the database is down');
@@ -271,65 +236,36 @@ console.log('\n[7] wiring: fallback is used by the storefront');
     'CSP allows same-origin mirror images');
 }
 
-console.log('\n[8] committed catalogue snapshot + image mirror');
+console.log('\n[8] image mirror stays bounded and free of stale product images');
 {
-  const file = new URL('../public/catalog-snapshot.json', import.meta.url);
-  ok(existsSync(file), 'public/catalog-snapshot.json is committed');
-  if (existsSync(file)) {
-    const payload = JSON.parse(readFileSync(file, 'utf8'));
-    ok(Array.isArray(payload.products), 'snapshot has a products array');
-    ok(Number(payload.count) === payload.products.length, 'count matches the products array');
-    ok(Array.isArray(payload.excludedIds), 'snapshot records the excluded product ids');
-
-    const excludedIds = (payload.excludedIds || []).map(String);
-    const leaked = payload.products.filter((product) => (
-      Object.prototype.hasOwnProperty.call(product, 'reservedStock')
-      || Object.prototype.hasOwnProperty.call(product, 'active')
-      || excludedIds.includes(String(product && product.id))
-    ));
-    eq(leaked.length, 0, 'snapshot exposes only public columns and no excluded product');
-
-    const keys = new Set();
-    for (const product of payload.products) {
-      const urls = [];
-      if (product && product.image) urls.push(product.image);
-      if (product && Array.isArray(product.images)) urls.push(...product.images);
-      if (product && product.sizeGuide) urls.push(product.sizeGuide);
-      for (const url of urls) {
-        const key = bucketKeyForUrl(url);
-        if (key) keys.add(key);
-      }
-    }
-
-    if (payload.products.length === 0) {
-      // Only the temporary product exists live and it is excluded, so the
-      // offline backup is intentionally empty until a real product is added.
-      eq(keys.size, 0, 'an empty backup references no images');
-      eq(listMirrorKeys().length, 0, 'an empty backup ships no orphan images');
+  const keys = listMirrorKeys();
+  let total = 0;
+  let missing = 0;
+  let tooBig = 0;
+  for (const key of keys) {
+    const target = localMirrorPath(key);
+    if (!target || !existsSync(target) || statSync(target).size === 0) {
+      missing += 1;
+      console.log(`       missing mirror: ${key}`);
     } else {
-      ok(keys.size > 0, 'snapshot references at least one Supabase image');
-      let total = 0;
-      let missing = 0;
-      let tooBig = 0;
-      for (const key of keys) {
-        const target = localMirrorPath(key);
-        if (!target || !existsSync(target) || statSync(target).size === 0) {
-          missing += 1;
-          console.log(`       missing mirror: ${key}`);
-        } else {
-          const size = statSync(target).size;
-          if (size > MIRROR_MAX_FILE_BYTES) tooBig += 1;
-          total += size;
-        }
-      }
-      eq(missing, 0, 'every snapshot image has a local mirror file');
-      eq(tooBig, 0, 'every mirror file is inside the per-image limit');
-      ok(total <= 200 * 1024 * 1024, 'mirror stays inside the 200MB budget');
-      ok(total > 0, 'mirror files are not empty');
+      const size = statSync(target).size;
+      if (size > MIRROR_MAX_FILE_BYTES) tooBig += 1;
+      total += size;
     }
-
-    eq(selectOrphanKeys(keys, listMirrorKeys()), [], 'the mirror contains only referenced images');
   }
+  eq(missing, 0, 'every mirrored image exists and is not empty');
+  eq(tooBig, 0, 'every mirrored image is inside the per-image limit');
+  ok(total <= 200 * 1024 * 1024, 'mirror stays inside the 200MB budget');
+  for (const stale of [
+    'products/404b179c106528dbbdee5121.jpg',
+    'products/40744b4759a1ee77c58bd1ed.jpg',
+    'products/4d5079c674a642f3a494f56a.jpg',
+  ]) {
+    ok(!existsSync(localMirrorPath(stale)), `${stale} is no longer mirrored`);
+  }
+  const sync = readFileSync(new URL('./resilience-sync.mjs', import.meta.url), 'utf8');
+  ok(sync.includes('writeFileSync'), 'the image mirror still writes local files');
+  ok(!sync.includes('catalog-snapshot.json'), 'the sync never writes a catalogue snapshot');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

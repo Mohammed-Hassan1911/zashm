@@ -47,8 +47,12 @@ console.log('\n[1] build wiring marks the CI artifact');
   const pkg = JSON.parse(read('package.json'));
   const ciBuild = pkg.scripts['build:production:ci'];
   ok(ciBuild.includes('scripts/mark-ci-artifact.mjs'), 'the CI build labels its artifact');
-  ok(ciBuild.includes('ZASHM_CATALOGUE_SNAPSHOT=config/catalogue-snapshot.json'),
-    'the CI build prerenders products from the reviewed public snapshot');
+  ok(!/catalogue-snapshot|CATALOGUE_SNAPSHOT|SKIP_CATALOGUE_FETCH/.test(ciBuild),
+    'the CI build uses no catalogue snapshot or offline-fetch switch');
+  ok(!ciBuild.includes('prerender-products.mjs'),
+    'the CI artifact does not prerender from production data');
+  ok(!pkg.scripts['build:production:prep'].includes('prerender-products.mjs'),
+    'the offline preparation artifact does not prerender from production data');
   ok(pkg.scripts['artifact:assert-deployable'].includes('scripts/assert-deployable-artifact.mjs'),
     'a dedicated script runs the pre-deploy gate');
   ok(pkg.scripts.build.includes('ZASHM_BUILD_DIR=build node scripts/assert-deployable-artifact.mjs'),

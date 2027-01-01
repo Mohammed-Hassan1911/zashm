@@ -33,53 +33,8 @@ const {
 const PRODUCT_EXISTS_TIMEOUT_MS = 2500;
 const productExistence = createProductExistenceCache();
 
-// `npm run build` writes /prerendered-products.json with the ids that received
-// a static shell. Reading it from ASSETS is a same-colo read, so a product that
-// shipped with this deploy is confirmed without a Supabase round trip — the
-// common case on a product page view. A miss (a product added after the build)
-// falls through to the public view instead of being 404'd. The manifest is
-// static for a deploy, so a product deactivated after the build keeps serving
-// its shell until the next deploy; that is the pre-existing behaviour, and the
-// next build drops the id.
-const PRERENDERED_IDS_TTL_MS = 5 * 60 * 1000;
-let prerenderedIdsCache = null;
-let prerenderedIdsInFlight = null;
-
-async function loadPrerenderedProductIds(env, url) {
-  if (!env || !env.ASSETS) return null;
-  try {
-    const response = await env.ASSETS.fetch(
-      new Request(new URL('/prerendered-products.json', url.origin).href)
-    );
-    if (!response.ok) return null;
-    const manifest = await response.json();
-    if (!Array.isArray(manifest && manifest.ids)) return null;
-    const ids = new Set(manifest.ids.map((value) => String(value)));
-    prerenderedIdsCache = { ids, expiresAt: Date.now() + PRERENDERED_IDS_TTL_MS };
-    return ids;
-  } catch {
-    // A missing or unreadable manifest only disables the fast path.
-    return null;
-  }
-}
-
-async function prerenderedProductIds(env, url) {
-  if (prerenderedIdsCache && prerenderedIdsCache.expiresAt > Date.now()) {
-    return prerenderedIdsCache.ids;
-  }
-  // One manifest read at a time per isolate, however many product views land
-  // together on a cold start.
-  if (!prerenderedIdsInFlight) {
-    prerenderedIdsInFlight = loadPrerenderedProductIds(env, url)
-      .finally(() => { prerenderedIdsInFlight = null; });
-  }
-  return prerenderedIdsInFlight;
-}
-
 export function resetProductExistenceCache() {
   productExistence.clear();
-  prerenderedIdsCache = null;
-  prerenderedIdsInFlight = null;
 }
 
 const SPA_PATHS = new Set([
@@ -684,25 +639,19 @@ export async function handleRequest(request, env, helpers = {}) {
 
   if (path.startsWith('/product/')) {
     // Every product deep link gets an honest status, not just crawler traffic:
-    // a mistyped or retired id must answer 404 instead of a 200 SPA shell.
-    // A product that shipped with this deploy is confirmed from the build
-    // manifest; anything else asks the public view. Both answers are cached per
-    // isolate and fail open on a Supabase outage, so a temporary dependency
-    // problem can never hide a real product.
+    // a mistyped or deleted id must answer 404 instead of a stale prerendered
+    // shell or a 200 SPA shell. The build manifest is never consulted here:
+    // only a live `products_public` answer can prove existence. Answers are
+    // cached per isolate and fail open on a Supabase outage, so a temporary
+    // dependency problem can never hide a real product.
     const id = productIdFromPath(url.pathname);
     if (id === null || !isProductId(id)) {
       return productNotFoundResponse(request, path, url, env);
     }
-    let exists = null;
-    const prerenderedIds = await prerenderedProductIds(env, url);
-    if (prerenderedIds && prerenderedIds.has(id)) {
-      exists = true;
-    } else {
-      exists = await productExistence.check(id, {
-        env,
-        timeoutMs: PRODUCT_EXISTS_TIMEOUT_MS,
-      });
-    }
+    const exists = await productExistence.check(id, {
+      env,
+      timeoutMs: PRODUCT_EXISTS_TIMEOUT_MS,
+    });
     if (exists === false) {
       return productNotFoundResponse(request, path, url, env);
     }

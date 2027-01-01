@@ -644,92 +644,72 @@ that the link host matches `PUBLIC_BASE_URL`. Send a request with a foreign
 
 ---
 
-## 4b. Outage resilience — snapshot, same-origin image mirror, WhatsApp fallback
+## 4b. Outage resilience — same-origin image mirror, WhatsApp fallback
 
-**Status (2026-11-07): implemented, committed (ae6deea), pushed, and deployed to
-production (https://za-shm.vercel.app serves /assets/index-HD5wpGoL.css and
-the empty backup at /catalog-snapshot.json).** No external account, credential,
-credit card, or environment variable is involved.
-
-Goal: if Supabase (or its Storage) is unreachable, ZASHM keeps looking like a
-store instead of an empty error page, and a customer can still place an order on
-WhatsApp.
+**Updated 2027-01-02:** the catalogue snapshot fallback was removed so a
+deleted product can never be served from a stale copy. The image mirror and
+WhatsApp hand-off remain.
 
 | Layer | Behaviour |
 |---|---|
-| Catalogue | `src/store.js` reads `products_public` first. On network/5xx/empty failure it serves `public/catalog-snapshot.json` (same origin, real public columns only), sets `productsSource: 'snapshot'`, and shows a non-blocking banner. If the snapshot is also missing it keeps the persisted copies already in `localStorage`. |
+| Catalogue | `src/store.js` reads live `products_public` only. On network/5xx/empty failure it records `productsSource: 'cache'` + `productsDegraded: true` and keeps the persisted copy already in `localStorage`; there is no shipped snapshot and no `productsSource: 'snapshot'`. A versioned purge in `src/lib/security.js` drops the old `zashm_db_products` cache once on the next load so snapshot-era rows do not linger. The server stays authoritative for checkout and missing-product blocking. |
 | Images | `SafeImage` / `useImageFallback` try the live Supabase Storage URL, then the committed copy under `/media/<bucket path>`, then the neutral placeholder. Non-Supabase URLs and `..` paths are never mirrored. Vercel serves `/media/*` with `Cache-Control: public, max-age=31536000, immutable` (upload names are random and never overwritten). |
 | Ordering | `/api/orders` still runs only against the DB. When a placement fails with status `0`, `408` or `≥500`, checkout shows a bilingual WhatsApp hand-off prefilled with the bag (name, size, colour, qty, estimated total). Validation errors (`400`/`409`) do **not** offer it. |
-| Floating actions | The banner is inline and the WhatsApp CTA is a normal link; the always-visible WhatsApp FAB and scroll-to-top keep their `z-index: 30000` behaviour. |
+| Floating actions | WhatsApp remains home-only and unmounted while the bag is open; no snapshot banner is rendered. |
 
 **Routine after catalogue or image changes (manual, no credentials):**
 
 ```bash
-npm run resilience:dry -- --skip-images   # plan the snapshot only
-npm run resilience:sync -- --skip-images  # rewrite public/catalog-snapshot.json
-npm run resilience:dry                    # plan snapshot + image mirror
-npm run resilience:dry -- --prune         # plan snapshot + image mirror + deletions
+npm run resilience:dry                    # plan the image mirror
+npm run resilience:dry -- --prune         # plan mirror + deletions
 npm run resilience:sync -- --prune        # apply, deleting unreferenced images
 ```
 
-The snapshot and the mirrored images are committed with the site, so they must
-be regenerated and reviewed before a release that changes the catalogue. The
-script refuses any single image above **1.5MB** (`MIRROR_MAX_FILE_MB`), removes
-a stale copy of an oversized file, and exits non-zero so the release is blocked
-until the image is compressed or the limit is deliberately raised. It also
-refuses to grow the whole mirror past **200MB** (override with `MIRROR_MAX_MB`
-only after reviewing the repository size). `--best-effort` exists for build
-hooks but a release run should fail loudly.
+Only the image mirror is committed under `public/media/`; it is refreshed
+best-effort before Vercel builds (`node scripts/resilience-sync.mjs --best-effort
+&& npm run build`) and can be regenerated manually before a release. The script
+refuses any single image above **1.5MB** (`MIRROR_MAX_FILE_MB`), removes a stale
+copy of an oversized file, and exits non-zero so the release is blocked until
+the image is compressed or the limit is deliberately raised. It also refuses to
+grow the whole mirror past **200MB** (override with `MIRROR_MAX_MB` only after
+reviewing the repository size).
 
 **Removing a product (and reclaiming its mirror space):**
 
-- **Deleted in Supabase:** nothing else to do. `npm run resilience:sync` drops it
-  from the snapshot automatically and reports its orphaned images; add `--prune`
-  to delete them from `public/media`.
-- **Still live but must stay out of the backup** (temporary/test row, or a
-  product not meant to be browsable offline): add its id to
-  `scripts/resilience-exclude.json` under `excludedIds`, then run
-  `npm run resilience:sync -- --prune`. The row in Supabase is never modified.
-- Pruning deletes only files inside `public/media/products/` that no snapshot
-  product references (and removes the empty folders). A dry run lists them
+- **Deleted in Supabase:** the storefront, prerender, Worker, and sitemap all
+  read live `products_public`, and the prerender removes stale
+  `build/product/<id>/` shells from a reused output directory. Run
+  `npm run resilience:sync -- --prune` to delete orphaned mirror images.
+- Pruning deletes only files inside `public/media/products/` that no live
+  product row references (and removes the empty folders). A dry run lists them
   first. The script refuses to prune when `products_public` itself returns zero
   rows (possible revoked grant/RLS regression); `--force-prune` overrides that
   only after confirming the empty catalogue is intended.
-
-**Current state:** the only live row is the temporary/test product
-`1793846979234526`, so it is listed in `scripts/resilience-exclude.json` and the
-shipped backup is intentionally empty (`count: 0`, no mirrored images) until a
-real product is published. Repeat visitors still get their persisted catalogue
-from `localStorage` during an outage; the banner and WhatsApp hand-off still
-appear.
+- There is no exclusion list and no catalogue snapshot to edit.
 
 **Verification:**
 
-- Snapshot + image path: run Vite with an invalid `VITE_SUPABASE_URL`; the
-  homepage must render the catalogue, show the backup banner, and load the real
-  product images from `/media/products/…` (the failed Supabase requests are
-  expected). This was verified locally on 2026-11-07.
+- Image path: run Vite with an invalid `VITE_SUPABASE_URL`; the homepage shows
+  the degraded state, keeps any `localStorage` catalogue, and loads cached
+  images from `/media/products/…` if present.
 - Order path: force `/api/orders` to `500`; checkout must keep the real error and
   additionally show the WhatsApp hand-off; a `400` must not.
 - Secret check: `grep -rE "R2_|SERVICE_ROLE|SESSION_SECRET" build/assets` must be
   empty.
-- Integrity: `scripts/test-resilience.mjs §8` fails if a snapshot image has no
-  committed mirror file, the mirror exceeds the budget, or it contains an
-  unreferenced image; §6c/§6d cover the exclusion list and the prune path.
+- Integrity: `scripts/test-resilience.mjs` fails if a mirror file is empty,
+  oversized, or the stored snapshot files reappear; §6b/§6d cover the size
+  guard and the prune path.
 
 **Caveats:**
 
-- The snapshot is a point-in-time copy. Prices/stock shown from it are only a
-  browsing aid; the server remains authoritative and ordering via WhatsApp is
-  completed by the team.
-- The mirror protects against a Supabase outage, not a Vercel outage: if Vercel
-  is down the whole storefront (and the snapshot) is down anyway.
+- The image mirror protects against a Supabase Storage outage, not a Vercel or
+  Cloudflare outage: if the site origin is down the whole storefront is down.
 - Committed images grow the repository. Re-run the sync only when the catalogue
   changes, and check `du -sh public/media` before committing.
-- `scripts/test-resilience.mjs` covers URL mapping, traversal rejection, the
-  snapshot reader, outage classification, the WhatsApp message, the mirror
-  helpers/wiring, the per-image/total limits, the exclusion list, the prune path,
-  and the committed files (106 checks). It runs as part of `npm test`.
+- `scripts/test-resilience.mjs` covers URL mapping, traversal rejection, outage
+  classification, the WhatsApp message, the mirror helpers/wiring, the
+  per-image/total limits, the prune path, and confirms snapshot artefacts stay
+  removed. It runs as part of `npm test`.
 
 ---
 
@@ -1007,19 +987,19 @@ data, DNS, Vercel alias or Supabase setting was changed.
   body is the shipped `public/404.html` with `X-Robots-Tag: noindex` and the
   normal CSP/security headers. Previously only crawler user agents were
   verified and everyone else got a 200 SPA shell (a soft 404).
-- The check reads the build manifest `/prerendered-products.json` from
-  `env.ASSETS` first, so a live product costs no database round trip; anything
-  not in the manifest is resolved through the public `products_public` view.
-  Answers are cached per isolate (5 min positive / 1 min miss / 10 s unknown)
-  with one in-flight lookup per id.
+- Every `/product/<id>` request checks the public `products_public` view
+  before serving any prerendered shell; the build manifest
+  `/prerendered-products.json` is never proof of existence. Answers are cached
+  per isolate (5 min positive / 1 min miss / 10 s unknown) with one in-flight
+  lookup per id.
 - Fail-open is deliberate: a missing Supabase binding, a timeout or a database
   error leaves the request to the SPA, so an outage can never 404 a real
   product. No service-role key, customer row or new query surface is involved —
   only `products_public` with the public anon key, which the browser already
   uses.
-- Stale-exists caveat: the manifest is fixed per deploy, so a product
-  deactivated after a build keeps its shell (200) until the next build. New
-  products are never 404'd.
+- Stale shells: removed from reused output directories at build time and never
+  served for a deleted product because the live check runs first. New products
+  are never 404'd.
 - Release and live evidence: see `docs/production-remediation-handoff.md`
   §13.32 (Worker `75128422-dc42-4cf1-b312-fc31de5fa133`, rollback target
   `aee1eab0-1187-41c0-b64e-9e9326be3d52`).

@@ -132,9 +132,13 @@ async function fetchPublicProducts({ supabaseOrigin, anonKey }) {
 }
 
 /**
- * Product shells are written at build time. Only advertise ids that received
- * one, otherwise a product created after the last deploy would enter the
- * sitemap while its URL still served the generic home metadata.
+ * Product shells are written at build time from the live `products_public`
+ * view. The manifest only proves which ids have a static shell; it is never an
+ * existence source. A deleted product disappears because it is no longer in
+ * `products_public`, and an unlisted id cannot bypass the live check. Only
+ * advertise ids that received a shell, otherwise a product created after the
+ * last deploy would enter the sitemap while its URL still served the generic
+ * metadata.
  *
  * Prefer the manifest bundled with this deployment. Vercel SSO blocks a
  * Preview function from fetching its own static assets, so the build output is

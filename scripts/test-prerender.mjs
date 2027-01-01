@@ -242,7 +242,20 @@ console.log('\n[9] build wiring');
   ok(!script.includes('SERVICE_ROLE'), 'the prerender never touches a service-role key');
   ok(!script.includes('loadExclusions'), 'live products are not filtered by the offline-backup exclusions');
   ok(!script.includes('EXCLUSIONS_FILE'), 'the exclusion file is never read');
+  ok(!/CATALOGUE_SNAPSHOT|SKIP_CATALOGUE_FETCH|catalogue-snapshot/.test(script),
+    'the prerender has no snapshot or skip-catalogue inputs');
   ok(script.includes("type: 'application/ld+json'") || script.includes('application/ld+json'), 'JSON-LD is emitted');
+  ok(!Object.prototype.hasOwnProperty.call(pkg.scripts, 'catalogue:snapshot'),
+    'the snapshot build script is gone');
+  ok(!/catalogue-snapshot|CATALOGUE_SNAPSHOT|SKIP_CATALOGUE_FETCH/.test(pkg.scripts.build),
+    'the standard build has no snapshot input');
+  ok(!/catalogue-snapshot|CATALOGUE_SNAPSHOT|SKIP_CATALOGUE_FETCH/.test(pkg.scripts['build:production:ci']),
+    'the CI build has no snapshot or offline-fetch input');
+  ok(!/catalogue-snapshot|CATALOGUE_SNAPSHOT|SKIP_CATALOGUE_FETCH/.test(pkg.scripts['build:production:prep']),
+    'the production prep build has no snapshot or offline-fetch input');
+  ok(!vercel.buildCommand.includes('--stamp'), 'the Vercel build command no longer stamps a snapshot');
+  ok(vercel.buildCommand.includes('scripts/resilience-sync.mjs --best-effort'),
+    'the Vercel build still refreshes the image mirror best-effort');
 }
 
 console.log('\n[10] shop page has its own static metadata');
@@ -338,116 +351,107 @@ console.log('\n[12] a failed catalogue read never publishes an empty manifest');
   }
 }
 
+console.log('\n[13] legacy snapshot/skip inputs cannot bypass the live read');
 {
-  // Production preparation must not make even a read request to another
-  // environment's Supabase project.
-  let fetched = false;
-  const offline = await loadCatalogue({
-    env: {
-      ZASHM_SKIP_CATALOGUE_FETCH: '1',
-      VITE_SUPABASE_URL: 'https://ptegprcbtfylqhbnbkih.supabase.co',
-      VITE_SUPABASE_ANON_KEY: 'dummy-anon-value',
-    },
-    fetchImpl: async () => {
-      fetched = true;
-      throw new Error('catalogue fetch must be disabled');
-    },
-  });
-  eq(offline.available, false, 'offline preparation reports an unavailable catalogue');
-  eq(fetched, false, 'no Supabase request is made during preparation');
-  ok(offline.reason.includes('ZASHM_SKIP_CATALOGUE_FETCH'), 'the skip reason is explicit in the build log');
-}
-
-console.log('\n[13] a reviewed snapshot makes offline prerendering reproducible');
-{
-  const dir = mkdtempSync(join(ROOT, '.tmp-zashm-prerender-snapshot-'));
+  const dir = mkdtempSync(join(tmpdir(), 'zashm-prerender-snapshot-'));
   const snapshot = join(dir, 'catalogue.json');
-  const rows = [
-    { id: 1795385879888720, name: 'Snapshot Jacket', price: 100, images: [] },
-    { id: 1795405822136272, name: 'Snapshot Pants', price: 200, images: [] },
-  ];
-  writeFileSync(snapshot, JSON.stringify(rows), 'utf8');
+  writeFileSync(snapshot, JSON.stringify([
+    { id: 1795385879888720, name: 'Stale Snapshot Jacket', price: 100, images: [] },
+    { id: 1795405822136272, name: 'Stale Snapshot Pants', price: 200, images: [] },
+  ]), 'utf8');
   try {
-    let fetched = false;
+    let fetched = 0;
     const env = {
-      // An explicit snapshot must win over the skip flag and never fetch.
+      VITE_SUPABASE_URL: 'https://example.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'public-anon-test-key',
+      // Both legacy inputs are still present in some old shell configs; they
+      // must be ignored so a stale snapshot can never manufacture product pages.
       ZASHM_SKIP_CATALOGUE_FETCH: '1',
       ZASHM_CATALOGUE_SNAPSHOT: snapshot,
     };
     const loaded = await loadCatalogue({
       env,
-      fetchImpl: async () => { fetched = true; throw new Error('snapshot must not fetch'); },
+      fetchImpl: async () => { fetched += 1; throw new Error('catalogue offline'); },
     });
-    eq(loaded.available, true, 'a reviewed snapshot is a valid catalogue source');
-    eq(loaded.products.length, 2, 'the snapshot rows are used as-is');
-    eq(fetched, false, 'no live request is made when a snapshot is supplied');
+    eq(loaded.available, false, 'an offline live read is still unavailable');
+    eq(loaded.reason, 'catalogue offline', 'the live failure reason is reported');
+    eq(loaded.products, [], 'no snapshot rows are used');
+    eq(fetched, 1, 'the live public view is consulted despite legacy flags');
 
     const out = join(dir, 'out');
     const result = await prerenderCatalogue(TEMPLATE, {
       buildDir: out,
       env,
-      fetchImpl: async () => { throw new Error('snapshot must not fetch'); },
+      fetchImpl: async () => { throw new Error('catalogue offline'); },
     });
-    eq(result.available, true, 'prerender from snapshot reports a successful catalogue');
-    eq(result.ids.length, 2, 'both snapshot products receive a shell');
-    eq(result.manifest.ids, result.ids, 'the sitemap manifest matches the snapshot shells');
-    ok(existsSync(join(out, 'prerendered-products.json')), 'the snapshot publishes a manifest');
-
-    writeFileSync(snapshot, '[]', 'utf8');
-    const empty = await loadCatalogue({
-      env,
-      fetchImpl: async () => { throw new Error('snapshot must not fetch'); },
-    });
-    eq(empty.available, false, 'an empty snapshot is refused');
-    ok(empty.reason.includes('empty'), 'the empty-snapshot reason is explicit');
-
-    writeFileSync(snapshot, '{ not json', 'utf8');
-    const malformed = await loadCatalogue({
-      env,
-      fetchImpl: async () => { throw new Error('snapshot must not fetch'); },
-    });
-    eq(malformed.available, false, 'a malformed snapshot is refused');
-
-    const outside = await loadCatalogue({
-      env: { ZASHM_CATALOGUE_SNAPSHOT: join(tmpdir(), 'outside-zashm.json') },
-      fetchImpl: async () => { throw new Error('snapshot must not fetch'); },
-    });
-    eq(outside.available, false, 'a path outside the repository is refused');
-    ok(outside.reason.includes('inside the repository'), 'the path guard reason is explicit');
+    eq(result.available, false, 'prerender does not fall back to a snapshot');
+    eq(result.ids, [], 'no stale product ids are rendered');
+    ok(!existsSync(join(out, 'prerendered-products.json')), 'no manifest is published from a snapshot');
+    ok(!existsSync(join(out, 'product')), 'no stale product shell is written from a snapshot');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-console.log('\n[14] the checked-in snapshot is a valid prerender source');
+console.log('\n[14] stale product shells are removed from a reused output directory');
 {
-  const file = join(ROOT, 'config/catalogue-snapshot.json');
-  ok(existsSync(file), 'the reviewed snapshot is committed with the build scripts');
-  if (existsSync(file)) {
-    let rows = null;
-    try {
-      rows = JSON.parse(readFileSync(file, 'utf8'));
-    } catch (err) {
-      fail += 1;
-      console.log(`  FAIL the committed snapshot parses as JSON :: ${err.message}`);
-    }
-    ok(Array.isArray(rows) && rows.length > 0, 'the committed snapshot is a non-empty array');
-    if (Array.isArray(rows)) {
-      const allowed = new Set([
-        'id', 'name', 'price', 'salePrice', 'category', 'stock', 'image', 'images',
-        'description', 'label', 'rating', 'reviews', 'sku', 'sizes', 'colors', 'variantStock',
-      ]);
-      ok(rows.every((row) => row && row.id != null && typeof row.name === 'string'),
-        'every reviewed row has an id and a name');
-      ok(rows.every((row) => Object.keys(row).every((key) => allowed.has(key))),
-        'the snapshot only publishes allow-listed products_public fields');
-      ok(rows.every((row) => !Object.prototype.hasOwnProperty.call(row, 'reservedStock')),
-        'reservedStock never enters the reviewed snapshot');
-      ok(rows.every((row) => Array.isArray(row.sizes) && Array.isArray(row.colors)
-        && row.variantStock && typeof row.variantStock === 'object'),
-        'reviewed rows keep their declared variation surface');
-    }
+  const dir = mkdtempSync(join(tmpdir(), 'zashm-prerender-stale-'));
+  try {
+    const first = writeProductPages(
+      [PRODUCT, { ...PRODUCT, id: '1794232720755262' }],
+      TEMPLATE,
+      { buildDir: dir }
+    );
+    eq(first.ids, ['1794232720755261', '1794232720755262'], 'two initial shells are written');
+    writeProductManifest(first.ids, { buildDir: dir });
+    ok(existsSync(join(dir, 'product', '1794232720755261', 'index.html')), 'first shell exists');
+    ok(existsSync(join(dir, 'product', '1794232720755262', 'index.html')), 'second shell exists');
+
+    const dry = writeProductPages(
+      [{ ...PRODUCT, id: '1794232720755262' }],
+      TEMPLATE,
+      { buildDir: dir, dryRun: true }
+    );
+    eq(dry.removed, [], 'a dry run removes nothing');
+    ok(existsSync(join(dir, 'product', '1794232720755261', 'index.html')),
+      'stale shell survives a dry run');
+
+    const second = writeProductPages(
+      [{ ...PRODUCT, id: '1794232720755262' }],
+      TEMPLATE,
+      { buildDir: dir }
+    );
+    eq(second.removed, ['1794232720755261'], 'the deleted product shell is removed');
+    ok(!existsSync(join(dir, 'product', '1794232720755261')),
+      'the stale product directory is gone');
+    ok(existsSync(join(dir, 'product', '1794232720755262', 'index.html')),
+      'the live product shell survives');
+    const manifest = writeProductManifest(second.ids, { buildDir: dir });
+    eq(manifest.ids, ['1794232720755262'], 'the manifest only lists the live product');
+
+    const emptied = writeProductPages([], TEMPLATE, { buildDir: dir });
+    eq(emptied.removed, ['1794232720755262'], 'an empty live catalogue removes every old shell');
+    ok(!existsSync(join(dir, 'product', '1794232720755262')), 'no product shells remain');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
+}
+
+console.log('\n[15] snapshot artefacts are gone from the repository');
+{
+  for (const file of [
+    'config/catalogue-snapshot.json',
+    'public/catalog-snapshot.json',
+    'scripts/catalogue-snapshot.mjs',
+    'scripts/resilience-exclude.json',
+  ]) {
+    ok(!existsSync(join(ROOT, file)), `${file} is removed`);
+  }
+  const sync = read('scripts/resilience-sync.mjs');
+  ok(!/catalog-snapshot|catalogue-snapshot|SNAPSHOT_FILE|loadExclusions|filterExcluded|--skip-catalog|--stamp/.test(sync),
+    'the resilience sync has no snapshot, exclusion, or stamp path');
+  ok(!sync.includes('--skip-images'), 'the image-only mirror has no obsolete skip-images flag');
+  ok(sync.includes('public/media'), 'the image mirror remains');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

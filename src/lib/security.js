@@ -319,10 +319,27 @@ export function paginate(items, page, perPage) {
 // the admin console loads them through the authenticated /api/admin/coupons.
 const FORBIDDEN_STORES = new Set(['users', 'orders', 'coupons', 'discounts']);
 
+// Bump when persisted public data must not survive a release. Version 2 drops
+// any catalogue saved by the removed snapshot fallback on the visitor's next
+// load; cart/wishlist/recently-viewed are shopper data and stay untouched.
+const LOCAL_CACHE_VERSION_KEY = 'zashm_cache_version';
+const LOCAL_CACHE_VERSION = '2';
+
 class LocalDB {
   constructor() {
     this.prefix = 'zashm_db_';
     this._purgeSensitive();
+    this._purgeStaleCache();
+  }
+
+  _purgeStaleCache() {
+    try {
+      if (localStorage.getItem(LOCAL_CACHE_VERSION_KEY) === LOCAL_CACHE_VERSION) return;
+      localStorage.removeItem('zashm_db_products');
+      localStorage.setItem(LOCAL_CACHE_VERSION_KEY, LOCAL_CACHE_VERSION);
+    } catch {
+      /* storage may be unavailable */
+    }
   }
 
   _purgeSensitive() {

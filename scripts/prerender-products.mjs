@@ -19,18 +19,17 @@
 // into the untouched `<div id="root">`, so there is no hydration step and no way
 // for this file to disagree with the client render.
 //
-// Data comes from the public `products_public` view with the anon key — the same
-// read the storefront already performs — or from a reviewed public snapshot at
-// `ZASHM_CATALOGUE_SNAPSHOT` for reproducible offline/release builds. Nothing
-// secret is read, written, or embedded. Any failure (missing env, network, bad
-// payload, missing build) is a no-op for product pages and their sitemap
-// manifest: the deploy keeps the working SPA shell, and the sitemap uses its
-// short fail-closed fallback instead of caching an empty product list.
-// `scripts/resilience-exclude.json`
-// is deliberately NOT applied — it only keeps products out of the offline backup,
-// while a live product still deserves real metadata.
+// Data always comes live from the public `products_public` view with the anon
+// key — the same read the storefront already performs. There is no checked-in
+// catalogue snapshot or offline fixture: a deleted product must disappear from
+// the next build, and stale product shells from an earlier run in the same
+// output directory are removed. Nothing secret is read, written, or embedded.
+// Any failure (missing env, network, bad payload, missing build) is a no-op for
+// product pages and their sitemap manifest: the deploy keeps the working SPA
+// shell, and the sitemap uses its short fail-closed fallback instead of caching
+// an empty product list.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -53,7 +52,6 @@ const SHOP_TITLE = 'Shop — ZASHM';
 const SHOP_DESCRIPTION = 'Browse the full ZASHM collection — premium clothing with delivery across Egypt.';
 const META_DESCRIPTION_MAX = 300;
 const FETCH_TIMEOUT_MS = 15000;
-const SNAPSHOT_ENV = 'ZASHM_CATALOGUE_SNAPSHOT';
 
 const dryRun = process.argv.slice(2).includes('--dry-run');
 
@@ -302,30 +300,6 @@ export function renderProductHtml(template, product, { baseUrl = DEFAULT_BASE } 
 }
 
 async function fetchProducts({ env = process.env, fetchImpl = fetch } = {}) {
-  // A reviewed public snapshot makes offline/release builds reproducible: the
-  // same prerendered shells and sitemap ids are produced without a live read.
-  // It is checked before the skip flag so an explicit snapshot always wins.
-  const snapshot = env[SNAPSHOT_ENV];
-  if (snapshot) {
-    const target = resolve(ROOT, String(snapshot));
-    if (!target.startsWith(`${ROOT}${sep}`)) {
-      return { skipped: 'catalogue snapshot must stay inside the repository' };
-    }
-    if (!existsSync(target)) {
-      return { skipped: `catalogue snapshot not found: ${snapshot}` };
-    }
-    const rows = JSON.parse(readFileSync(target, 'utf8'));
-    if (!Array.isArray(rows)) throw new Error('catalogue snapshot is not an array');
-    if (rows.length === 0) return { skipped: 'catalogue snapshot is empty' };
-    return { products: rows, source: 'snapshot' };
-  }
-
-  // Preparation builds must not make even a read request to the other
-  // environment. This keeps `build-production` completely offline: the SPA
-  // shell and shop page are still generated, but no catalogue is fetched.
-  if (env.ZASHM_SKIP_CATALOGUE_FETCH === '1') {
-    return { skipped: 'catalogue fetch disabled for this build (ZASHM_SKIP_CATALOGUE_FETCH=1)' };
-  }
   const supabaseUrl = firstEnv(env, ['VITE_SUPABASE_URL', 'REACT_APP_SUPABASE_URL', 'SUPABASE_URL']);
   const anonKey = firstEnv(env, ['VITE_SUPABASE_ANON_KEY', 'REACT_APP_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY']);
   if (!supabaseUrl || !anonKey) return { skipped: 'Supabase URL/anon key not configured' };
@@ -384,13 +358,13 @@ export async function prerenderCatalogue(template, {
     };
   }
 
-  const { written, skipped, ids } = writeProductPages(catalogue.products, template, {
+  const { written, skipped, ids, removed } = writeProductPages(catalogue.products, template, {
     buildDir,
     baseUrl,
     dryRun: planOnly,
   });
   const manifest = writeProductManifest(ids, { buildDir, dryRun: planOnly });
-  return { available: true, reason: '', written, skipped, ids, manifest };
+  return { available: true, reason: '', written, skipped, ids, removed, manifest };
 }
 
 /** Write one page per product. Returns what was written and what was skipped. */
@@ -403,6 +377,7 @@ export function writeProductPages(products, template, {
   let written = 0;
   const skipped = [];
   const ids = [];
+  let removed = [];
 
   for (const product of Array.isArray(products) ? products : []) {
     const html = renderProductHtml(template, product, { baseUrl });
@@ -424,7 +399,21 @@ export function writeProductPages(products, template, {
     ids.push(id);
   }
 
-  return { written, skipped, ids };
+  // A product removed from the catalogue must not keep an old shell in an
+  // output directory reused by another build. Only entries inside this
+  // product root are considered, and a dry run never deletes anything.
+  if (!planOnly && existsSync(productRoot)) {
+    const keep = new Set(ids);
+    for (const entry of readdirSync(productRoot, { withFileTypes: true })) {
+      if (keep.has(entry.name)) continue;
+      const stale = resolve(productRoot, entry.name);
+      if (!stale.startsWith(`${productRoot}${sep}`)) continue;
+      rmSync(stale, { recursive: true, force: true });
+      removed.push(entry.name);
+    }
+  }
+
+  return { written, skipped, ids, removed };
 }
 
 /** Write the static shop shell. Independent of catalogue availability. */
@@ -503,9 +492,12 @@ async function main() {
     return;
   }
 
-  const { written, skipped, manifest } = result;
+  const { written, skipped, removed, manifest } = result;
   const suffix = skipped.length ? `, skipped ${skipped.length} (${skipped.join(', ')})` : '';
-  console.log(`prerender: ${dryRun ? 'would write' : 'wrote'} ${written} product page(s)${suffix}`);
+  const removedSuffix = removed && removed.length
+    ? `, removed ${removed.length} stale product shell(s) (${removed.join(', ')})`
+    : '';
+  console.log(`prerender: ${dryRun ? 'would write' : 'wrote'} ${written} product page(s)${suffix}${removedSuffix}`);
   console.log(`prerender: ${dryRun ? 'would publish' : 'published'} ${manifest.ids.length} product id(s) in the sitemap manifest`);
 }
 

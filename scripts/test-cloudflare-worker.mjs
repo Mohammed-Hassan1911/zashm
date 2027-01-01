@@ -535,15 +535,25 @@ try {
   resetProductExistenceCache();
   lookups = 0;
   lookupRows = [];
+  let manifestReads = 0;
+  let shellReads = 0;
   const manifestBindings = {
     ...crawlerBindings,
     ASSETS: {
       async fetch(input) {
         const target = String(input && input.url ? input.url : input);
         if (target.includes('/prerendered-products.json')) {
+          manifestReads += 1;
           return new Response(JSON.stringify({ ids: ['424242'] }), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (target.includes('/product/424242/index.html')) {
+          shellReads += 1;
+          return new Response('<html><head><title>Deleted — ZASHM</title></head></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
           });
         }
         return new Response('<html>spa shell</html>', { status: 200 });
@@ -554,50 +564,26 @@ try {
     new Request('https://zashm-staging.workers.dev/product/424242'),
     manifestBindings
   );
-  eq(fromManifest.status, 200, 'a product in the build manifest keeps its 200');
-  eq(lookups, 0, 'a product in the build manifest needs no database lookup');
-  const newProduct = await handleRequest(
-    new Request('https://zashm-staging.workers.dev/product/525252'),
-    manifestBindings
-  );
-  eq(newProduct.status, 404, 'an id absent from the manifest is still checked against the database');
-  eq(lookups, 1, 'only the manifest miss reaches Supabase');
+  eq(fromManifest.status, 404, 'a product id listed in the build manifest but absent live is 404');
+  ok(!(await fromManifest.text()).includes('Deleted — ZASHM'),
+    'the stale prerendered shell is never served for a deleted product');
+  eq(lookups, 1, 'a manifest-listed id still requires one live lookup');
+  eq(manifestReads, 0, 'the product route never reads the build manifest');
+  eq(shellReads, 0, 'a deleted product shell is not even opened');
 
-  // Concurrent cold-start product views share one manifest read.
   resetProductExistenceCache();
   lookups = 0;
-  lookupRows = [];
-  let manifestReads = 0;
-  let releaseManifest;
-  const manifestGate = new Promise((resolve) => { releaseManifest = resolve; });
-  const dedupeBindings = {
-    ...crawlerBindings,
-    ASSETS: {
-      async fetch(input) {
-        const target = String(input && input.url ? input.url : input);
-        if (target.includes('/prerendered-products.json')) {
-          manifestReads += 1;
-          await manifestGate;
-          return new Response(JSON.stringify({ ids: [] }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        }
-        return new Response('<html>spa shell</html>', { status: 200 });
-      },
-    },
-  };
-  const concurrent = Promise.all([
-    handleRequest(new Request('https://zashm-staging.workers.dev/product/616161'), dedupeBindings),
-    handleRequest(new Request('https://zashm-staging.workers.dev/product/626262'), dedupeBindings),
-  ]);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  releaseManifest();
-  const replies = await concurrent;
-  eq(manifestReads, 1, 'concurrent product views read the manifest once');
-  eq(replies.map((reply) => reply.status).join(','), '404,404',
-    'both concurrent unknown ids keep their 404');
-  eq(lookups, 2, 'each unknown id still gets its own existence lookup');
+  lookupRows = [{ id: '424242' }];
+  const liveWithShell = await handleRequest(
+    new Request('https://zashm-staging.workers.dev/product/424242'),
+    manifestBindings
+  );
+  eq(liveWithShell.status, 200, 'a live product with a static shell answers 200');
+  ok((await liveWithShell.text()).includes('Deleted — ZASHM'),
+    'the shell is served after the live existence check succeeds');
+  eq(lookups, 1, 'the live lookup confirms existence before serving the shell');
+  eq(shellReads, 1, 'the live product shell is read once');
+  eq(manifestReads, 0, 'existence never comes from the manifest');
 
   resetProductExistenceCache();
   lookups = 0;
@@ -852,6 +838,12 @@ const prerenderAssets = {
         { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
       );
     }
+    if (assetPath === '/404.html') {
+      return new Response('<html><title>Page Not Found — ZASHM</title><h1>404</h1></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
     if (assetPath === '/prerendered-products.json') {
       return new Response(JSON.stringify({ ids: ['123'] }), {
         status: 200,
@@ -864,12 +856,54 @@ const prerenderAssets = {
     });
   },
 };
-const prerenderedProduct = await handleRequest(
-  new Request('https://zashm.example/product/123'),
-  { ASSETS: prerenderAssets }
-);
+const originalPrerenderFetch = globalThis.fetch;
+const prerenderFetchTargets = [];
+const prerenderEnv = {
+  ASSETS: prerenderAssets,
+  SUPABASE_URL: 'https://example.supabase.co',
+  SUPABASE_ANON_KEY: 'public-anon-test-key',
+};
+let prerenderedProduct;
+let malformedProduct;
+let deletedProduct;
+try {
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    prerenderFetchTargets.push(target);
+    if (target.includes('/rest/v1/products_public')) {
+      return new Response(JSON.stringify([{ id: '123' }]), { status: 200 });
+    }
+    return new Response('unexpected fetch', { status: 500 });
+  };
+  resetProductExistenceCache();
+  prerenderedProduct = await handleRequest(
+    new Request('https://zashm.example/product/123'),
+    prerenderEnv
+  );
+
+  resetProductExistenceCache();
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    prerenderFetchTargets.push(target);
+    if (target.includes('/rest/v1/products_public')) return new Response('[]', { status: 200 });
+    return new Response('unexpected fetch', { status: 500 });
+  };
+  deletedProduct = await handleRequest(
+    new Request('https://zashm.example/product/123'),
+    prerenderEnv
+  );
+
+  resetProductExistenceCache();
+  malformedProduct = await handleRequest(
+    new Request('https://zashm.example/product/not-a-number'),
+    prerenderEnv
+  );
+} finally {
+  globalThis.fetch = originalPrerenderFetch;
+  resetProductExistenceCache();
+}
 const prerenderedBody = await prerenderedProduct.text();
-eq(prerenderedProduct.status, 200, 'a prerendered product still returns 200');
+eq(prerenderedProduct.status, 200, 'a live prerendered product returns 200');
 ok(prerenderedBody.includes('Jacket — ZASHM'), 'product deep link serves product-specific metadata');
 ok(prerenderedBody.includes('id="zashm-product-jsonld"'), 'the shipped Product JSON-LD survives');
 eq(prerenderedProduct.headers.get('Cache-Control'), 'public, max-age=0, must-revalidate',
@@ -877,11 +911,11 @@ eq(prerenderedProduct.headers.get('Cache-Control'), 'public, max-age=0, must-rev
 ok((prerenderedProduct.headers.get('Content-Security-Policy') || '').length > 20,
   'prerendered product HTML keeps the CSP');
 ok(prerenderLookups.includes('/product/123/index.html'), 'the build product shell was read from ASSETS');
-prerenderLookups.length = 0;
-const malformedProduct = await handleRequest(
-  new Request('https://zashm.example/product/not-a-number'),
-  { ASSETS: prerenderAssets }
-);
+ok(prerenderFetchTargets.some((target) => target.includes('/rest/v1/products_public') && target.includes('eq.123')),
+  'the product route verifies the id against the live public view before serving its shell');
+eq(deletedProduct.status, 404, 'a deleted product answers 404 even when an old shell file exists');
+ok(!(await deletedProduct.text()).includes('Jacket — ZASHM'),
+  'the stale product shell is withheld after the product disappears');
 eq(malformedProduct.status, 404, 'a non-numeric product id answers 404');
 ok(!prerenderLookups.includes('/product/not-a-number/index.html'),
   'a non-numeric product id cannot address a prerendered asset path');

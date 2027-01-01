@@ -32,8 +32,8 @@ export const isCatalogueConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 /**
  * Read every row of the public catalogue view.
  * Throws on a network error, a non-2xx response or a payload that is not an
- * array, so callers can fall back to the snapshot exactly as they did with the
- * supabase-js result.
+ * array, so callers keep their cached catalogue and retry instead of trusting
+ * a partial/failed response.
  */
 export async function fetchPublicProducts() {
   if (!isCatalogueConfigured) {
