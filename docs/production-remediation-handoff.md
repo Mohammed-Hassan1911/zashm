@@ -2717,3 +2717,39 @@ were removed from `products_public`, and the Worker trusted
   this documentation update were committed and pushed to
   `origin/fix/mobile-ux-a11y-audit` with explicit owner approval on 2027-01-02;
   initially deployed from the identical working tree before the commit.
+
+### 13.56 Clear all dev-dependency advisories and redeploy (2027-01-02, owner-approved)
+
+- **Dependencies (`devDependencies` only):** `vite` `7.3.7` → `7.3.8`
+  (critical dev-server RCE advisory closed), `jsdom` `26.1.0` → `31.3.0`
+  (high `parse5`/`ws` advisories closed; `ws` dropped from the tree,
+  `parse5` `7.3.0` → `8.1.1`), and `npm audit fix` moved `semver` `6.3.1` →
+  `6.3.2` and `terser` `5.48.0` → `5.51.4` (moderate advisories). No
+  production dependency changed. `npm audit --audit-level=low` and
+  `npm audit --omit=dev --audit-level=high` both report 0 vulnerabilities.
+- **Test compatibility (`scripts/test-admin-navigation.mjs`):** jsdom 31
+  serializes a zero inline length as `0px` instead of `0`; the layout
+  assertion accepts `0` or `0px` via `/^0(?:px)?$/` without changing the
+  expected layout.
+- **Verification:** `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 57 suites /
+  6,021 passed / 0 failed (temporary PostgreSQL 17 cluster ran; no SQL skip).
+  `npm run build` → `READY TO DEPLOY`; production `build-production` rebuilt
+  with the real Production env, noindex and prerender (1 product page), 41
+  files; `verify:production` (with `ZASHM_TEMP_WORKERS_DEV=1`) `READY: 0
+  problem(s)`; `gate:production` and `wrangler deploy --dry-run` clean.
+- **Deployed:** Worker version `b221af99-1baa-465f-829b-a53a905a7858` at 100%
+  (previous rollback target `971ff126-2306-48c7-ac06-3a9de13403b8`, rollback:
+  `npx wrangler rollback 971ff126-2306-48c7-ac06-3a9de13403b8 --config wrangler.production.toml`).
+  The built asset names are unchanged (`index-BNcpEIR6.js`,
+  `index-4aix_gBL.css`, `AdminApp-Cp-lv7r5.js`, `AdminApp-SK1cpEQw.css`,
+  `ProductPage-BYBgq94J.js`, `ProductPage-Ci69MWJF.css`), and live copies of
+  those files plus `index.html` sha256-match `build-production`. Live smoke
+  `116 passed / 0 failed / 0 skipped`; `/product/1797345047503657` → 200,
+  deleted/cleaned/unknown products → 404; `/sitemap.xml` lists only the live
+  product; `robots.txt` points at the workers.dev sitemap. No database,
+  secret, or production data change was made. The temporary workers.dev
+  origin remains globally `noindex` until custom-domain cutover.
+- **Commit:** `package.json`, `package-lock.json`,
+  `scripts/test-admin-navigation.mjs` and this record committed and pushed to
+  `origin/fix/mobile-ux-a11y-audit` with explicit owner approval on
+  2027-01-02, deployed from the identical working tree before the commit.

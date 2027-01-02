@@ -262,9 +262,11 @@ try {
   const adminMain = document.querySelector('main');
   const adminContent = adminMain?.firstElementChild?.nextElementSibling;
   assert.ok(adminContainer, 'the admin layout is a viewport-bounded container');
-  assert.equal(adminContainer.style.minHeight, '0');
-  assert.equal(adminMain?.style.minHeight, '0');
-  assert.equal(adminContent?.style.minHeight, '0');
+  // jsdom may serialize a zero length as either '0' or '0px'; accept both
+  // exact zero forms so the layout assertion is independent of CSSOM spelling.
+  assert.match(adminContainer.style.minHeight, /^0(?:px)?$/);
+  assert.match(adminMain?.style.minHeight, /^0(?:px)?$/);
+  assert.match(adminContent?.style.minHeight, /^0(?:px)?$/);
   assert.equal(adminContent?.style.overflowY, 'auto');
   assert.ok(document.body.textContent.includes('Overview ·'));
   await click(buttonByText('Products'));
