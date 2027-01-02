@@ -2633,7 +2633,7 @@ live smoke 116/0/0. Rollback:
 `npx wrangler rollback 4c3cf079-ba97-4b84-ab89-f90eef7fa06c --config wrangler.production.toml`
 (code only; coupon rows untouched).
 
-### 13.54 Remove the catalogue snapshot and stale product shells (2027-01-02, local only)
+### 13.54 Remove the catalogue snapshot and stale product shells (2027-01-02, deployed §13.55)
 
 Deleted-product URLs could still answer a stale `200` with old metadata/JSON-LD
 because two snapshot artefacts and two build caches outlived the live product:
@@ -2678,6 +2678,42 @@ were removed from `products_public`, and the Worker trusted
   `test-admin-fixes`, `test-ci-artifact-gate` updated (stale shell cleanup,
   legacy flags ignored, manifest id requiring live lookup, snapshot artefacts
   absent). Focused suites green; full results recorded in the final report.
-- **Not deployed:** working tree only; committing, pushing, deploying and any
-  production catalogue cleanup require explicit owner approval. Live active
-  test/junk rows still need owner data cleanup.
+- **Committed:** `ca06096` on `origin/fix/mobile-ux-a11y-audit`; deployed and
+  the live test/junk row cleaned up with explicit owner approval in §13.55.
+
+### 13.55 Deploy snapshot removal + clean test product + `papaparse` 5.7.2 (2027-01-02, owner-approved)
+
+- **Production catalogue cleanup:** after a full backup
+  (`backups/2027-01-01T23-56-51Z`, git-ignored and contains customer data),
+  deleted the live junk/test product `1798733330859664` (`jjkjjkkkj`) through
+  the admin deletion engine (`deleteProductRows`): 1 product row deleted,
+  5 unreferenced product images removed, 0 cleanup failures, 0 shared files.
+  `products_public` now contains only `1797345047503657` (Tailored Pant).
+- **Dependency:** `papaparse` `^5.5.3` → `^5.7.2` (installed `5.7.2`);
+  `npm audit --omit=dev` → 0 vulnerabilities. Its admin CSV import chunk stays
+  lazy-loaded; the main storefront bundle has no PapaParse code.
+- **Verification:** `ZSHM_REQUIRE_SQL_TESTS=1 npm test` → 57 suites /
+  6,021 passed / 0 failed (temporary PostgreSQL 17 cluster ran; no SQL skip).
+  `build-production` rebuilt with the production/workers.dev env and prerendered
+  1 product page; `gate:production` `READY: 0 problem(s)`;
+  `wrangler deploy --dry-run` clean. Live smoke against the deployed Worker:
+  **116 passed / 0 failed / 0 skipped**. `/product/1797345047503657` → 200
+  `Tailored Pant — ZASHM` with JSON-LD; deleted
+  `1796085669542921`, cleaned `1798733330859664` and unknown `999999999` → 404;
+  `/sitemap.xml` lists only the live Tailored Pant product. Browser matrix
+  (320–1440): 572 passed / 0 failed / 57 warnings, no LCP/TTFB warnings.
+  Read-only edge load probe: 2,100 requests / 139.6 rps, p50 96 ms,
+  p95 176 ms, p99 244 ms, 0% errors. Full `verify:production` (with
+  `ZASHM_TEMP_WORKERS_DEV=1`): `READY: 0 problem(s)`.
+- **Deployed:** Worker version `971ff126-2306-48c7-ac06-3a9de13403b8`; live
+  `index-BNcpEIR6.js`, `index-4aix_gBL.css`, `AdminApp-Cp-lv7r5.js`,
+  `AdminApp-SK1cpEQw.css`, `ProductPage-BYBgq94J.js`, `ProductPage-Ci69MWJF.css`
+  and `index.html` sha256-match `build-production`. Rollback:
+  `npx wrangler rollback 9bf2d977-c18d-4f3e-8fe4-0d6502209cc0 --config wrangler.production.toml`.
+  The temporary workers.dev origin remains globally `noindex` until domain
+  cutover; backup-restore and live admin-write flows remain unverified from
+  this environment.
+- **Commit:** the `papaparse` bump (`package.json` / `package-lock.json`) and
+  this documentation update were committed and pushed to
+  `origin/fix/mobile-ux-a11y-audit` with explicit owner approval on 2027-01-02;
+  initially deployed from the identical working tree before the commit.
